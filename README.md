@@ -114,7 +114,7 @@ Modify config parameters in [src/main.ts](file:///home/hariz/village/ai-town/src
 
 | Key | Action |
 |-----|--------|
-| **WASD / Arrows** | Pan camera (clamped to the map's edges, with extra room on the left/right so the map doesn't end up hidden under the fixed side panels) |
+| **WASD / Arrows** | Pan camera (clamped to the map's edges, with extra room on all four sides so the map doesn't end up hidden under the fixed GUI panels) |
 | **+ / -** | Zoom in / out (zooming out stops once the whole map fits the viewport) |
 | **1-9** | Follow agent by index |
 | **Space** | Pause / resume simulation |

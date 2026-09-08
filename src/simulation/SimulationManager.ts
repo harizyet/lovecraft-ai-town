@@ -28,11 +28,16 @@ import { EventBus } from '@/interaction/EventBus'
 export class SimulationManager {
   private static readonly STORAGE_KEY = 'ai-town:village-state:v1'
   private static readonly SAVE_INTERVAL_MS = 3000
-  // Screen-space width of the fixed panels hugging the left edge (HUDPanel,
-  // 405px including its own padding) and right edge (DebugOverlay's Agent
-  // States list, a flat 400px) -- see Camera.setHorizontalPanInset.
+  // Screen-space width/height of the fixed panels hugging each edge -- see
+  // Camera.setHorizontalPanInset/setVerticalPanInset. Left: HUDPanel, 405px
+  // including its own padding. Right: DebugOverlay's Agent States list, a
+  // flat 400px. Top: the Deity-abilities/Simulation-Controls/Entity-summon
+  // bar, ~90px tall plus its 12px top margin. Bottom: ConversationPanel,
+  // ~220px max-height plus its 20px bottom margin.
   private static readonly LEFT_GUI_INSET_PX = 405
   private static readonly RIGHT_GUI_INSET_PX = 400
+  private static readonly TOP_GUI_INSET_PX = 105
+  private static readonly BOTTOM_GUI_INSET_PX = 245
   private world: World
   private camera: Camera
   private renderer: Renderer
@@ -139,6 +144,7 @@ export class SimulationManager {
     })
 
     this.camera.setHorizontalPanInset(SimulationManager.LEFT_GUI_INSET_PX, SimulationManager.RIGHT_GUI_INSET_PX)
+    this.camera.setVerticalPanInset(SimulationManager.TOP_GUI_INSET_PX, SimulationManager.BOTTOM_GUI_INSET_PX)
 
     this.setupInput()
     this.setupDebugControls()

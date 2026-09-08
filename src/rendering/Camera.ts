@@ -19,13 +19,17 @@ export class Camera {
   private mapWidthPx = Infinity
   private mapHeightPx = Infinity
 
-  // Screen-space px the fixed DOM panels occupy along the left/right edges
-  // (World State/Rumour tracker on the left, Agent States on the right --
-  // see SimulationManager) -- pan clamping pulls the map edge in by this
-  // much so panning all the way to an edge doesn't leave that strip of map
-  // sitting unclickable underneath the GUI.
+  // Screen-space px the fixed DOM panels occupy along each edge (World
+  // State/Rumour tracker on the left, Agent States on the right, the
+  // Deity-abilities/Simulation-Controls/Entity-summon bar on top, the
+  // active-conversation panel along the bottom -- see SimulationManager)
+  // -- pan clamping pulls the map edge in by this much so panning all the
+  // way to an edge doesn't leave that strip of map sitting unclickable
+  // underneath the GUI.
   private leftInsetPx = 0
   private rightInsetPx = 0
+  private topInsetPx = 0
+  private bottomInsetPx = 0
 
   constructor(config: Partial<CameraState> = {}) {
     this.position = config.position ?? { x: 0, y: 0 }
@@ -45,6 +49,11 @@ export class Camera {
   setHorizontalPanInset(leftPx: number, rightPx: number): void {
     this.leftInsetPx = leftPx
     this.rightInsetPx = rightPx
+  }
+
+  setVerticalPanInset(topPx: number, bottomPx: number): void {
+    this.topInsetPx = topPx
+    this.bottomInsetPx = bottomPx
   }
 
   // Caps how far out the camera can zoom to the point the whole map first
@@ -74,14 +83,20 @@ export class Camera {
     const halfViewH = this.viewportHeight / (2 * this.zoom)
     const leftInset = this.leftInsetPx / this.zoom
     const rightInset = this.rightInsetPx / this.zoom
+    const topInset = this.topInsetPx / this.zoom
+    const bottomInset = this.bottomInsetPx / this.zoom
 
+    // When the map (at this zoom) is narrower/shorter than the viewport,
+    // there's no edge to pan to at all -- center the map within the space
+    // the GUI insets leave available, rather than the raw viewport, so it
+    // doesn't end up sitting lopsided behind the panels on one side.
     pos.x = this.mapWidthPx <= halfViewW * 2
-      ? this.mapWidthPx / 2
+      ? this.mapWidthPx / 2 - (leftInset - rightInset) / 2
       : Math.max(halfViewW - leftInset, Math.min(this.mapWidthPx - halfViewW + rightInset, pos.x))
 
     pos.y = this.mapHeightPx <= halfViewH * 2
-      ? this.mapHeightPx / 2
-      : Math.max(halfViewH, Math.min(this.mapHeightPx - halfViewH, pos.y))
+      ? this.mapHeightPx / 2 - (topInset - bottomInset) / 2
+      : Math.max(halfViewH - topInset, Math.min(this.mapHeightPx - halfViewH + bottomInset, pos.y))
   }
 
   followPosition(position: Vector2, tileSize: number): void {
