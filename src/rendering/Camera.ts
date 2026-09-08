@@ -128,6 +128,23 @@ export class Camera {
     this.clampToMapBounds(this.position)
   }
 
+  // The world-space rectangle that's both currently on-screen and clear of
+  // the fixed GUI panels -- the same box clampToMapBounds keeps the camera
+  // itself pinned inside of near an edge, but exposed here for anything
+  // that needs to stay visibly on-screen at the CURRENT camera position,
+  // like a speech bubble anchored to an agent standing at the map's edge
+  // (see TownScene.renderSpeechBubbles).
+  getSafeWorldBounds(): { left: number; right: number; top: number; bottom: number } {
+    const halfViewW = this.viewportWidth / (2 * this.zoom)
+    const halfViewH = this.viewportHeight / (2 * this.zoom)
+    return {
+      left: this.position.x - halfViewW + this.leftInsetPx / this.zoom,
+      right: this.position.x + halfViewW - this.rightInsetPx / this.zoom,
+      top: this.position.y - halfViewH + this.topInsetPx / this.zoom,
+      bottom: this.position.y + halfViewH - this.bottomInsetPx / this.zoom,
+    }
+  }
+
   worldToScreen(worldX: number, worldY: number, canvasWidth: number, canvasHeight: number): Vector2 {
     return {
       x: (worldX - this.position.x) * this.zoom + canvasWidth / 2,
