@@ -69,6 +69,7 @@ Inspired by the research paper [Generative Agents: Interactive Simulacra of Huma
 
 * **TypeScript 6.0 + Vite 8** — Fast compilation and development iteration.
 * **Phaser 3** — Retained-mode scene rendering: a baked tile texture, pooled label objects updated in place per tick, a real particle-based rain effect, and soft shadows/idle animation on agents and buildings, instead of a from-scratch canvas redraw every frame.
+* **Kenney "Tiny Town" tileset (CC0)** — Real 16x16 pixel-art tiles for grass, dirt paths, cobblestone roads, trees, and every building's wall/roof/door, composited per building at bake time (`public/tiles/tiny-town.png`, license in `public/tiles/tiny-town-LICENSE.txt`). Agents and water remain procedural.
 * **OpenAI-Compatible API Interface** — Built to interact with local LLMs (e.g., LM Studio, Ollama).
 * **Custom A\* Pathfinding** — 4-directional Manhattan pathfinder with smooth interpolation.
 * **One Runtime Dependency** — Phaser is the only third-party library; everything else is hand-rolled.
