@@ -28,6 +28,11 @@ import { EventBus } from '@/interaction/EventBus'
 export class SimulationManager {
   private static readonly STORAGE_KEY = 'ai-town:village-state:v1'
   private static readonly SAVE_INTERVAL_MS = 3000
+  // Screen-space width of the fixed panels hugging the left edge (HUDPanel,
+  // 405px including its own padding) and right edge (DebugOverlay's Agent
+  // States list, a flat 400px) -- see Camera.setHorizontalPanInset.
+  private static readonly LEFT_GUI_INSET_PX = 405
+  private static readonly RIGHT_GUI_INSET_PX = 400
   private world: World
   private camera: Camera
   private renderer: Renderer
@@ -133,9 +138,22 @@ export class SimulationManager {
       this.llmErrorPanel.show(detail.endpoint, detail.model, detail.consecutiveFailures)
     })
 
+    this.camera.setHorizontalPanInset(SimulationManager.LEFT_GUI_INSET_PX, SimulationManager.RIGHT_GUI_INSET_PX)
+
     this.setupInput()
     this.setupDebugControls()
+    this.updateMinZoom()
+    window.addEventListener('resize', () => this.updateMinZoom())
     window.addEventListener('pagehide', () => this.saveState())
+  }
+
+  private updateMinZoom(): void {
+    this.camera.setMinZoomToFitMap(
+      window.innerWidth,
+      window.innerHeight,
+      this.config.mapWidth * this.config.tileSize,
+      this.config.mapHeight * this.config.tileSize
+    )
   }
 
   private setupInput(): void {

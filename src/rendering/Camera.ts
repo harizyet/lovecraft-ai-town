@@ -11,6 +11,22 @@ export class Camera {
   private targetPosition: Vector2
   private targetZoom: number
 
+  // Kept so pan/zoom can be clamped to the map every frame (see
+  // clampToMapBounds) -- Infinity until setMinZoomToFitMap runs once at
+  // startup, so an unconfigured Camera behaves exactly as before.
+  private viewportWidth = Infinity
+  private viewportHeight = Infinity
+  private mapWidthPx = Infinity
+  private mapHeightPx = Infinity
+
+  // Screen-space px the fixed DOM panels occupy along the left/right edges
+  // (World State/Rumour tracker on the left, Agent States on the right --
+  // see SimulationManager) -- pan clamping pulls the map edge in by this
+  // much so panning all the way to an edge doesn't leave that strip of map
+  // sitting unclickable underneath the GUI.
+  private leftInsetPx = 0
+  private rightInsetPx = 0
+
   constructor(config: Partial<CameraState> = {}) {
     this.position = config.position ?? { x: 0, y: 0 }
     this.zoom = config.zoom ?? 1
@@ -26,16 +42,60 @@ export class Camera {
     this.targetId = agentId
   }
 
+  setHorizontalPanInset(leftPx: number, rightPx: number): void {
+    this.leftInsetPx = leftPx
+    this.rightInsetPx = rightPx
+  }
+
+  // Caps how far out the camera can zoom to the point the whole map first
+  // becomes visible -- any further out just shows empty void beyond the
+  // map's edges with no more of the town actually revealed. Recomputed
+  // whenever the viewport resizes, since the fit point depends on it.
+  setMinZoomToFitMap(viewportWidth: number, viewportHeight: number, mapWidthPx: number, mapHeightPx: number): void {
+    this.viewportWidth = viewportWidth
+    this.viewportHeight = viewportHeight
+    this.mapWidthPx = mapWidthPx
+    this.mapHeightPx = mapHeightPx
+
+    const fitZoom = Math.min(viewportWidth / mapWidthPx, viewportHeight / mapHeightPx)
+    this.minZoom = Math.min(fitZoom, this.maxZoom)
+    if (this.targetZoom < this.minZoom) this.targetZoom = this.minZoom
+    if (this.zoom < this.minZoom) this.zoom = this.minZoom
+  }
+
+  // Keeps the camera from panning (drag or WASD/arrows) past the map's
+  // edges, at whatever the current zoom happens to be -- otherwise the
+  // whole town can drift off-screen into empty void with nothing to pan
+  // back toward. Clamps to the map's center on an axis where the viewport
+  // is wider than the map itself at this zoom, rather than leaving a
+  // degenerate empty range.
+  private clampToMapBounds(pos: Vector2): void {
+    const halfViewW = this.viewportWidth / (2 * this.zoom)
+    const halfViewH = this.viewportHeight / (2 * this.zoom)
+    const leftInset = this.leftInsetPx / this.zoom
+    const rightInset = this.rightInsetPx / this.zoom
+
+    pos.x = this.mapWidthPx <= halfViewW * 2
+      ? this.mapWidthPx / 2
+      : Math.max(halfViewW - leftInset, Math.min(this.mapWidthPx - halfViewW + rightInset, pos.x))
+
+    pos.y = this.mapHeightPx <= halfViewH * 2
+      ? this.mapHeightPx / 2
+      : Math.max(halfViewH, Math.min(this.mapHeightPx - halfViewH, pos.y))
+  }
+
   followPosition(position: Vector2, tileSize: number): void {
     this.targetPosition = {
       x: position.x * tileSize + tileSize / 2,
       y: position.y * tileSize + tileSize / 2,
     }
+    this.clampToMapBounds(this.targetPosition)
   }
 
   pan(dx: number, dy: number): void {
     this.targetPosition.x += dx
     this.targetPosition.y += dy
+    this.clampToMapBounds(this.targetPosition)
   }
 
   zoomIn(): void {
@@ -50,6 +110,7 @@ export class Camera {
     this.position.x += (this.targetPosition.x - this.position.x) * this.smoothness
     this.position.y += (this.targetPosition.y - this.position.y) * this.smoothness
     this.zoom += (this.targetZoom - this.zoom) * this.smoothness
+    this.clampToMapBounds(this.position)
   }
 
   worldToScreen(worldX: number, worldY: number, canvasWidth: number, canvasHeight: number): Vector2 {
