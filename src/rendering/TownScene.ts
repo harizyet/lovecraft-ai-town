@@ -44,6 +44,21 @@ export class TownScene extends Phaser.Scene {
 
   private worldGraphics!: Phaser.GameObjects.Graphics
   private screenGraphics!: Phaser.GameObjects.Graphics
+  // Every world-space object (tiles, buildings, agents, all pooled labels)
+  // lives on this Layer so the UI camera below can exclude the whole group
+  // in one call instead of tracking each object/pooled label individually.
+  private worldLayer!: Phaser.GameObjects.Layer
+  // A second camera, fixed at zoom 1 with no scroll, dedicated to true
+  // screen-space overlays (day/night tint, rain, lightning). scrollFactor(0)
+  // alone isn't enough for that: it cancels a Graphics object's scroll but
+  // NOT the main camera's zoom, so at any zoom other than 1 a "full-screen"
+  // rect drawn with scrollFactor(0) still gets scaled around the camera's
+  // center -- shrinking into a floating rectangle when zoomed out, exactly
+  // the day/night tint bug this fixes. It ignores worldLayer entirely
+  // (rather than the main camera ignoring the UI objects) so it never
+  // double-renders the world at its own zoom-1/no-scroll transform, which
+  // is what produced the ghosted duplicate along the screen edges.
+  private uiCamera!: Phaser.Cameras.Scene2D.Camera
   private weatherEffects!: WeatherEffects
 
   // The tile+tree layer never changes shape after world generation (a
@@ -122,7 +137,9 @@ export class TownScene extends Phaser.Scene {
   }
 
   create(): void {
+    this.worldLayer = this.add.layer()
     this.worldGraphics = this.add.graphics()
+    this.worldLayer.add(this.worldGraphics)
     this.screenGraphics = this.add.graphics().setScrollFactor(0).setDepth(1000)
 
     this.weatherEffects = new WeatherEffects(
@@ -149,9 +166,16 @@ export class TownScene extends Phaser.Scene {
     ))
     this.rainEmitter.stop()
 
+    this.uiCamera = this.cameras.add(0, 0, this.scale.width, this.scale.height)
+    this.uiCamera.setScroll(0, 0)
+    this.uiCamera.setZoom(1)
+    this.cameras.main.ignore([this.screenGraphics, this.rainEmitter])
+    this.uiCamera.ignore(this.worldLayer)
+
     this.scale.on('resize', (size: Phaser.Structs.Size) => {
       this.weatherEffects.setViewportSize(size.width, size.height)
       this.rainZoneRect.width = size.width + 200
+      this.uiCamera.setSize(size.width, size.height)
     })
 
     this.cameras.main.setBackgroundColor(0x1a1a2e)
@@ -242,6 +266,7 @@ export class TownScene extends Phaser.Scene {
 
     this.tileLayerImage?.destroy()
     this.tileLayerImage = this.add.image(0, 0, key).setOrigin(0, 0).setDepth(-1000)
+    this.worldLayer.add(this.tileLayerImage)
 
     this.bakedTileTypes = this.world.tiles.map((row) => row.map((tile) => tile.type))
   }
@@ -599,7 +624,7 @@ export class TownScene extends Phaser.Scene {
   private renderDayNightOverlay(dayNight: DayNightCycle): void {
     if (dayNight.brightness < 1) {
       this.screenGraphics.fillStyle(0x00001e, 1 - dayNight.brightness)
-      this.screenGraphics.fillRect(0, 0, this.cameras.main.width, this.cameras.main.height)
+      this.screenGraphics.fillRect(0, 0, this.uiCamera.width, this.uiCamera.height)
     }
   }
 
@@ -653,6 +678,7 @@ export class TownScene extends Phaser.Scene {
         color,
       })
       label.setOrigin(0.5, 1)
+      this.worldLayer.add(label)
       pool.set(key, label)
     }
     return label
