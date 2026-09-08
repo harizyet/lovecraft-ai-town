@@ -1147,6 +1147,27 @@ export class AgentManager {
     return this.agents.find((a) => a.state.id === id)?.state
   }
 
+  // The most recent line each currently-speaking agent said, for rendering
+  // a speech bubble over them (see TownScene). Each conversation's
+  // exchanges are mirrored onto both participants (see
+  // Agent.addConversationExchange), so reading whichever one actually has
+  // speakerId === its own id -- rather than always the very last exchange
+  // -- gives exactly one bubble per active conversation, on whoever spoke
+  // last. No expiry timestamp is needed: the bubble simply switches to
+  // whoever speaks next, and disappears once the conversation itself ends
+  // (getActiveConversation returns null).
+  public getRecentDialogue(): Record<string, string> {
+    const dialogue: Record<string, string> = {}
+    for (const agent of this.agents) {
+      const conversation = agent.getActiveConversation()
+      if (!conversation) continue
+      const lastExchange = conversation.exchanges[conversation.exchanges.length - 1]
+      if (!lastExchange || lastExchange.speakerId !== agent.state.id) continue
+      dialogue[agent.state.id] = lastExchange.dialogue
+    }
+    return dialogue
+  }
+
   public getLLMQueryStats(): LLMQueryStats {
     return { ...this.decisionEngine.state.llmQueryStats }
   }
