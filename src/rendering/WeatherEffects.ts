@@ -1,3 +1,4 @@
+import Phaser from 'phaser'
 import { WeatherCondition } from '@/types'
 
 interface Cloud {
@@ -18,21 +19,22 @@ interface Raindrop {
   opacity: number
 }
 
-const CLOUD_COLOR_LIGHT = '235, 235, 240'
-const CLOUD_COLOR_STORM = '40, 42, 50'
+const CLOUD_COLOR_LIGHT = 0xebebf0
+const CLOUD_COLOR_STORM = 0x282a32
 // Margin (world px) clouds drift past the map edge before wrapping back
 // around, so they don't visibly pop in/out at the boundary.
 const CLOUD_WRAP_MARGIN = 200
 
-// Clouds are anchored to the map (world-space, drawn inside the camera
-// transform) so they pan and zoom with the town like any other world layer.
-// Rain and lightning stay screen-space (drawn after the camera pass and the
-// day-night tint, below the HUD) since they read as atmosphere over the
-// viewport rather than a fixed feature of the map. Timed with wall-clock
-// deltas rather than sim time so drift speed and rainfall look natural
-// regardless of simulation speedMultiplier.
+// Clouds are anchored to the map (world-space: drawn into a Graphics object
+// that scrolls/zooms with the main camera) so they pan and zoom with the
+// town like any other world layer. Rain and lightning stay screen-space
+// (drawn into a Graphics object pinned with scrollFactor(0)) since they read
+// as atmosphere over the viewport rather than a fixed feature of the map.
+// Timed with wall-clock deltas rather than sim time so drift speed and
+// rainfall look natural regardless of simulation speedMultiplier.
 export class WeatherEffects {
-  private canvas: HTMLCanvasElement
+  private viewportWidth: number
+  private viewportHeight: number
   private worldWidthPx: number
   private worldHeightPx: number
   private clouds: Cloud[] = []
@@ -45,10 +47,16 @@ export class WeatherEffects {
   private lightningBoltLife = 0
   private timeUntilNextLightning = this.randomLightningInterval()
 
-  constructor(canvas: HTMLCanvasElement, worldWidthPx: number, worldHeightPx: number) {
-    this.canvas = canvas
+  constructor(viewportWidth: number, viewportHeight: number, worldWidthPx: number, worldHeightPx: number) {
+    this.viewportWidth = viewportWidth
+    this.viewportHeight = viewportHeight
     this.worldWidthPx = worldWidthPx
     this.worldHeightPx = worldHeightPx
+  }
+
+  setViewportSize(width: number, height: number): void {
+    this.viewportWidth = width
+    this.viewportHeight = height
   }
 
   update(condition: WeatherCondition): void {
@@ -80,26 +88,27 @@ export class WeatherEffects {
     }
   }
 
-  // World-space: call inside the camera transform so clouds pan/zoom with the map.
-  renderClouds(ctx: CanvasRenderingContext2D): void {
+  // World-space: draw into a Graphics object that lives under the main
+  // camera transform, so clouds pan/zoom with the map.
+  renderClouds(g: Phaser.GameObjects.Graphics): void {
+    const color = this.currentCondition === 'rain' || this.currentCondition === 'storm'
+      ? CLOUD_COLOR_STORM
+      : CLOUD_COLOR_LIGHT
     for (const cloud of this.clouds) {
-      const color = this.currentCondition === 'rain' || this.currentCondition === 'storm'
-        ? CLOUD_COLOR_STORM
-        : CLOUD_COLOR_LIGHT
-      ctx.fillStyle = `rgba(${color}, ${cloud.opacity})`
-      ctx.beginPath()
+      g.fillStyle(color, cloud.opacity)
+      g.beginPath()
       for (const puff of cloud.puffs) {
-        ctx.moveTo(cloud.x + puff.dx + puff.r, cloud.y + puff.dy)
-        ctx.arc(cloud.x + puff.dx, cloud.y + puff.dy, puff.r, 0, Math.PI * 2)
+        g.arc(cloud.x + puff.dx, cloud.y + puff.dy, puff.r, 0, Math.PI * 2)
       }
-      ctx.fill()
+      g.fillPath()
     }
   }
 
-  // Screen-space: call outside the camera transform, after the day-night overlay.
-  renderPrecipitation(ctx: CanvasRenderingContext2D, condition: WeatherCondition): void {
-    if (condition === 'rain' || condition === 'storm') this.renderRain(ctx)
-    if (condition === 'storm') this.renderLightning(ctx)
+  // Screen-space: draw into a Graphics object pinned to the viewport
+  // (scrollFactor 0), after the day-night overlay.
+  renderPrecipitation(g: Phaser.GameObjects.Graphics, condition: WeatherCondition): void {
+    if (condition === 'rain' || condition === 'storm') this.renderRain(g)
+    if (condition === 'storm') this.renderLightning(g)
   }
 
   private initClouds(condition: WeatherCondition): void {
@@ -177,7 +186,7 @@ export class WeatherEffects {
     for (const drop of this.raindrops) {
       drop.y += drop.speed * dtSec
       drop.x += drop.speed * 0.15 * dtSec
-      if (drop.y > this.canvas.height) {
+      if (drop.y > this.viewportHeight) {
         const fresh = this.makeRaindrop(condition)
         drop.x = fresh.x
         drop.y = -drop.length
@@ -191,23 +200,21 @@ export class WeatherEffects {
   private makeRaindrop(condition: WeatherCondition): Raindrop {
     const storm = condition === 'storm'
     return {
-      x: Math.random() * (this.canvas.width + 200) - 100,
-      y: Math.random() * this.canvas.height,
+      x: Math.random() * (this.viewportWidth + 200) - 100,
+      y: Math.random() * this.viewportHeight,
       length: storm ? 18 + Math.random() * 12 : 10 + Math.random() * 8,
       speed: storm ? 900 + Math.random() * 400 : 500 + Math.random() * 250,
       opacity: storm ? 0.4 + Math.random() * 0.3 : 0.25 + Math.random() * 0.25,
     }
   }
 
-  private renderRain(ctx: CanvasRenderingContext2D): void {
-    ctx.lineCap = 'round'
+  private renderRain(g: Phaser.GameObjects.Graphics): void {
     for (const drop of this.raindrops) {
-      ctx.strokeStyle = `rgba(180, 200, 230, ${drop.opacity})`
-      ctx.lineWidth = 1.5
-      ctx.beginPath()
-      ctx.moveTo(drop.x, drop.y)
-      ctx.lineTo(drop.x + drop.length * 0.15, drop.y + drop.length)
-      ctx.stroke()
+      g.lineStyle(1.5, 0xb4c8e6, drop.opacity)
+      g.beginPath()
+      g.moveTo(drop.x, drop.y)
+      g.lineTo(drop.x + drop.length * 0.15, drop.y + drop.length)
+      g.strokePath()
     }
   }
 
@@ -235,8 +242,8 @@ export class WeatherEffects {
     this.lightningFlashAlpha = 0.55 + Math.random() * 0.25
     this.lightningBoltLife = 120 + Math.random() * 80
 
-    const startX = Math.random() * this.canvas.width
-    const endY = this.canvas.height * (0.4 + Math.random() * 0.3)
+    const startX = Math.random() * this.viewportWidth
+    const endY = this.viewportHeight * (0.4 + Math.random() * 0.3)
     const segments = 7
     const points: { x: number; y: number }[] = [{ x: startX, y: 0 }]
     for (let i = 1; i <= segments; i++) {
@@ -247,25 +254,20 @@ export class WeatherEffects {
     this.lightningBolt = points
   }
 
-  private renderLightning(ctx: CanvasRenderingContext2D): void {
+  private renderLightning(g: Phaser.GameObjects.Graphics): void {
     if (this.lightningFlashAlpha > 0) {
-      ctx.fillStyle = `rgba(220, 230, 255, ${this.lightningFlashAlpha})`
-      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
+      g.fillStyle(0xdce6ff, this.lightningFlashAlpha)
+      g.fillRect(0, 0, this.viewportWidth, this.viewportHeight)
     }
 
     if (this.lightningBolt) {
-      ctx.save()
-      ctx.strokeStyle = 'rgba(230, 240, 255, 0.95)'
-      ctx.lineWidth = 3
-      ctx.shadowColor = 'rgba(180, 200, 255, 0.9)'
-      ctx.shadowBlur = 12
-      ctx.beginPath()
-      ctx.moveTo(this.lightningBolt[0].x, this.lightningBolt[0].y)
+      g.lineStyle(3, 0xe6f0ff, 0.95)
+      g.beginPath()
+      g.moveTo(this.lightningBolt[0].x, this.lightningBolt[0].y)
       for (const point of this.lightningBolt.slice(1)) {
-        ctx.lineTo(point.x, point.y)
+        g.lineTo(point.x, point.y)
       }
-      ctx.stroke()
-      ctx.restore()
+      g.strokePath()
     }
   }
 }
