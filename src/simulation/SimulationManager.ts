@@ -14,6 +14,7 @@ import { Renderer } from '@/rendering/Renderer'
 import { AgentManager } from '@/agent/AgentManager'
 import { LMStudioProvider, LMStudioConfig } from '@/ai/AIProvider'
 import { DebugOverlay } from '@/rendering/DebugOverlay'
+import { HUDPanel } from '@/rendering/HUDPanel'
 import { ConversationPanel } from '@/rendering/ConversationPanel'
 import { CourtPanel } from '@/rendering/CourtPanel'
 import { PolicyPanel } from '@/rendering/PolicyPanel'
@@ -32,6 +33,7 @@ export class SimulationManager {
   private renderer: Renderer
   private agentManager: AgentManager | null
   private debugOverlay: DebugOverlay
+  private hudPanel: HUDPanel
   private conversationPanel: ConversationPanel
   private courtPanel: CourtPanel
   private policyPanel: PolicyPanel
@@ -71,7 +73,7 @@ export class SimulationManager {
     this.world = new World(config.mapWidth, config.mapHeight)
     this.camera = new Camera()
     this.renderer = new Renderer(
-      document.getElementById('gameCanvas') as HTMLCanvasElement,
+      document.getElementById('game-root') as HTMLElement,
       this.world,
       this.camera,
       config
@@ -109,6 +111,7 @@ export class SimulationManager {
     this.nextWeatherChangeMinute = 480
 
     this.eventBus = new EventBus()
+    this.hudPanel = new HUDPanel(this.world)
     this.debugOverlay = new DebugOverlay(this.eventBus)
     this.conversationPanel = new ConversationPanel(this.eventBus)
     this.courtPanel = new CourtPanel()
@@ -183,7 +186,7 @@ export class SimulationManager {
       this.keys.set(key, false)
     })
 
-    const canvas = document.getElementById('gameCanvas') as HTMLCanvasElement
+    const canvas = this.renderer.canvas
     let dragging = false
     let dragDistance = 0
     let lastPointerX = 0
@@ -355,8 +358,8 @@ export class SimulationManager {
           return
         }
         this.relicPlacementState = { text: detail.relicText, deityName: detail.deityName }
-        const canvas = document.getElementById('gameCanvas') as HTMLCanvasElement | null
-        if (canvas) canvas.style.cursor = 'crosshair'
+        const canvas = this.renderer.canvas
+        canvas.style.cursor = 'crosshair'
         window.dispatchEvent(new CustomEvent('debug-god-ability-result', {
           detail: { success: true, message: 'Relic ready. Click on the map to place it.' }
         }))
@@ -484,8 +487,7 @@ export class SimulationManager {
     const result = this.agentManager.placeDeityForbiddenRelic(tileX, tileY, text, deityName)
     this.relicPlacementState = null
     this.hoverTile = null
-    const canvas = document.getElementById('gameCanvas') as HTMLCanvasElement | null
-    if (canvas) canvas.style.cursor = 'grab'
+    this.renderer.canvas.style.cursor = 'grab'
     window.dispatchEvent(new CustomEvent('debug-god-ability-result', { detail: result }))
     this.updateDebugOverlay()
   }
@@ -527,11 +529,11 @@ export class SimulationManager {
   }
 
   private canvasWidth(): number {
-    return (this.renderer as any).canvas?.width ?? window.innerWidth
+    return this.renderer.canvas.width
   }
 
   private canvasHeight(): number {
-    return (this.renderer as any).canvas?.height ?? window.innerHeight
+    return this.renderer.canvas.height
   }
 
   public selectAgent(agentId: string | undefined): void {
@@ -623,18 +625,27 @@ export class SimulationManager {
 
       this.updateSelectedAgentFollow()
       this.camera.update()
-      this.renderer.render(this.getAgentsArray(), this.dayNight, this.weather, {
+      const agentsArray = this.getAgentsArray()
+      const llmQueries = this.agentManager?.getLLMQueryStats() ?? { made: 0, successful: 0 }
+      this.renderer.render(agentsArray, this.dayNight, this.weather, {
         paused: this.paused,
         speedMultiplier: this.speedMultiplier,
         eventCount: this.events.length,
         rumourCount: this.agentManager?.getRumours().length ?? 0,
         rumourImpactCounts: this.agentManager?.getRumourImpactCounts() ?? {},
-        llmQueries: this.agentManager?.getLLMQueryStats() ?? { made: 0, successful: 0 },
+        llmQueries,
         conversationChanceMultiplier: this.config.conversationChanceMultiplier,
         rumourPropagationMultiplier: this.config.rumourPropagationMultiplier,
         inventedRumourProbability: this.config.inventedRumourProbability,
         rumourExtremeBeliefProbability: this.config.rumourExtremeBeliefProbability,
         relicPlacementPreview: this.relicPlacementState ? (this.hoverTile ?? undefined) : undefined,
+      })
+      this.hudPanel.update(agentsArray, this.dayNight, this.weather, {
+        paused: this.paused,
+        speedMultiplier: this.speedMultiplier,
+        eventCount: this.events.length,
+        rumourCount: this.agentManager?.getRumours().length ?? 0,
+        llmQueries,
       })
 
       this.debugUpdateTimer += delta
