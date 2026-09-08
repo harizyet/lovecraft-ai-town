@@ -18,9 +18,19 @@ const frame = (col: number, row: number): number => row * TILE_COLS + col
 // closer to white already.
 const GRASS_TINT = 0xafafaf
 const ROAD_TINT = 0xc8c8c8
-// Peak intensity a building light ramps up to at full darkness -- see
+// Peak intensity a light ramps up to at full darkness -- see
 // TownScene.updateAmbientLight for why this can't just be a constant.
-const BUILDING_LIGHT_INTENSITY = 2.5
+// Phaser sums every light's contribution at a pixel before shading, with
+// no cap, so any two lights whose radii overlap (a building's own
+// door+window lights sit only ~1.5 tiles apart; a road's lamp posts can too
+// near a crossing) add together -- keep these low enough that even two or
+// three overlapping lights don't blow out to solid white. Lamp posts still
+// run a bit hotter than window lights since the same light reads much
+// weaker over cool-toned road/grass tiles than a building's own warm wall
+// texture (see the nightLights/lampLights field comment), but nowhere near
+// enough to clip on their own.
+const NIGHT_LIGHT_INTENSITY = 1
+const STREET_LAMP_INTENSITY = 1.8
 
 const TILE_FRAMES = {
   grassVariants: [frame(0, 0), frame(0, 0), frame(0, 0), frame(1, 0), frame(2, 0)],
@@ -114,15 +124,21 @@ export class TownScene extends Phaser.Scene {
 
   private worldGraphics!: Phaser.GameObjects.Graphics
   private screenGraphics!: Phaser.GameObjects.Graphics
-  // Real Phaser point lights for building windows/doorways (see
-  // bakeBuilding), one per lit window/door. Both this and worldGraphics run
-  // through the 'Light2D' pipeline (set in create()), so day/night is now
-  // real ambient-light darkening of the actual world (see
-  // updateAmbientLight) instead of a flat translucent veil drawn on top --
-  // tiles, buildings, agents, and corruption all darken together, and these
-  // lights genuinely illuminate whatever's near them rather than being a
-  // separately-composited glow.
-  private buildingLights: Phaser.GameObjects.Light[] = []
+  // Real Phaser point lights, one per building window/doorway (see
+  // addBuildingLights) plus a separate pool for street lamps (see
+  // placeStreetLamps) -- kept apart because lamps need a much higher peak
+  // intensity to read as lit at all: a warm light lands as a vivid glow
+  // against a building's own warm-toned wall texture, but the same light
+  // over cool-toned road/grass tiles multiplies down to a barely-visible
+  // muddy tint, so it needs the extra boost to actually look like a lamp.
+  // Both this and worldGraphics run through the 'Light2D' pipeline (set in
+  // create()), so day/night is now real ambient-light darkening of the
+  // actual world (see updateAmbientLight) instead of a flat translucent
+  // veil drawn on top -- tiles, buildings, agents, and corruption all
+  // darken together, and these lights genuinely illuminate whatever's near
+  // them rather than being a separately-composited glow.
+  private nightLights: Phaser.GameObjects.Light[] = []
+  private lampLights: Phaser.GameObjects.Light[] = []
   // Every world-space object (tiles, buildings, agents, all pooled labels)
   // lives on this Layer so the UI camera below can exclude the whole group
   // in one call instead of tracking each object/pooled label individually.
@@ -335,8 +351,9 @@ export class TownScene extends Phaser.Scene {
   // its name label stays a separate (pooled, one-time-positioned) Text
   // object, since RenderTexture can't host crisp scalable text itself.
   private bakeStaticLayer(): void {
-    for (const light of this.buildingLights) this.lights.removeLight(light)
-    this.buildingLights = []
+    for (const light of [...this.nightLights, ...this.lampLights]) this.lights.removeLight(light)
+    this.nightLights = []
+    this.lampLights = []
 
     const width = this.world.width * this.tileSize
     const height = this.world.height * this.tileSize
@@ -358,7 +375,60 @@ export class TownScene extends Phaser.Scene {
       this.bakeBuilding(building)
     }
 
+    this.placeStreetLamps()
+
     this.bakedTileTypes = this.world.tiles.map((row) => row.map((tile) => tile.type))
+  }
+
+  // Evenly spaced lamp posts along every road, greedily walking tiles in
+  // reading order and skipping ahead once one's placed so they land roughly
+  // `minSpacing` apart rather than clustering wherever roads happen to
+  // start. There's no lamp post art in the Tiny Town pack, so the post
+  // itself is drawn procedurally (see bakeLampPost) the same way a relic or
+  // an Entity is when there's nothing to stamp from the atlas.
+  private placeStreetLamps(): void {
+    const minSpacingSq = (this.tileSize * 14) ** 2
+    const placed: { x: number; y: number }[] = []
+
+    for (let y = 0; y < this.world.height; y++) {
+      for (let x = 0; x < this.world.width; x++) {
+        if (this.world.getTile(x, y)?.type !== TileType.ROAD) continue
+
+        const worldX = x * this.tileSize + this.tileSize / 2
+        const worldY = y * this.tileSize + this.tileSize / 2
+        const tooClose = placed.some((p) => (p.x - worldX) ** 2 + (p.y - worldY) ** 2 < minSpacingSq)
+        if (tooClose) continue
+
+        placed.push({ x: worldX, y: worldY })
+        this.bakeLampPost(worldX, worldY)
+      }
+    }
+  }
+
+  // A lamp post has no source art in this pack, so it's drawn as a small
+  // procedural shape (post + lantern head) via a throwaway Graphics object
+  // stamped into the static layer -- the same "draw a Game Object into the
+  // RenderTexture" trick as stamp()/stampImage, just with a hand-drawn
+  // shape instead of an atlas frame. The lantern gets a real Light like a
+  // building's windows (see addBuildingLights/updateAmbientLight).
+  private bakeLampPost(x: number, y: number): void {
+    const postHeight = this.tileSize * 0.85
+    const postWidth = Math.max(2, this.tileSize * 0.09)
+    const headRadius = this.tileSize * 0.16
+    const headLocalY = -postHeight
+
+    const g = this.make.graphics({ x: 0, y: 0 }, false)
+    g.fillStyle(0x2a2418, 1)
+    g.fillRect(-postWidth / 2, headLocalY, postWidth, postHeight)
+    g.fillRect(-postWidth * 1.4, -postWidth * 0.6, postWidth * 2.8, postWidth * 1.2)
+    g.fillStyle(0x1c1812, 1)
+    g.fillCircle(0, headLocalY, headRadius)
+    g.fillStyle(0xfff2c0, 1)
+    g.fillCircle(0, headLocalY, headRadius * 0.55)
+    this.staticLayer.draw(g, x, y)
+    g.destroy()
+
+    this.lampLights.push(this.lights.addLight(x, y + headLocalY, this.tileSize * 2.5, 0xffe9a8, 0))
   }
 
   private bakeTile(type: TileType, x: number, y: number): void {
@@ -447,9 +517,9 @@ export class TownScene extends Phaser.Scene {
   // patch in broad daylight instead of just going unnoticed.
   private addBuildingLights(x: number, y: number, w: number, h: number): void {
     const lightY = y + h - this.tileSize / 2
-    const radius = this.tileSize * 3
+    const radius = this.tileSize * 2
     for (const lightX of [x + w / 2, ...this.windowPositions(x, w)]) {
-      this.buildingLights.push(this.lights.addLight(lightX, lightY, radius, 0xffcf80, 0))
+      this.nightLights.push(this.lights.addLight(lightX, lightY, radius, 0xffcf80, 0))
     }
   }
 
@@ -608,7 +678,7 @@ export class TownScene extends Phaser.Scene {
     const liveIds = new Set<string>()
     const liveJobIds = new Set<string>()
     const liveRumourIds = new Set<string>()
-    const liveSpeechIds = new Set<string>()
+    const speechCandidates: { agentId: string; text: string; cx: number; groundBottomY: number }[] = []
     const separationOffsets = this.computeSeparationOffsets(agents)
 
     for (const agent of agents) {
@@ -672,40 +742,65 @@ export class TownScene extends Phaser.Scene {
 
       const dialogue = recentDialogue[agent.id]
       if (dialogue) {
-        liveSpeechIds.add(agent.id)
         const emotionIconY = by - this.tileSize * 0.35 - 8
-        this.renderSpeechBubble(agent.id, dialogue, cx, emotionIconY - 10)
+        speechCandidates.push({ agentId: agent.id, text: dialogue, cx, groundBottomY: emotionIconY - 10 })
       }
     }
+
+    this.renderSpeechBubbles(speechCandidates)
 
     this.removeStale(this.agentNameLabels, liveIds)
     this.removeStale(this.agentJobLabels, liveJobIds)
     this.removeStale(this.agentRumourLabels, liveRumourIds)
-    this.removeStale(this.speechBubbleLabels, liveSpeechIds)
+    this.removeStale(this.speechBubbleLabels, new Set(speechCandidates.map((c) => c.agentId)))
   }
 
   // A speaking agent's most recent line, in a classic tail-down bubble
   // above their head (see AgentManager.getRecentDialogue for how "most
   // recent" is picked so exactly one bubble shows per active conversation).
-  private renderSpeechBubble(agentId: string, text: string, cx: number, bottomY: number): void {
-    const truncated = text.length > 140 ? `${text.slice(0, 137)}...` : text
-    const label = this.getOrCreateLabel(this.speechBubbleLabels, agentId, Math.max(10, this.tileSize * 0.28), '#222')
-    label.setWordWrapWidth(160, true)
-    label.setAlign('center')
-    label.setText(truncated)
-    label.setPosition(cx, bottomY)
-
+  // Renders every agent with something to say this frame in one pass (never
+  // one bubble at a time) so overlap can actually be detected: any bubble
+  // that would collide with one already placed gets pushed straight up by
+  // its own height instead of drawing on top of it, which is what used to
+  // turn a cluster of speaking agents (a shared building, a crowd) into an
+  // unreadable merged blob. A pushed-up bubble drops its tail rather than
+  // stretching a triangle across the gap back down to its agent.
+  private renderSpeechBubbles(candidates: { agentId: string; text: string; cx: number; groundBottomY: number }[]): void {
     const padding = 6
-    const bubbleWidth = label.width + padding * 2
-    const bubbleHeight = label.height + padding * 2
-    const bubbleTop = bottomY - bubbleHeight
-
+    const gap = 4
+    const placed: { left: number; right: number; top: number; bottom: number }[] = []
     const g = this.worldGraphics
-    g.fillStyle(0xffffff, 0.95)
-    g.lineStyle(1.5, 0x333333, 1)
-    g.fillRoundedRect(cx - bubbleWidth / 2, bubbleTop, bubbleWidth, bubbleHeight, 6)
-    g.strokeRoundedRect(cx - bubbleWidth / 2, bubbleTop, bubbleWidth, bubbleHeight, 6)
-    g.fillTriangle(cx - 6, bottomY, cx + 6, bottomY, cx, bottomY + 8)
+
+    for (const { agentId, text, cx, groundBottomY } of candidates) {
+      const truncated = text.length > 140 ? `${text.slice(0, 137)}...` : text
+      const label = this.getOrCreateLabel(this.speechBubbleLabels, agentId, Math.max(10, this.tileSize * 0.28), '#222')
+      label.setWordWrapWidth(160, true)
+      label.setAlign('center')
+      label.setText(truncated)
+
+      const bounds = label.getBounds()
+      const bubbleWidth = bounds.width + padding * 2
+      const bubbleHeight = bounds.height + padding * 2
+      const left = cx - bubbleWidth / 2
+      const right = cx + bubbleWidth / 2
+
+      let bottomY = groundBottomY
+      let top = bottomY - bubbleHeight
+      while (placed.some((r) => left < r.right && right > r.left && top < r.bottom && bottomY > r.top)) {
+        bottomY -= bubbleHeight + gap
+        top = bottomY - bubbleHeight
+      }
+      placed.push({ left, right, top, bottom: bottomY })
+
+      label.setPosition(cx, bottomY)
+      g.fillStyle(0xffffff, 0.95)
+      g.lineStyle(1.5, 0x333333, 1)
+      g.fillRoundedRect(left, top, bubbleWidth, bubbleHeight, 6)
+      g.strokeRoundedRect(left, top, bubbleWidth, bubbleHeight, 6)
+      if (bottomY === groundBottomY) {
+        g.fillTriangle(cx - 6, bottomY, cx + 6, bottomY, cx, bottomY + 8)
+      }
+    }
   }
 
   private jobIconPosition(cx: number, cy: number, agentRadius: number): { x: number; y: number } {
@@ -818,8 +913,12 @@ export class TownScene extends Phaser.Scene {
     // outshone. Scaling intensity by darkness is what actually keeps the
     // lights invisible in daylight and only meaningfully lit at night.
     const darkness = 1 - dayNight.brightness
-    for (const light of this.buildingLights) {
-      light.setIntensity(darkness * darkness * BUILDING_LIGHT_INTENSITY)
+    const nightFactor = darkness * darkness
+    for (const light of this.nightLights) {
+      light.setIntensity(nightFactor * NIGHT_LIGHT_INTENSITY)
+    }
+    for (const light of this.lampLights) {
+      light.setIntensity(nightFactor * STREET_LAMP_INTENSITY)
     }
   }
 
