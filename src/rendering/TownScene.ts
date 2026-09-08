@@ -768,12 +768,31 @@ export class TownScene extends Phaser.Scene {
   private renderSpeechBubbles(candidates: { agentId: string; text: string; cx: number; groundBottomY: number }[]): void {
     const padding = 6
     const gap = 4
+    const edgeMargin = 4
+    const safe = this.camera.getSafeWorldBounds()
     const placed: { left: number; right: number; top: number; bottom: number }[] = []
     const g = this.worldGraphics
 
     for (const { agentId, text, cx, groundBottomY } of candidates) {
-      const truncated = text.length > 140 ? `${text.slice(0, 137)}...` : text
       const label = this.getOrCreateLabel(this.speechBubbleLabels, agentId, Math.max(10, this.tileSize * 0.28), '#222')
+
+      // Only the edge-clamp (below) is meant to nudge a bubble back on
+      // screen for an agent standing right at the boundary of what's
+      // visible; an agent who has scrolled well clear of view (zoomed/
+      // panned away) shouldn't have their bubble dragged along and pinned
+      // to the screen edge regardless -- that reads as a stray textbox
+      // with no owner in sight rather than "off". A half-tile margin still
+      // counts an agent just barely at the edge as on-screen.
+      const margin = this.tileSize * 0.5
+      const onScreen = cx >= safe.left - margin && cx <= safe.right + margin
+        && groundBottomY >= safe.top - margin && groundBottomY <= safe.bottom + margin
+      if (!onScreen) {
+        label.setVisible(false)
+        continue
+      }
+      label.setVisible(true)
+
+      const truncated = text.length > 140 ? `${text.slice(0, 137)}...` : text
       label.setWordWrapWidth(160, true)
       label.setAlign('center')
       label.setText(truncated)
@@ -781,8 +800,21 @@ export class TownScene extends Phaser.Scene {
       const bounds = label.getBounds()
       const bubbleWidth = bounds.width + padding * 2
       const bubbleHeight = bounds.height + padding * 2
-      const left = cx - bubbleWidth / 2
-      const right = cx + bubbleWidth / 2
+
+      // Slide the whole box sideways to stay on-screen (and clear of the
+      // GUI) for an agent standing near the map's edge, rather than
+      // centering it on the agent and letting half of it run off into
+      // territory the camera can't even scroll to show -- an edge the pan
+      // clamp (Camera.clampToMapBounds) puts agents flush up against
+      // constantly. The tail stays as close to the agent's true x as the
+      // shifted box allows, instead of snapping to the box's new center.
+      let left = cx - bubbleWidth / 2
+      let right = cx + bubbleWidth / 2
+      if (bubbleWidth <= safe.right - safe.left) {
+        if (left < safe.left) { right += safe.left - left; left = safe.left }
+        else if (right > safe.right) { left -= right - safe.right; right = safe.right }
+      }
+      const tailX = Math.max(left + edgeMargin, Math.min(right - edgeMargin, cx))
 
       let bottomY = groundBottomY
       let top = bottomY - bubbleHeight
@@ -790,15 +822,19 @@ export class TownScene extends Phaser.Scene {
         bottomY -= bubbleHeight + gap
         top = bottomY - bubbleHeight
       }
+      if (top < safe.top) {
+        bottomY += safe.top - top
+        top = safe.top
+      }
       placed.push({ left, right, top, bottom: bottomY })
 
-      label.setPosition(cx, bottomY)
+      label.setPosition((left + right) / 2, bottomY)
       g.fillStyle(0xffffff, 0.95)
       g.lineStyle(1.5, 0x333333, 1)
       g.fillRoundedRect(left, top, bubbleWidth, bubbleHeight, 6)
       g.strokeRoundedRect(left, top, bubbleWidth, bubbleHeight, 6)
       if (bottomY === groundBottomY) {
-        g.fillTriangle(cx - 6, bottomY, cx + 6, bottomY, cx, bottomY + 8)
+        g.fillTriangle(tailX - 6, bottomY, tailX + 6, bottomY, tailX, bottomY + 8)
       }
     }
   }
