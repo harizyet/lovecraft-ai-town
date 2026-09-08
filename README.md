@@ -184,22 +184,4 @@ ai-town/
 │   └── main.ts                        # Main launcher and config setup
 ```
 
-`AgentManager.ts` used to be a single ~11,000-line class holding every subsystem as inline
-private methods; it's now ~1,200 lines of pure orchestration, with each subsystem broken out
-into its own file under `src/agent/systems/`, communicating through the shared `SystemDeps`
-interface rather than reaching into each other directly. `SimulationManager.ts` and every
-rendering panel only ever called `AgentManager`'s public API, so the split required zero
-changes outside `agent/`.
-
-The world view used to be a single `Renderer.ts` redrawing every tile, building, and agent
-from scratch on a raw `<canvas>` every frame. It's now a Phaser 3 `Scene` (`TownScene.ts`):
-the static tile+tree layer is baked once into a texture instead of redrawn every tick, and
-agent/building labels are pooled objects updated in place rather than recreated each frame.
-`Renderer.ts` is now just a thin bootstrap that starts the Phaser game and forwards each
-tick's state snapshot into the scene. `Camera.ts`'s plain position/zoom math was left as-is
-and still drives the view, so none of `SimulationManager`'s mouse/keyboard input handling
-needed to change. The DOM panels (`DebugOverlay`, `ConversationPanel`, etc.) were untouched
-throughout, including the world-state HUD, which moved off-canvas into its own DOM panel
-(`HUDPanel.ts`) to match them.
-
 Refer to [SOCIAL.md](./SOCIAL.md) and [AGENTS.md](./AGENTS.md) for deeper implementation and feature documentation.
