@@ -46,6 +46,20 @@ export class TownScene extends Phaser.Scene {
   private screenGraphics!: Phaser.GameObjects.Graphics
   private weatherEffects!: WeatherEffects
 
+  // The tile+tree layer never changes shape after world generation (a
+  // reload is required to regenerate the map -- see debug-reset-village),
+  // except for the rare permanent BLIGHTED/BRACKISH_WATER conversion
+  // (EnvironmentSystem). So it's baked once into a texture instead of
+  // redrawn every frame like the old canvas renderer did; renderCorruption
+  // Overlay's per-tile scan (already required every frame for the dynamic
+  // corruption tint) doubles as the cheap check for when a rebake is due.
+  private tileLayerImage: Phaser.GameObjects.Image | null = null
+  private bakedTileTypes: TileType[][] | null = null
+
+  private rainEmitter!: Phaser.GameObjects.Particles.ParticleEmitter
+  private rainZoneRect!: Phaser.Geom.Rectangle
+  private elapsed = 0
+
   private buildingLabels = new Map<string, Phaser.GameObjects.Text>()
   private agentNameLabels = new Map<string, Phaser.GameObjects.Text>()
   private deadNameLabels = new Map<string, Phaser.GameObjects.Text>()
@@ -118,11 +132,38 @@ export class TownScene extends Phaser.Scene {
       this.world.height * this.tileSize
     )
 
+    this.rainZoneRect = new Phaser.Geom.Rectangle(-100, -20, this.scale.width + 200, 1)
+    this.createRainTexture()
+    this.rainEmitter = this.add.particles(0, 0, 'raindrop', {
+      lifespan: 1200,
+      speedY: { min: 500, max: 900 },
+      speedX: { min: 40, max: 110 },
+      scaleY: { min: 0.8, max: 1.4 },
+      alpha: { min: 0.25, max: 0.55 },
+      tint: 0xb4c8e6,
+      quantity: 2,
+      frequency: 30,
+    }).setScrollFactor(0).setDepth(999)
+    this.rainEmitter.setEmitZone(new Phaser.GameObjects.Particles.Zones.RandomZone(
+      this.rainZoneRect as unknown as Phaser.Types.GameObjects.Particles.RandomZoneSource
+    ))
+    this.rainEmitter.stop()
+
     this.scale.on('resize', (size: Phaser.Structs.Size) => {
       this.weatherEffects.setViewportSize(size.width, size.height)
+      this.rainZoneRect.width = size.width + 200
     })
 
     this.cameras.main.setBackgroundColor(0x1a1a2e)
+    this.bakeTiles()
+  }
+
+  private createRainTexture(): void {
+    const g = this.make.graphics({ x: 0, y: 0 }, false)
+    g.lineStyle(2, 0xffffff, 1)
+    g.lineBetween(2, 0, 0, 12)
+    g.generateTexture('raindrop', 4, 12)
+    g.destroy()
   }
 
   setSelectedAgent(id: string | undefined): void {
@@ -133,11 +174,11 @@ export class TownScene extends Phaser.Scene {
     this.snapshot = snapshot
   }
 
-  update(): void {
+  update(_time: number, delta: number): void {
+    this.elapsed += delta
     this.applyCamera()
 
     this.worldGraphics.clear()
-    this.renderTiles()
     this.renderBuildings()
     this.renderCorruptionOverlay()
     this.renderRelics()
@@ -150,10 +191,20 @@ export class TownScene extends Phaser.Scene {
       this.renderAgents(agents, simulation.rumourImpactCounts)
       this.weatherEffects.update(weather.condition)
       this.weatherEffects.renderClouds(this.worldGraphics)
+      this.updateRainEmitter(weather.condition)
 
       this.screenGraphics.clear()
       this.renderDayNightOverlay(dayNight)
       this.weatherEffects.renderPrecipitation(this.screenGraphics, weather.condition)
+    }
+  }
+
+  private updateRainEmitter(condition: WeatherState['condition']): void {
+    if (condition === 'rain' || condition === 'storm') {
+      this.rainEmitter.frequency = condition === 'storm' ? 8 : 30
+      this.rainEmitter.start()
+    } else {
+      this.rainEmitter.stop()
     }
   }
 
@@ -166,8 +217,10 @@ export class TownScene extends Phaser.Scene {
     )
   }
 
-  private renderTiles(): void {
-    const g = this.worldGraphics
+  // Draws the static tile+tree layer once into a baked texture Image (see
+  // the tileLayerImage field comment) instead of every frame.
+  private bakeTiles(): void {
+    const bake = this.make.graphics({ x: 0, y: 0 }, false)
     for (let y = 0; y < this.world.height; y++) {
       for (let x = 0; x < this.world.width; x++) {
         const tile = this.world.getTile(x, y)
@@ -176,14 +229,41 @@ export class TownScene extends Phaser.Scene {
         const screenX = x * this.tileSize
         const screenY = y * this.tileSize
 
-        g.fillStyle(this.tileColors[tile.type], 1)
-        g.fillRect(screenX, screenY, this.tileSize, this.tileSize)
+        bake.fillStyle(this.shadedTileColor(tile.type, x, y), 1)
+        bake.fillRect(screenX, screenY, this.tileSize, this.tileSize)
 
         if (tile.type === TileType.TREE) {
-          this.renderTree(screenX, screenY)
+          this.renderTree(bake, screenX, screenY)
         }
       }
     }
+
+    const key = 'town-tiles'
+    if (this.textures.exists(key)) this.textures.remove(key)
+    bake.generateTexture(key, this.world.width * this.tileSize, this.world.height * this.tileSize)
+    bake.destroy()
+
+    this.tileLayerImage?.destroy()
+    this.tileLayerImage = this.add.image(0, 0, key).setOrigin(0, 0).setDepth(-1000)
+
+    this.bakedTileTypes = this.world.tiles.map((row) => row.map((tile) => tile.type))
+  }
+
+  // A few percent of brightness jitter per tile (stable, hashed from its
+  // coordinates) so grass doesn't read as one flat color block -- cheap
+  // since it's baked once rather than computed every frame.
+  private shadedTileColor(type: TileType, x: number, y: number): number {
+    const base = this.tileColors[type]
+    if (type !== TileType.GRASS) return base
+    const hash = ((x * 928371 + y * 123457) ^ (x << 5) ^ (y << 3)) >>> 0
+    const variants = [-10, -4, 0, 4, 8]
+    return this.shiftColor(base, variants[hash % variants.length])
+  }
+
+  private shiftColor(color: number, delta: number): number {
+    const c = Phaser.Display.Color.ValueToColor(color)
+    const clamp = (v: number) => Math.max(0, Math.min(255, v + delta))
+    return Phaser.Display.Color.GetColor(clamp(c.red), clamp(c.green), clamp(c.blue))
   }
 
   // Corruption bleeding from cult shrines, demons, or active summoning
@@ -191,19 +271,41 @@ export class TownScene extends Phaser.Scene {
   // are tinted a sickly blight, and past a heavier threshold a translucent
   // fog patch is layered on top -- a persistent, localized haze rather than
   // the ambient, global weather overlay. Drawn as its own pass *after*
-  // renderBuildings(), not folded into renderTiles(): a building's solid
-  // fill rect is painted directly over its footprint's tiles, so a tint
-  // applied during the base tile pass (e.g. on a blighted farm or a cult's
-  // own shrine tile) would be invisibly painted over and never actually
-  // seen.
+  // renderBuildings(), not folded into the baked tile layer: a building's
+  // solid fill rect is painted directly over its footprint's tiles, so a
+  // tint applied during the base tile bake (e.g. on a blighted farm or a
+  // cult's own shrine tile) would be invisibly painted over and never
+  // actually seen. This scan also doubles as the rebake trigger: it's
+  // already walking every tile every frame for the corruption value, so
+  // noticing a permanent type change (BLIGHTED/BRACKISH_WATER) here is
+  // free, and a water shimmer highlight rides along for the same reason.
   private renderCorruptionOverlay(): void {
+    let tilesDirty = false
     for (let y = 0; y < this.world.height; y++) {
       for (let x = 0; x < this.world.width; x++) {
         const tile = this.world.getTile(x, y)
-        if (!tile?.corruption) continue
-        this.renderCorruption(x * this.tileSize, y * this.tileSize, tile.type, tile.corruption)
+        if (!tile) continue
+
+        if (!tilesDirty && this.bakedTileTypes && this.bakedTileTypes[y][x] !== tile.type) tilesDirty = true
+
+        const screenX = x * this.tileSize
+        const screenY = y * this.tileSize
+        if (tile.type === TileType.WATER || tile.type === TileType.BRACKISH_WATER) {
+          this.renderWaterShimmer(screenX, screenY)
+        }
+        if (tile.corruption) this.renderCorruption(screenX, screenY, tile.type, tile.corruption)
       }
     }
+    if (tilesDirty) this.bakeTiles()
+  }
+
+  // A thin, slowly-drifting highlight band per water tile -- cheap enough
+  // to compute every frame since water only ever covers a small slice of
+  // the map, and keeps the baked tile layer from looking static and dead.
+  private renderWaterShimmer(x: number, y: number): void {
+    const phase = ((this.elapsed / 1200 + (x + y) * 0.015) % 1 + 1) % 1
+    this.worldGraphics.fillStyle(0xdfefff, 0.12)
+    this.worldGraphics.fillRect(x, y + phase * this.tileSize - 1, this.tileSize, 2)
   }
 
   private renderCorruption(x: number, y: number, tileType: TileType, intensity: number): void {
@@ -254,8 +356,7 @@ export class TownScene extends Phaser.Scene {
     this.drawDiamond(g, cx, cy, r, 0xff5252, undefined)
   }
 
-  private renderTree(x: number, y: number): void {
-    const g = this.worldGraphics
+  private renderTree(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
     const cx = x + this.tileSize / 2
     const cy = y + this.tileSize / 2
     const r = this.tileSize * 0.35
@@ -277,6 +378,9 @@ export class TownScene extends Phaser.Scene {
       const y = building.position.y * this.tileSize
       const w = building.size.x * this.tileSize
       const h = building.size.y * this.tileSize
+
+      g.fillStyle(0x000000, 0.25)
+      g.fillEllipse(x + w / 2 + 4, y + h + 3, w * 0.92, this.tileSize * 0.3)
 
       g.fillStyle(this.buildingColors[building.type], 1)
       g.fillRect(x, y, w, h)
@@ -355,29 +459,42 @@ export class TownScene extends Phaser.Scene {
       const cy = y + this.tileSize / 2
       const r = this.tileSize * (agent.demon ? 1.4 : 0.35)
 
+      // A small idle bob (skipped for the room-filling demon sprite, where
+      // it would read as jitter rather than life) -- purely cosmetic, phased
+      // per-agent from a stable id hash so the whole crowd doesn't bounce in
+      // unison. The ground shadow stays put at the true tile position so the
+      // body reads as lifting off the ground rather than sliding around.
+      const bobHash = agent.id.split('').reduce((acc, c) => acc + c.charCodeAt(0), 0)
+      const bob = agent.demon ? 0 : Math.sin(this.elapsed / 450 + bobHash) * (this.tileSize * 0.05)
+      const bcy = cy + bob
+      const by = y + bob
+
+      g.fillStyle(0x000000, 0.28)
+      g.fillEllipse(cx, y + this.tileSize * 0.82, r * 1.7, this.tileSize * 0.18)
+
       if (agent.id === this.selectedAgentId) {
         g.lineStyle(3, 0xffd700, 1)
-        g.strokeCircle(cx, cy, r + 4)
+        g.strokeCircle(cx, bcy, r + 4)
       }
 
       if (agent.demon) {
-        this.renderDemon(cx, cy, r)
+        this.renderDemon(cx, bcy, r)
       } else {
         g.fillStyle(this.getAgentColor(agent), 1)
-        g.fillCircle(cx, cy, r)
+        g.fillCircle(cx, bcy, r)
         g.lineStyle(2, 0x333333, 1)
-        g.strokeCircle(cx, cy, r)
+        g.strokeCircle(cx, bcy, r)
       }
 
       const nameLabel = this.getOrCreateLabel(this.agentNameLabels, agent.id, Math.max(9, this.tileSize * 0.25), '#fff', true)
       nameLabel.setText(agent.name)
-      nameLabel.setPosition(cx, agent.demon ? cy - r - 8 : y - 5)
+      nameLabel.setPosition(cx, agent.demon ? bcy - r - 8 : by - 5)
 
       this.renderHealthBar(agent, x, y)
-      this.renderEmotionIcon(agent, cx, y)
+      this.renderEmotionIcon(agent, cx, by)
 
       const jobLabel = this.getOrCreateLabel(this.agentJobLabels, agent.id, 11)
-      const jobIconPos = this.jobIconPosition(cx, cy, r)
+      const jobIconPos = this.jobIconPosition(cx, bcy, r)
       jobLabel.setText(getJobIcon(agent.currentJob))
       jobLabel.setPosition(jobIconPos.x, jobIconPos.y)
       liveJobIds.add(agent.id)
@@ -387,7 +504,7 @@ export class TownScene extends Phaser.Scene {
       const rumourCount = rumourImpactCounts[agent.id] ?? 0
       if (rumourCount > 0) {
         liveRumourIds.add(agent.id)
-        this.renderRumourImpactIcon(agent.id, cx, cy, r, rumourCount)
+        this.renderRumourImpactIcon(agent.id, cx, bcy, r, rumourCount)
       }
     }
 
