@@ -5,6 +5,55 @@ import { Camera } from '@/rendering/Camera'
 import { getJobIcon } from '@/utils/JobIcons'
 import { WeatherEffects } from '@/rendering/WeatherEffects'
 
+// Kenney's "Tiny Town" pack (CC0 -- public/tiles/tiny-town-LICENSE.txt): a
+// 12x11 grid of 16x16 tiles, 1px apart. Frame index = row*COLS + col.
+const TILE_ATLAS_KEY = 'tiny-town'
+const TILE_COLS = 12
+const frame = (col: number, row: number): number => row * TILE_COLS + col
+
+const TILE_FRAMES = {
+  grassVariants: [frame(0, 0), frame(0, 0), frame(0, 0), frame(1, 0), frame(2, 0)],
+  dirt: frame(1, 2),
+  cobble: frame(7, 3),
+  treeVariants: [frame(4, 2), frame(4, 2), frame(4, 2), frame(4, 2), frame(3, 2)],
+  plaza: frame(0, 8),
+}
+
+// Each building is rendered as a tiled roof band over a tiled wall, with a
+// single door stamped bottom-center -- not a literal reproduction of the
+// pack's fixed-size house art (which assumes one specific footprint), but
+// composed from its wall/roof/door pieces to fit whatever size World.ts
+// actually generated for that building.
+interface BuildingPalette {
+  roof: number
+  wall: number
+  door: number
+}
+
+const BUILDING_PALETTES: Record<'warm' | 'stone', BuildingPalette> = {
+  warm: { roof: frame(0, 4), wall: frame(0, 6), door: frame(1, 7) },
+  stone: { roof: frame(4, 4), wall: frame(4, 6), door: frame(5, 7) },
+}
+
+const BUILDING_PALETTE_BY_TYPE: Record<BuildingType, 'warm' | 'stone' | 'plaza' | 'grass'> = {
+  [BuildingType.HOME]: 'warm',
+  [BuildingType.TAVERN]: 'warm',
+  [BuildingType.MANOR]: 'warm',
+  [BuildingType.FARM]: 'warm',
+  [BuildingType.RESTAURANT]: 'warm',
+  [BuildingType.MARKET]: 'warm',
+  [BuildingType.SHOP]: 'warm',
+  [BuildingType.CHURCH]: 'stone',
+  [BuildingType.WORKSHOP]: 'stone',
+  [BuildingType.SMITHY]: 'stone',
+  [BuildingType.CARPENTER_WORKSHOP]: 'stone',
+  [BuildingType.GUARDHOUSE]: 'stone',
+  [BuildingType.APOTHECARY]: 'stone',
+  [BuildingType.CULT_SHRINE]: 'stone',
+  [BuildingType.TOWN_SQUARE]: 'plaza',
+  [BuildingType.PARK]: 'grass',
+}
+
 export interface TownSceneSimulationState {
   paused: boolean
   speedMultiplier: number
@@ -38,8 +87,10 @@ export class TownScene extends Phaser.Scene {
   private camera: Camera
   private tileSize: number
 
-  private tileColors: Record<TileType, number>
-  private buildingColors: Record<BuildingType, number>
+  // Flat colors kept only for the tile types the Tiny Town pack has no art
+  // for (water) and the dynamic corruption/relic overlays, which tint
+  // whatever's underneath regardless of what drew it.
+  private waterColors: Partial<Record<TileType, number>>
   private emotionColors: Record<EmotionalState, number>
 
   private worldGraphics!: Phaser.GameObjects.Graphics
@@ -61,14 +112,19 @@ export class TownScene extends Phaser.Scene {
   private uiCamera!: Phaser.Cameras.Scene2D.Camera
   private weatherEffects!: WeatherEffects
 
-  // The tile+tree layer never changes shape after world generation (a
-  // reload is required to regenerate the map -- see debug-reset-village),
-  // except for the rare permanent BLIGHTED/BRACKISH_WATER conversion
-  // (EnvironmentSystem). So it's baked once into a texture instead of
-  // redrawn every frame like the old canvas renderer did; renderCorruption
-  // Overlay's per-tile scan (already required every frame for the dynamic
-  // corruption tint) doubles as the cheap check for when a rebake is due.
-  private tileLayerImage: Phaser.GameObjects.Image | null = null
+  // Tiles, trees, and every building's shell never change shape after
+  // world generation (a reload is required to regenerate the map -- see
+  // debug-reset-village), except for the rare permanent
+  // BLIGHTED/BRACKISH_WATER conversion (EnvironmentSystem). So the whole
+  // lot is baked once into a RenderTexture instead of redrawn every frame
+  // like the old canvas renderer did; renderCorruptionOverlay's per-tile
+  // scan (already required every frame for the dynamic corruption tint)
+  // doubles as the cheap check for when a rebake is due.
+  private staticLayer!: Phaser.GameObjects.RenderTexture
+  // Throwaway Image (never added to the display list) used to hand
+  // RenderTexture a scaled sprite frame to stamp -- see bakeStaticLayer's
+  // `stamp` helper.
+  private stampImage!: Phaser.GameObjects.Image
   private bakedTileTypes: TileType[][] | null = null
 
   private rainEmitter!: Phaser.GameObjects.Particles.ParticleEmitter
@@ -90,34 +146,10 @@ export class TownScene extends Phaser.Scene {
     this.camera = camera
     this.tileSize = config.tileSize
 
-    this.tileColors = {
-      [TileType.GRASS]: 0x4a7c59,
-      [TileType.ROAD]: 0x8b7355,
+    this.waterColors = {
       [TileType.WATER]: 0x4a90d9,
-      [TileType.BUILDING]: 0xc4a882,
-      [TileType.TREE]: 0x2d5a27,
-      [TileType.PATH]: 0xa0896c,
       [TileType.BLIGHTED]: 0x4a3b52,
       [TileType.BRACKISH_WATER]: 0x4f5330,
-    }
-
-    this.buildingColors = {
-      [BuildingType.HOME]: 0xd4a574,
-      [BuildingType.SHOP]: 0x8b6914,
-      [BuildingType.TOWN_SQUARE]: 0xc0c0c0,
-      [BuildingType.RESTAURANT]: 0x8b4513,
-      [BuildingType.WORKSHOP]: 0x696969,
-      [BuildingType.CHURCH]: 0xdeb887,
-      [BuildingType.PARK]: 0x6b8e23,
-      [BuildingType.SMITHY]: 0x55504a,
-      [BuildingType.CARPENTER_WORKSHOP]: 0x9a6b3f,
-      [BuildingType.MARKET]: 0xb88632,
-      [BuildingType.GUARDHOUSE]: 0x787878,
-      [BuildingType.APOTHECARY]: 0x718c4b,
-      [BuildingType.MANOR]: 0xaa8060,
-      [BuildingType.TAVERN]: 0x7f4428,
-      [BuildingType.FARM]: 0x8b7d3c,
-      [BuildingType.CULT_SHRINE]: 0x4a1a5c,
     }
 
     this.emotionColors = {
@@ -136,11 +168,37 @@ export class TownScene extends Phaser.Scene {
     }
   }
 
+  preload(): void {
+    // tiny-town.png is Kenney's "packed" variant -- tightly packed, no
+    // spacing between frames (192x176 = exactly 12x11 16px tiles). Their
+    // padded `tilemap.png` variant does have 1px gaps, but that's a
+    // different, slightly larger file; using that spacing value here
+    // against the packed image drifts the frame slicing out of alignment.
+    this.load.spritesheet(TILE_ATLAS_KEY, '/tiles/tiny-town.png', {
+      frameWidth: 16,
+      frameHeight: 16,
+    })
+  }
+
   create(): void {
     this.worldLayer = this.add.layer()
     this.worldGraphics = this.add.graphics()
     this.worldLayer.add(this.worldGraphics)
     this.screenGraphics = this.add.graphics().setScrollFactor(0).setDepth(1000)
+
+    // A 4x4 solid-white swatch, used to stamp flat-color tiles (water --
+    // the pack has no water art) via drawFrame's tint. A stand-in Image
+    // (never added to the display list) is what actually lets RenderTexture
+    // draw a *scaled* stamp -- drawFrame/repeat only ever draw a frame at
+    // its native 16px size, so a tree or a door is drawn by setting this
+    // image's frame/scale/tint and handing the object itself to `.draw()`,
+    // which respects a Game Object's own transform.
+    const whiteTile = this.make.graphics({ x: 0, y: 0 }, false)
+    whiteTile.fillStyle(0xffffff, 1)
+    whiteTile.fillRect(0, 0, 4, 4)
+    whiteTile.generateTexture('white-tile', 4, 4)
+    whiteTile.destroy()
+    this.stampImage = this.make.image({ x: 0, y: 0, key: TILE_ATLAS_KEY }, false).setOrigin(0, 0)
 
     this.weatherEffects = new WeatherEffects(
       this.scale.width,
@@ -179,7 +237,7 @@ export class TownScene extends Phaser.Scene {
     })
 
     this.cameras.main.setBackgroundColor(0x1a1a2e)
-    this.bakeTiles()
+    this.bakeStaticLayer()
   }
 
   private createRainTexture(): void {
@@ -203,7 +261,6 @@ export class TownScene extends Phaser.Scene {
     this.applyCamera()
 
     this.worldGraphics.clear()
-    this.renderBuildings()
     this.renderCorruptionOverlay()
     this.renderRelics()
 
@@ -238,69 +295,111 @@ export class TownScene extends Phaser.Scene {
     cam.centerOn(this.camera.position.x, this.camera.position.y)
   }
 
-  // Draws the static tile+tree layer once into a baked texture Image (see
-  // the tileLayerImage field comment) instead of every frame.
-  private bakeTiles(): void {
-    const bake = this.make.graphics({ x: 0, y: 0 }, false)
+  // Draws the static layer -- tiles, trees, and every building's shell --
+  // once into a RenderTexture (see the staticLayer field comment) instead
+  // of every frame. Buildings live here too, not just tiles: a building's
+  // position/size/type never changes after World.generate(), so there's no
+  // more reason to redraw its walls every tick than a grass tile -- only
+  // its name label stays a separate (pooled, one-time-positioned) Text
+  // object, since RenderTexture can't host crisp scalable text itself.
+  private bakeStaticLayer(): void {
+    const width = this.world.width * this.tileSize
+    const height = this.world.height * this.tileSize
+    if (!this.staticLayer) {
+      this.staticLayer = this.add.renderTexture(0, 0, width, height).setOrigin(0, 0).setDepth(-1000)
+      this.worldLayer.add(this.staticLayer)
+    }
+    this.staticLayer.clear()
+
     for (let y = 0; y < this.world.height; y++) {
       for (let x = 0; x < this.world.width; x++) {
         const tile = this.world.getTile(x, y)
         if (!tile) continue
-
-        const screenX = x * this.tileSize
-        const screenY = y * this.tileSize
-
-        bake.fillStyle(this.shadedTileColor(tile.type, x, y), 1)
-        bake.fillRect(screenX, screenY, this.tileSize, this.tileSize)
-
-        if (tile.type === TileType.TREE) {
-          this.renderTree(bake, screenX, screenY)
-        }
+        this.bakeTile(tile.type, x * this.tileSize, y * this.tileSize)
       }
     }
 
-    const key = 'town-tiles'
-    if (this.textures.exists(key)) this.textures.remove(key)
-    bake.generateTexture(key, this.world.width * this.tileSize, this.world.height * this.tileSize)
-    bake.destroy()
-
-    this.tileLayerImage?.destroy()
-    this.tileLayerImage = this.add.image(0, 0, key).setOrigin(0, 0).setDepth(-1000)
-    this.worldLayer.add(this.tileLayerImage)
+    for (const building of this.world.buildings.values()) {
+      this.bakeBuilding(building)
+    }
 
     this.bakedTileTypes = this.world.tiles.map((row) => row.map((tile) => tile.type))
   }
 
-  // A few percent of brightness jitter per tile (stable, hashed from its
-  // coordinates) so grass doesn't read as one flat color block -- cheap
-  // since it's baked once rather than computed every frame.
-  private shadedTileColor(type: TileType, x: number, y: number): number {
-    const base = this.tileColors[type]
-    if (type !== TileType.GRASS) return base
+  private bakeTile(type: TileType, x: number, y: number): void {
+    const waterColor = this.waterColors[type]
+    if (waterColor !== undefined) {
+      this.staticLayer.repeat('white-tile', undefined, x, y, this.tileSize, this.tileSize, 1, waterColor)
+      return
+    }
+
     const hash = ((x * 928371 + y * 123457) ^ (x << 5) ^ (y << 3)) >>> 0
-    const variants = [-10, -4, 0, 4, 8]
-    return this.shiftColor(base, variants[hash % variants.length])
+    const grassFrame = TILE_FRAMES.grassVariants[hash % TILE_FRAMES.grassVariants.length]
+    const groundFrame = type === TileType.ROAD ? TILE_FRAMES.cobble
+      : type === TileType.PATH ? TILE_FRAMES.dirt
+      : grassFrame
+    this.staticLayer.repeat(TILE_ATLAS_KEY, groundFrame, x, y, this.tileSize, this.tileSize)
+
+    if (type === TileType.TREE) {
+      const treeFrame = TILE_FRAMES.treeVariants[hash % TILE_FRAMES.treeVariants.length]
+      this.stamp(treeFrame, x, y)
+    }
   }
 
-  private shiftColor(color: number, delta: number): number {
-    const c = Phaser.Display.Color.ValueToColor(color)
-    const clamp = (v: number) => Math.max(0, Math.min(255, v + delta))
-    return Phaser.Display.Color.GetColor(clamp(c.red), clamp(c.green), clamp(c.blue))
+  // Stamps a single sprite frame scaled up to fill one world tile (the
+  // atlas is 16px, tiles are `tileSize` -- typically 32). repeat()/
+  // drawFrame() only ever draw a frame at native size, so getting a scaled
+  // stamp means handing RenderTexture a Game Object instead (draw()
+  // respects a Game Object's own transform); stampImage is a throwaway
+  // Image never added to the display list, reused for every stamp.
+  private stamp(frameIndex: number, x: number, y: number, tint = 0xffffff): void {
+    this.stampImage.setFrame(frameIndex)
+    this.stampImage.setScale(this.tileSize / 16)
+    this.stampImage.setTint(tint)
+    this.staticLayer.draw(this.stampImage, x, y)
+  }
+
+  private bakeBuilding(building: { position: { x: number; y: number }; size: { x: number; y: number }; type: BuildingType; name: string; id: string }): void {
+    const x = building.position.x * this.tileSize
+    const y = building.position.y * this.tileSize
+    const w = building.size.x * this.tileSize
+    const h = building.size.y * this.tileSize
+    const category = BUILDING_PALETTE_BY_TYPE[building.type]
+
+    if (category === 'plaza') {
+      this.staticLayer.repeat(TILE_ATLAS_KEY, TILE_FRAMES.plaza, x, y, w, h)
+    } else if (category === 'grass') {
+      this.staticLayer.repeat(TILE_ATLAS_KEY, TILE_FRAMES.grassVariants[0], x, y, w, h)
+    } else {
+      const palette = BUILDING_PALETTES[category]
+      const roofHeight = Math.max(this.tileSize, Math.round(h * 0.35))
+      this.staticLayer.repeat(TILE_ATLAS_KEY, palette.wall, x, y + roofHeight, w, h - roofHeight)
+      this.staticLayer.repeat(TILE_ATLAS_KEY, palette.roof, x, y, w, roofHeight)
+      this.stamp(palette.door, x + w / 2 - this.tileSize / 2, y + h - this.tileSize)
+    }
+
+    const labelHeight = Math.max(13, this.tileSize * 0.42)
+    this.staticLayer.repeat('white-tile', undefined, x + 2, y + h - labelHeight - 2, Math.max(0, w - 4), labelHeight, 0.68, 0x000000)
+
+    const label = this.getOrCreateLabel(this.buildingLabels, building.id, Math.max(9, this.tileSize * 0.27))
+    label.setText(building.name)
+    label.setPosition(x + w / 2, y + h - 5)
   }
 
   // Corruption bleeding from cult shrines, demons, or active summoning
   // rituals (see EnvironmentSystem): water is tinted brackish, other tiles
   // are tinted a sickly blight, and past a heavier threshold a translucent
   // fog patch is layered on top -- a persistent, localized haze rather than
-  // the ambient, global weather overlay. Drawn as its own pass *after*
-  // renderBuildings(), not folded into the baked tile layer: a building's
-  // solid fill rect is painted directly over its footprint's tiles, so a
-  // tint applied during the base tile bake (e.g. on a blighted farm or a
-  // cult's own shrine tile) would be invisibly painted over and never
-  // actually seen. This scan also doubles as the rebake trigger: it's
-  // already walking every tile every frame for the corruption value, so
-  // noticing a permanent type change (BLIGHTED/BRACKISH_WATER) here is
-  // free, and a water shimmer highlight rides along for the same reason.
+  // the ambient, global weather overlay. Drawn as its own dynamic pass on
+  // top of the static baked layer (tiles + buildings), not folded into the
+  // bake itself: a building's walls are stamped directly over its
+  // footprint's tiles, so a tint applied during the bake (e.g. on a
+  // blighted farm or a cult's own shrine tile) would be invisibly painted
+  // over and never actually seen. This scan also doubles as the rebake
+  // trigger: it's already walking every tile every frame for the
+  // corruption value, so noticing a permanent type change
+  // (BLIGHTED/BRACKISH_WATER) here is free, and a water shimmer highlight
+  // rides along for the same reason.
   private renderCorruptionOverlay(): void {
     let tilesDirty = false
     for (let y = 0; y < this.world.height; y++) {
@@ -318,7 +417,7 @@ export class TownScene extends Phaser.Scene {
         if (tile.corruption) this.renderCorruption(screenX, screenY, tile.type, tile.corruption)
       }
     }
-    if (tilesDirty) this.bakeTiles()
+    if (tilesDirty) this.bakeStaticLayer()
   }
 
   // A thin, slowly-drifting highlight band per water tile -- cheap enough
@@ -376,66 +475,6 @@ export class TownScene extends Phaser.Scene {
     g.fillStyle(0xff0000, 0.4)
     g.fillRect(px, py, this.tileSize, this.tileSize)
     this.drawDiamond(g, cx, cy, r, 0xff5252, undefined)
-  }
-
-  private renderTree(g: Phaser.GameObjects.Graphics, x: number, y: number): void {
-    const cx = x + this.tileSize / 2
-    const cy = y + this.tileSize / 2
-    const r = this.tileSize * 0.35
-
-    g.fillStyle(0x1a4a1a, 1)
-    g.fillCircle(cx, cy, r)
-
-    g.fillStyle(0x2d6a2d, 1)
-    g.fillCircle(cx - r * 0.2, cy - r * 0.2, r * 0.7)
-  }
-
-  private renderBuildings(): void {
-    const g = this.worldGraphics
-    const liveIds = new Set<string>()
-
-    for (const building of this.world.buildings.values()) {
-      liveIds.add(building.id)
-      const x = building.position.x * this.tileSize
-      const y = building.position.y * this.tileSize
-      const w = building.size.x * this.tileSize
-      const h = building.size.y * this.tileSize
-
-      g.fillStyle(0x000000, 0.25)
-      g.fillEllipse(x + w / 2 + 4, y + h + 3, w * 0.92, this.tileSize * 0.3)
-
-      g.fillStyle(this.buildingColors[building.type], 1)
-      g.fillRect(x, y, w, h)
-
-      g.lineStyle(2, 0x333333, 1)
-      g.strokeRect(x, y, w, h)
-
-      if (building.type !== BuildingType.TOWN_SQUARE) {
-        this.renderRoof(x, y, w)
-      }
-
-      const labelHeight = Math.max(13, this.tileSize * 0.42)
-      g.fillStyle(0x000000, 0.68)
-      g.fillRect(x + 2, y + h - labelHeight - 2, Math.max(0, w - 4), labelHeight)
-
-      const label = this.getOrCreateLabel(this.buildingLabels, building.id, Math.max(9, this.tileSize * 0.27))
-      label.setText(building.name)
-      label.setPosition(x + w / 2, y + h - 5)
-    }
-
-    this.removeStale(this.buildingLabels, liveIds)
-  }
-
-  private renderRoof(x: number, y: number, w: number): void {
-    const roofHeight = this.tileSize * 0.8
-    const g = this.worldGraphics
-    g.fillStyle(0x8b0000, 1)
-    g.beginPath()
-    g.moveTo(x - 3, y)
-    g.lineTo(x + w / 2, y - roofHeight)
-    g.lineTo(x + w + 3, y)
-    g.closePath()
-    g.fillPath()
   }
 
   private renderDeadBodies(agents: AgentState[]): void {
