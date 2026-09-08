@@ -211,10 +211,7 @@ export class TownScene extends Phaser.Scene {
   private applyCamera(): void {
     const cam = this.cameras.main
     cam.setZoom(this.camera.zoom)
-    cam.setScroll(
-      this.camera.position.x - cam.width / (2 * this.camera.zoom),
-      this.camera.position.y - cam.height / (2 * this.camera.zoom)
-    )
+    cam.centerOn(this.camera.position.x, this.camera.position.y)
   }
 
   // Draws the static tile+tree layer once into a baked texture Image (see

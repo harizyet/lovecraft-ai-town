@@ -3,11 +3,11 @@
 ## Overview
 A 2D simulated town where LLM-powered AI agents live, interact, make decisions, and cause real-world consequences. Agents have unrestricted freedom — they can help, harm, steal, kill, build, or destroy. All actions are logged with full causation chains.
 
-**Status**: All planned features and major extensions fully implemented (~22,800 lines of TypeScript, 39 source files, zero runtime dependencies).
+**Status**: All planned features and major extensions fully implemented (~24,700 lines of TypeScript, 45 source files, one runtime dependency: Phaser).
 
 ## Tech Stack
 - **TypeScript 6.0 + Vite 8** — ES modules, fast dev iteration
-- **Canvas API** — 2D rendering, no external graphics library
+- **Phaser 3** — Retained-mode scene graph rendering (tiles baked to a texture, pooled Text/Graphics objects updated in place per tick) rather than an immediate-mode canvas redraw; the only third-party runtime dependency
 - **OpenAI-Compatible API** — Remote/Local LLM via HTTP (configured in [main.ts](src/main.ts))
 - **A* pathfinding** — Custom implementation, 4-directional, Manhattan heuristic
 
@@ -45,16 +45,22 @@ ai-town/
 │   │   ├── [AIProvider.ts](src/ai/AIProvider.ts)              # OpenAI HTTP client & prompt system (1151 lines)
 │   │   └── [PromptBuilder.ts](src/ai/PromptBuilder.ts)           # Prompt construction from agent state (505 lines)
 │   ├── simulation/
-│   │   └── [SimulationManager.ts](src/simulation/SimulationManager.ts)       # Central game loop, tick updates, weather, day/night (879 lines)
+│   │   └── [SimulationManager.ts](src/simulation/SimulationManager.ts)       # Central game loop, tick updates, weather, day/night (1021 lines)
 │   ├── rendering/
-│   │   ├── [Renderer.ts](src/rendering/Renderer.ts)                # Canvas 2D engine, text tags, overlay filters (502 lines)
-│   │   ├── [Camera.ts](src/rendering/Camera.ts)                  # Target tracking & interpolation (68 lines)
-│   │   ├── [DebugOverlay.ts](src/rendering/DebugOverlay.ts)            # Sidebar debug, whispers & JSON/CSV log export (1971 lines)
+│   │   ├── [Renderer.ts](src/rendering/Renderer.ts)                # Thin Phaser.Game bootstrap; forwards each tick's snapshot into TownScene (53 lines)
+│   │   ├── [TownScene.ts](src/rendering/TownScene.ts)               # The Phaser Scene: tiles/buildings/agents/weather, baked tile texture, pooled Text/Graphics (671 lines)
+│   │   ├── [Camera.ts](src/rendering/Camera.ts)                  # Position/zoom state, map-fit min-zoom, GUI-inset pan-bounds clamping (129 lines)
+│   │   ├── [WeatherEffects.ts](src/rendering/WeatherEffects.ts)          # Cloud drift & lightning (drawn into TownScene's Graphics); rain is a Phaser particle emitter owned by TownScene (273 lines)
+│   │   ├── [HUDPanel.ts](src/rendering/HUDPanel.ts)                # DOM world-state readout (day/time, weather, population, corruption, relics) (126 lines)
+│   │   ├── [DebugOverlay.ts](src/rendering/DebugOverlay.ts)            # Sidebar debug, whispers & JSON/CSV log export (1983 lines)
 │   │   ├── [ConversationPanel.ts](src/rendering/ConversationPanel.ts)       # Rendering active conversation UI (97 lines)
 │   │   ├── [PolicyPanel.ts](src/rendering/PolicyPanel.ts)             # Rendering town assemblies & policy voting (146 lines)
-│   │   ├── [StoryNarrationPanel.ts](src/rendering/StoryNarrationPanel.ts)     # Rendering major town story moments (169 lines)
+│   │   ├── [StoryNarrationPanel.ts](src/rendering/StoryNarrationPanel.ts)     # Rendering major town story moments (118 lines)
+│   │   ├── [StoryLogPanel.ts](src/rendering/StoryLogPanel.ts)           # Village Chronicle log viewer (103 lines)
 │   │   ├── [CourtPanel.ts](src/rendering/CourtPanel.ts)              # Rendering resolution trials (201 lines)
-│   │   └── [DeityChatPanel.ts](src/rendering/DeityChatPanel.ts)          # Rendering whispers & deity commands (199 lines)
+│   │   ├── [DeityChatPanel.ts](src/rendering/DeityChatPanel.ts)          # Rendering whispers & deity commands (199 lines)
+│   │   ├── [RelicInfoPanel.ts](src/rendering/RelicInfoPanel.ts)          # Forbidden relic inspect panel (99 lines)
+│   │   └── [LLMErrorPanel.ts](src/rendering/LLMErrorPanel.ts)           # Consecutive LLM-failure warning banner (156 lines)
 │   ├── interaction/
 │   │   ├── [EventBus.ts](src/interaction/EventBus.ts)                # Wildcard-supported pub/sub dispatcher (94 lines)
 │   │   ├── [AgentInteraction.ts](src/interaction/AgentInteraction.ts)        # Direct agent interactions: attack, steal, help (435 lines)
@@ -74,8 +80,10 @@ ai-town/
 main.ts
   └── SimulationManager (game loop, time, input, day/night, weather)
         ├── World (tile grid, buildings, procedural generation)
-        ├── Camera (view transform, pan/zoom/follow)
-        ├── Renderer (Canvas 2D draw calls, weather effects, lighting overlay)
+        ├── Camera (position/zoom state, map-fit min-zoom, GUI-inset pan-bounds clamping)
+        ├── Renderer (bootstraps Phaser.Game, forwards per-tick snapshots)
+        │     └── TownScene (Phaser Scene: tiles/buildings/agents/weather draw calls, day/night overlay)
+        ├── HUDPanel (DOM world-state readout)
         ├── DebugOverlay (DOM-based debug panel)
         ├── EventBus (central event pub/sub)
         └── AgentManager (thin orchestrator: constructs Systems, wires SystemDeps, runs update loop)
@@ -116,12 +124,12 @@ references to the other eleven systems.
 
 | # | Feature | File(s) | Details |
 |---|---------|---------|---------|
-| 1 | **Project scaffold** | `main.ts`, `SimulationManager.ts`, `Renderer.ts` | Vite + TS, Canvas, `requestAnimationFrame` loop at 16ms tick |
+| 1 | **Project scaffold** | `main.ts`, `SimulationManager.ts`, `Renderer.ts` | Vite + TS, Phaser-backed rendering, `requestAnimationFrame` simulation loop at 16ms tick driving a separate Phaser scene update loop |
 | 2 | **World generation** | `World.ts` | 60x40 grid, 32px tiles, water clusters, crossroads + roads, 8 buildings, trees |
-| 3 | **Camera system** | `Camera.ts` | WASD/Arrow pan, +/- zoom, 1-9 agent follow, smooth interpolation |
+| 3 | **Camera system** | `Camera.ts` | WASD/Arrow pan, +/- zoom, 1-9 agent follow, smooth interpolation, min-zoom clamped to the map-fit point, pan clamped to the map's edges (inset further on the left/right to clear the fixed GUI panels there) |
 | 4 | **Agent class** | `Agent.ts`, `types/index.ts` | Names, personality traits, needs, health, inventory, vocations, memory buffer |
 | 5 | **Pathfinding** | `AStarPathfinder.ts` | A*, 4-directional, Manhattan heuristic, smooth movement |
-| 6 | **Agent rendering** | `Renderer.ts` | Hash-colored circles, names, health bars, emotion dots, dead bodies with "RIP" |
+| 6 | **Agent rendering** | `TownScene.ts` | Hash-colored circles, names, health bars, emotion dots, job/rumour icons, ground shadows, a small per-agent idle bob, dead bodies with "RIP" |
 | 7 | **LLM client** | `AIProvider.ts` | OpenAI-compatible, markdown fence stripping, action normalization |
 | 8 | **Decision loop** | `DecisionEngine.ts`, `ScheduleSystem.ts` | Event-driven schedules/decisions; serialized LLM lane with blocking retry |
 | 9 | **Memory system** | `Agent.ts`, `ScheduleSystem.ts` | Recent buffer + deterministic day-boundary compaction |
@@ -146,10 +154,10 @@ references to the other eleven systems.
 | 28 | **Outsider Escalation** | `OutsiderSystem.ts` | Spawn Knights (investigating cause of death) and Inquisitors (investigating cult activity) |
 | 29 | **Story Narration HUD** | `StorySystem.ts`, `StoryNarrationPanel.ts` | Visual log detailing major town narrative milestones |
 | 30 | **Vocation Systems & Idle Watchdog** | `Agent.ts`, `ScheduleSystem.ts` | stuck/idle watchdog triggering `idle_recovery` behavior |
-| 31 | **Environmental Decay & Weather Corruption** | `EnvironmentSystem.ts`, `Renderer.ts` | Cult shrines/entities/rituals spread localized, reversible tile corruption: brackish water, blighted crops, persistent fog |
+| 31 | **Environmental Decay & Weather Corruption** | `EnvironmentSystem.ts`, `TownScene.ts` | Cult shrines/entities/rituals spread localized, reversible tile corruption: brackish water, blighted crops, persistent fog |
 | 32 | **Eldritch Blight** | `EnvironmentSystem.ts`, `types/index.ts` | Sustained high corruption permanently converts a GRASS/WATER tile's actual `TileType` into `BLIGHTED`/`BRACKISH_WATER` -- a lasting scar that outlives the corrupting source, unlike the reversible tint above |
 | 33 | **Dreamscape (planted & spontaneous nightmares)** | `ReligionSystem.ts`, `ScheduleSystem.ts`, `PromptBuilder.ts` | Deity ability plants a bias/nightmare into a sleeping, cult-unaligned villager's mind; the same villagers can also spontaneously nightmare on their own, odds scaled by town corruption and low sanity. Surfaces in reasoning and conversation, fades on next sleep |
-| 34 | **Create Forbidden Relic deity ability** | `RelicSystem.ts`, `SimulationManager.ts`, `Renderer.ts`, `DebugOverlay.ts` | Deity ability to write and place a custom forbidden relic directly on the map. Unbelievers of the relic's associated deity gain the knowledge but face an 80% chance of immediate permanent insanity, unless shielded by cult conviction. |
+| 34 | **Create Forbidden Relic deity ability** | `RelicSystem.ts`, `SimulationManager.ts`, `TownScene.ts`, `DebugOverlay.ts` | Deity ability to write and place a custom forbidden relic directly on the map. Unbelievers of the relic's associated deity gain the knowledge but face an 80% chance of immediate permanent insanity, unless shielded by cult conviction. |
 | 35 | **Targeted Preaching** | `CultSystem.ts`, `DecisionEngine.ts`, `ScheduleSystem.ts` | A preaching cult member seeks out and travels to the nearest convertible villager instead of only sermonizing from the shrine |
 | 36 | **Belief-Consistent Court Sentencing** | `JusticeSystem.ts` | Non-cultist voters cannot vote to punish an accusation they don't believe, and execution requires firm, high-confidence belief in a genuinely grave claim, otherwise the vote is downgraded to exile |
 | 37 | **Low-Health Recovery** | `ScheduleSystem.ts` | Below 50 HP, an agent is compelled toward the apothecary once sleep/hunger needs are met, latching into recovery mode until fully healed; the exhaustion-sleep safety net no longer excludes insane agents |
@@ -158,6 +166,7 @@ references to the other eleven systems.
 | 40 | **Survivor Composition & Cult Extinction Story Beats** | `StorySystem.ts`, `AgentManager.ts` | Ticked every update: narrates once when every living villager belongs to a cult, once if a cult leader ends up the sole living survivor, and once when every cult that ever existed in the game has died out |
 | 41 | **Cult Schemes** | `CultSystem.ts`, `SchemeValidator.ts`, `RelicSystem.ts`, `Agent.ts`, `PromptBuilder.ts`, `AIProvider.ts`, `SystemDeps.ts` | An LLM proposes a job-flavored covert scheme (which mechanical primitive, `relic_exposure` or `conversion_influence`, and a `subtle`/`moderate`/`bold` risk posture) for each of all 9 jobs' cult leaders once per simulated day; a validator rejects anything the leader's vocation doesn't afford (`JOB_AFFORDANCES`); the engine alone computes actual potency from the leader's ambition/faith/cult size/reputation, capped by the chosen risk; the leader then physically travels to their job building and holds a visible multi-minute "preparing" activity before the scheme actually executes, during which a nearby Priest/Town Guard/Inquisitor has a small chance to notice and seed an ordinary rumour naming them; execution reuses the existing relic-creation and conversion-progress mutators, so discovery/counterplay is free via the existing Forbidden Relic and investigation pipelines |
 | 42 | **Unkillable Entity & Knight/Inquisitor as Investigators** | `Agent.ts`, `AgentInteraction.ts`, `ReligionSystem.ts`, `OutsiderSystem.ts`, `RumourSystem.ts` | Per Lovecraftian lore, a bound Entity can no longer be destroyed by combat under any circumstances — the prior Knight/Inquisitor exception to `takeDamage`'s demon shield is removed, so instant-kills, divine smiting, and even Knight/Inquisitor attacks always deal zero damage. Knights and Inquisitors are reframed as investigators rather than monster hunters: a Knight now has standing investigative authority (via `getInvestigationAuthority`) over unresolved death-related rumours and, once one exists, drives the same interview/finding pipeline ordinary villagers use instead of aimlessly patrolling buildings; an Inquisitor already had equivalent authority over cult-related rumours. Both will still engage an Entity on sight and fight indefinitely, but the fight can never end in its death. |
+| 43 | **Phaser Rendering Migration & Camera Fixes** | `Renderer.ts`, `TownScene.ts` (new), `Camera.ts`, `WeatherEffects.ts`, `HUDPanel.ts` (new), `SimulationManager.ts` | Replaced the hand-rolled Canvas 2D immediate-mode redraw with a Phaser 3 `Scene`: the static tile+tree layer is baked once into a texture (with per-tile grass shading) and only rebaked if a tile permanently changes type (e.g. Eldritch Blight), agent/building name & icon labels are pooled `Text` objects updated in place rather than recreated every frame, rain is a real Phaser particle emitter (density-scaled for storm vs. rain), and buildings/agents get soft drop shadows plus a small per-agent idle bob. `Camera.ts`'s plain position/zoom math is unchanged and still drives the view (via `cam.centerOn`/`cam.setZoom`), so all mouse/keyboard input handling in `SimulationManager` was untouched by the migration. The world-state HUD moved off-canvas into a DOM panel (`HUDPanel.ts`), consistent with the other DOM overlays. Camera also gained two bounds it lacked under the old renderer: `minZoom` is clamped to the zoom level at which the whole map first fits the viewport (`setMinZoomToFitMap`, recomputed on resize) so zooming out further can't reveal empty void past the map's edges, and panning (drag, WASD/arrows, agent-follow) is clamped to the map's bounds (`clampToMapBounds`) with extra left/right inset (`setHorizontalPanInset`) so the map's edge always lands clear of the fixed HUD/Rumour-tracker column and the Agent States panel rather than underneath them. |
 
 ### Partially Implemented / Simplified
 
@@ -358,7 +367,7 @@ The event queues an LLM reaction for affected agents
 
 ### Environment Subsystem (`EnvironmentSystem.ts`)
 - Ticks once per simulated minute, collecting active corruption sources — cult shrines (scaled by living membership; a corrupted Priest's congregation anchors on its rededicated church instead, since that cult never builds a separate `CULT_SHRINE`), living Entities (strongest, moves with them), and in-progress summoning rituals — and spreads a decaying 0..1 corruption value into a sparse map of nearby tiles with distance falloff.
-- Mirrors the current value directly onto `World.tiles[y][x].corruption` (rendered by `Renderer.ts` as a tint plus, past a heavier threshold, a persistent localized fog), so it persists for free through the existing tile save/load path; a small amount of bookkeeping state (which tiles have already been narrated) is snapshotted separately by `AgentManager`.
+- Mirrors the current value directly onto `World.tiles[y][x].corruption` (rendered by `TownScene.ts` as a tint plus, past a heavier threshold, a persistent localized fog), so it persists for free through the existing tile save/load path; a small amount of bookkeeping state (which tiles have already been narrated) is snapshotted separately by `AgentManager`.
 - Fires a one-time `land_corrupted` event and Story Narration moment the first time a water tile turns brackish or a farm's crop fails; other corrupted tiles remain visually affected without their own discrete event.
 - Corruption only grows near an active source and decays back to zero once nothing sustains it, so the transient tint is a reversible, visible consequence of cult/entity activity rather than permanent world damage.
 - **Eldritch Blight**: a GRASS/WATER tile that stays at or above `BLIGHT_THRESHOLD` for `BLIGHT_SUSTAIN_MINUTES` straight simulated minutes permanently converts its actual `TileType` to `BLIGHTED`/`BRACKISH_WATER` -- this survives the transient corruption value later decaying to zero, and the first such conversion ever fires its own `eldritch_blight` Story Narration moment distinct from `land_corrupted`.

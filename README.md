@@ -61,16 +61,17 @@ Inspired by the research paper [Generative Agents: Interactive Simulacra of Huma
 * **Detailed Agent Inspect Tool** — Full state inspector showcasing needs, personality, memory summaries, active behaviors, and relationship charts.
 * **Simulation controls** — Speed adjustment, pause/resume (Space), day/night lighting filter overlay, and F1 Debug console.
 * **Log export** — Expose and download all simulated events with causation chains as JSON/CSV.
+* **Living-town visual touches** — Particle-based rain that scales with storm intensity, soft drop shadows under agents and buildings, a subtle per-agent idle bob, a slowly shimmering water surface, and per-tile grass shading, all rendered through Phaser (see Tech Stack).
 
 ---
 
 ## 🛠️ Tech Stack
 
 * **TypeScript 6.0 + Vite 8** — Fast compilation and development iteration.
-* **Canvas API** — Lightweight 2D engine without heavy third-party graphics libraries.
+* **Phaser 3** — Retained-mode scene rendering: a baked tile texture, pooled label objects updated in place per tick, a real particle-based rain effect, and soft shadows/idle animation on agents and buildings, instead of a from-scratch canvas redraw every frame.
 * **OpenAI-Compatible API Interface** — Built to interact with local LLMs (e.g., LM Studio, Ollama).
 * **Custom A\* Pathfinding** — 4-directional Manhattan pathfinder with smooth interpolation.
-* **Zero Runtime Dependencies** — Clean, performant implementation.
+* **One Runtime Dependency** — Phaser is the only third-party library; everything else is hand-rolled.
 
 ---
 
@@ -113,8 +114,8 @@ Modify config parameters in [src/main.ts](src/main.ts):
 
 | Key | Action |
 |-----|--------|
-| **WASD / Arrows** | Pan camera |
-| **+ / -** | Zoom in / out |
+| **WASD / Arrows** | Pan camera (clamped to the map's edges, with extra room on the left/right so the map doesn't end up hidden under the fixed side panels) |
+| **+ / -** | Zoom in / out (zooming out stops once the whole map fits the viewport) |
 | **1-9** | Follow agent by index |
 | **Space** | Pause / resume simulation |
 | **F1** | Toggle debug overlay |
@@ -155,13 +156,19 @@ ai-town/
 │   ├── simulation/
 │   │   └── SimulationManager.ts       # Central game loop, tick updates & weather
 │   ├── rendering/
-│   │   ├── Renderer.ts                # Canvas 2D engine, text tags & overlay filters
-│   │   ├── Camera.ts                  # Target tracking & interpolation
+│   │   ├── Renderer.ts                # Thin Phaser.Game bootstrap; forwards each tick's snapshot into TownScene
+│   │   ├── TownScene.ts               # The Phaser Scene: tiles/buildings/agents/weather, baked tile texture, pooled labels
+│   │   ├── Camera.ts                  # Position/zoom state, map-fit min-zoom, GUI-inset pan-bounds clamping
+│   │   ├── WeatherEffects.ts          # Cloud drift & lightning; rain is a Phaser particle emitter owned by TownScene
+│   │   ├── HUDPanel.ts                # DOM world-state readout (day/time, weather, population, corruption, relics)
 │   │   ├── DebugOverlay.ts            # Sidebar debug, whispers & JSON/CSV log export
 │   │   ├── ConversationPanel.ts       # Active conversation UI
 │   │   ├── CourtPanel.ts              # Resolution court trial UI
 │   │   ├── PolicyPanel.ts             # Town assembly / policy vote UI
 │   │   ├── StoryNarrationPanel.ts     # Story moment narration UI
+│   │   ├── StoryLogPanel.ts           # Village Chronicle log viewer
+│   │   ├── RelicInfoPanel.ts          # Forbidden relic inspect panel
+│   │   ├── LLMErrorPanel.ts           # Consecutive LLM-failure warning banner
 │   │   └── DeityChatPanel.ts          # Whisper & deity command UI
 │   ├── interaction/
 │   │   ├── EventBus.ts                # Wildcard-supported pub/sub dispatcher
@@ -183,5 +190,16 @@ into its own file under `src/agent/systems/`, communicating through the shared `
 interface rather than reaching into each other directly. `SimulationManager.ts` and every
 rendering panel only ever called `AgentManager`'s public API, so the split required zero
 changes outside `agent/`.
+
+The world view used to be a single `Renderer.ts` redrawing every tile, building, and agent
+from scratch on a raw `<canvas>` every frame. It's now a Phaser 3 `Scene` (`TownScene.ts`):
+the static tile+tree layer is baked once into a texture instead of redrawn every tick, and
+agent/building labels are pooled objects updated in place rather than recreated each frame.
+`Renderer.ts` is now just a thin bootstrap that starts the Phaser game and forwards each
+tick's state snapshot into the scene. `Camera.ts`'s plain position/zoom math was left as-is
+and still drives the view, so none of `SimulationManager`'s mouse/keyboard input handling
+needed to change. The DOM panels (`DebugOverlay`, `ConversationPanel`, etc.) were untouched
+throughout, including the world-state HUD, which moved off-canvas into its own DOM panel
+(`HUDPanel.ts`) to match them.
 
 Refer to [SOCIAL.md](./SOCIAL.md) and [AGENTS.md](./AGENTS.md) for deeper implementation and feature documentation.
