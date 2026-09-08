@@ -657,6 +657,7 @@ export class SimulationManager {
         eventCount: this.events.length,
         rumourCount: this.agentManager?.getRumours().length ?? 0,
         rumourImpactCounts: this.agentManager?.getRumourImpactCounts() ?? {},
+        recentDialogue: this.agentManager?.getRecentDialogue() ?? {},
         llmQueries,
         conversationChanceMultiplier: this.config.conversationChanceMultiplier,
         rumourPropagationMultiplier: this.config.rumourPropagationMultiplier,

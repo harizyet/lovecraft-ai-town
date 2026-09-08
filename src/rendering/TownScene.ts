@@ -11,12 +11,26 @@ const TILE_ATLAS_KEY = 'tiny-town'
 const TILE_COLS = 12
 const frame = (col: number, row: number): number => row * TILE_COLS + col
 
+// The pack's grass and road tiles render quite bright at this game's scale;
+// a neutral-gray multiply tint scales every channel down by the same
+// amount, darkening each without shifting its hue or touching the source
+// art. Road gets a lighter darkening than grass since its base color starts
+// closer to white already.
+const GRASS_TINT = 0xafafaf
+const ROAD_TINT = 0xc8c8c8
+
 const TILE_FRAMES = {
   grassVariants: [frame(0, 0), frame(0, 0), frame(0, 0), frame(1, 0), frame(2, 0)],
   dirt: frame(1, 2),
-  cobble: frame(7, 3),
+  // frame(7,3) is a small decorative stone-pebble accent (a handful of
+  // rounded blobs on grass), meant to dot a lawn, not tile as a road --
+  // repeated across a whole street it reads as scattered stone balls.
+  // frame(1,9) is the plain interior of the courtyard/plaza floor (rows
+  // 9-10 border the crenellated wall at (0,8)-(2,8)) and tiles cleanly as
+  // flagstone.
+  cobble: frame(1, 9),
   treeVariants: [frame(4, 2), frame(4, 2), frame(4, 2), frame(4, 2), frame(3, 2)],
-  plaza: frame(0, 8),
+  plaza: frame(1, 9),
 }
 
 // Each building is rendered as a tiled roof band over a tiled wall, with a
@@ -60,6 +74,7 @@ export interface TownSceneSimulationState {
   eventCount: number
   rumourCount: number
   rumourImpactCounts: Record<string, number>
+  recentDialogue: Record<string, string>
   llmQueries: { made: number; successful: number }
   conversationChanceMultiplier: number
   rumourPropagationMultiplier: number
@@ -136,6 +151,7 @@ export class TownScene extends Phaser.Scene {
   private deadNameLabels = new Map<string, Phaser.GameObjects.Text>()
   private agentJobLabels = new Map<string, Phaser.GameObjects.Text>()
   private agentRumourLabels = new Map<string, Phaser.GameObjects.Text>()
+  private speechBubbleLabels = new Map<string, Phaser.GameObjects.Text>()
 
   private selectedAgentId: string | undefined
   private snapshot: RenderSnapshot | null = null
@@ -269,7 +285,7 @@ export class TownScene extends Phaser.Scene {
 
       if (simulation.relicPlacementPreview) this.renderRelicPreview(simulation.relicPlacementPreview)
       this.renderDeadBodies(agents)
-      this.renderAgents(agents, simulation.rumourImpactCounts)
+      this.renderAgents(agents, simulation.rumourImpactCounts, simulation.recentDialogue)
       this.weatherEffects.update(weather.condition)
       this.weatherEffects.renderClouds(this.worldGraphics)
       this.updateRainEmitter(weather.condition)
@@ -338,7 +354,10 @@ export class TownScene extends Phaser.Scene {
     const groundFrame = type === TileType.ROAD ? TILE_FRAMES.cobble
       : type === TileType.PATH ? TILE_FRAMES.dirt
       : grassFrame
-    this.staticLayer.repeat(TILE_ATLAS_KEY, groundFrame, x, y, this.tileSize, this.tileSize)
+    const groundTint = type === TileType.ROAD ? ROAD_TINT
+      : type === TileType.PATH ? 0xffffff
+      : GRASS_TINT
+    this.staticLayer.repeat(TILE_ATLAS_KEY, groundFrame, x, y, this.tileSize, this.tileSize, 1, groundTint)
 
     if (type === TileType.TREE) {
       const treeFrame = TILE_FRAMES.treeVariants[hash % TILE_FRAMES.treeVariants.length]
@@ -367,9 +386,9 @@ export class TownScene extends Phaser.Scene {
     const category = BUILDING_PALETTE_BY_TYPE[building.type]
 
     if (category === 'plaza') {
-      this.staticLayer.repeat(TILE_ATLAS_KEY, TILE_FRAMES.plaza, x, y, w, h)
+      this.staticLayer.repeat(TILE_ATLAS_KEY, TILE_FRAMES.plaza, x, y, w, h, 1, ROAD_TINT)
     } else if (category === 'grass') {
-      this.staticLayer.repeat(TILE_ATLAS_KEY, TILE_FRAMES.grassVariants[0], x, y, w, h)
+      this.staticLayer.repeat(TILE_ATLAS_KEY, TILE_FRAMES.grassVariants[0], x, y, w, h, 1, GRASS_TINT)
     } else {
       const palette = BUILDING_PALETTES[category]
       const roofHeight = Math.max(this.tileSize, Math.round(h * 0.35))
@@ -504,18 +523,53 @@ export class TownScene extends Phaser.Scene {
     this.removeStale(this.deadNameLabels, liveIds)
   }
 
-  private renderAgents(agents: AgentState[], rumourImpactCounts: Record<string, number>): void {
+  // Nothing in the simulation keeps two agents from occupying the same (or
+  // near-enough) tile -- a shared building anchor, a conversation's meeting
+  // point, a crowd converging on one spot -- so without this they'd render
+  // as one fully overlapped circle, indistinguishable and unclickable
+  // beyond the topmost. This is purely a draw-position nudge: agent.position
+  // itself (movement, pathfinding, click hit-testing) is untouched, so it
+  // only fans out how a coincident cluster *looks*, arranged in a small
+  // circle around the group's shared spot.
+  private computeSeparationOffsets(agents: AgentState[]): Map<string, { dx: number; dy: number }> {
+    const buckets = new Map<string, AgentState[]>()
+    for (const agent of agents) {
+      if (!agent.alive) continue
+      const bucketSize = 0.4
+      const key = `${Math.round(agent.position.x / bucketSize)},${Math.round(agent.position.y / bucketSize)}`
+      const group = buckets.get(key)
+      if (group) group.push(agent)
+      else buckets.set(key, [agent])
+    }
+
+    const offsets = new Map<string, { dx: number; dy: number }>()
+    for (const group of buckets.values()) {
+      if (group.length <= 1) continue
+      group.sort((a, b) => a.id.localeCompare(b.id))
+      const radius = this.tileSize * 0.3
+      group.forEach((agent, i) => {
+        const angle = (2 * Math.PI * i) / group.length
+        offsets.set(agent.id, { dx: Math.cos(angle) * radius, dy: Math.sin(angle) * radius })
+      })
+    }
+    return offsets
+  }
+
+  private renderAgents(agents: AgentState[], rumourImpactCounts: Record<string, number>, recentDialogue: Record<string, string>): void {
     const g = this.worldGraphics
     const liveIds = new Set<string>()
     const liveJobIds = new Set<string>()
     const liveRumourIds = new Set<string>()
+    const liveSpeechIds = new Set<string>()
+    const separationOffsets = this.computeSeparationOffsets(agents)
 
     for (const agent of agents) {
       if (!agent.alive) continue
       liveIds.add(agent.id)
 
-      const x = agent.position.x * this.tileSize
-      const y = agent.position.y * this.tileSize
+      const offset = separationOffsets.get(agent.id)
+      const x = agent.position.x * this.tileSize + (offset?.dx ?? 0)
+      const y = agent.position.y * this.tileSize + (offset?.dy ?? 0)
       const cx = x + this.tileSize / 2
       const cy = y + this.tileSize / 2
       const r = this.tileSize * (agent.demon ? 1.4 : 0.35)
@@ -567,11 +621,43 @@ export class TownScene extends Phaser.Scene {
         liveRumourIds.add(agent.id)
         this.renderRumourImpactIcon(agent.id, cx, bcy, r, rumourCount)
       }
+
+      const dialogue = recentDialogue[agent.id]
+      if (dialogue) {
+        liveSpeechIds.add(agent.id)
+        const emotionIconY = by - this.tileSize * 0.35 - 8
+        this.renderSpeechBubble(agent.id, dialogue, cx, emotionIconY - 10)
+      }
     }
 
     this.removeStale(this.agentNameLabels, liveIds)
     this.removeStale(this.agentJobLabels, liveJobIds)
     this.removeStale(this.agentRumourLabels, liveRumourIds)
+    this.removeStale(this.speechBubbleLabels, liveSpeechIds)
+  }
+
+  // A speaking agent's most recent line, in a classic tail-down bubble
+  // above their head (see AgentManager.getRecentDialogue for how "most
+  // recent" is picked so exactly one bubble shows per active conversation).
+  private renderSpeechBubble(agentId: string, text: string, cx: number, bottomY: number): void {
+    const truncated = text.length > 140 ? `${text.slice(0, 137)}...` : text
+    const label = this.getOrCreateLabel(this.speechBubbleLabels, agentId, Math.max(10, this.tileSize * 0.28), '#222')
+    label.setWordWrapWidth(160, true)
+    label.setAlign('center')
+    label.setText(truncated)
+    label.setPosition(cx, bottomY)
+
+    const padding = 6
+    const bubbleWidth = label.width + padding * 2
+    const bubbleHeight = label.height + padding * 2
+    const bubbleTop = bottomY - bubbleHeight
+
+    const g = this.worldGraphics
+    g.fillStyle(0xffffff, 0.95)
+    g.lineStyle(1.5, 0x333333, 1)
+    g.fillRoundedRect(cx - bubbleWidth / 2, bubbleTop, bubbleWidth, bubbleHeight, 6)
+    g.strokeRoundedRect(cx - bubbleWidth / 2, bubbleTop, bubbleWidth, bubbleHeight, 6)
+    g.fillTriangle(cx - 6, bottomY, cx + 6, bottomY, cx, bottomY + 8)
   }
 
   private jobIconPosition(cx: number, cy: number, agentRadius: number): { x: number; y: number } {
