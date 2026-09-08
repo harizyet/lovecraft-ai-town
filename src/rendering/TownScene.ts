@@ -18,6 +18,9 @@ const frame = (col: number, row: number): number => row * TILE_COLS + col
 // closer to white already.
 const GRASS_TINT = 0xafafaf
 const ROAD_TINT = 0xc8c8c8
+// Peak intensity a building light ramps up to at full darkness -- see
+// TownScene.updateAmbientLight for why this can't just be a constant.
+const BUILDING_LIGHT_INTENSITY = 2.5
 
 const TILE_FRAMES = {
   grassVariants: [frame(0, 0), frame(0, 0), frame(0, 0), frame(1, 0), frame(2, 0)],
@@ -42,11 +45,12 @@ interface BuildingPalette {
   roof: number
   wall: number
   door: number
+  window: number
 }
 
 const BUILDING_PALETTES: Record<'warm' | 'stone', BuildingPalette> = {
-  warm: { roof: frame(0, 4), wall: frame(0, 6), door: frame(1, 7) },
-  stone: { roof: frame(4, 4), wall: frame(4, 6), door: frame(5, 7) },
+  warm: { roof: frame(0, 4), wall: frame(0, 6), door: frame(1, 7), window: frame(0, 7) },
+  stone: { roof: frame(4, 4), wall: frame(4, 6), door: frame(5, 7), window: frame(4, 7) },
 }
 
 const BUILDING_PALETTE_BY_TYPE: Record<BuildingType, 'warm' | 'stone' | 'plaza' | 'grass'> = {
@@ -110,6 +114,15 @@ export class TownScene extends Phaser.Scene {
 
   private worldGraphics!: Phaser.GameObjects.Graphics
   private screenGraphics!: Phaser.GameObjects.Graphics
+  // Real Phaser point lights for building windows/doorways (see
+  // bakeBuilding), one per lit window/door. Both this and worldGraphics run
+  // through the 'Light2D' pipeline (set in create()), so day/night is now
+  // real ambient-light darkening of the actual world (see
+  // updateAmbientLight) instead of a flat translucent veil drawn on top --
+  // tiles, buildings, agents, and corruption all darken together, and these
+  // lights genuinely illuminate whatever's near them rather than being a
+  // separately-composited glow.
+  private buildingLights: Phaser.GameObjects.Light[] = []
   // Every world-space object (tiles, buildings, agents, all pooled labels)
   // lives on this Layer so the UI camera below can exclude the whole group
   // in one call instead of tracking each object/pooled label individually.
@@ -197,8 +210,11 @@ export class TownScene extends Phaser.Scene {
   }
 
   create(): void {
+    this.lights.enable()
+    this.lights.setAmbientColor(0xffffff)
+
     this.worldLayer = this.add.layer()
-    this.worldGraphics = this.add.graphics()
+    this.worldGraphics = this.add.graphics().setPipeline('Light2D')
     this.worldLayer.add(this.worldGraphics)
     this.screenGraphics = this.add.graphics().setScrollFactor(0).setDepth(1000)
 
@@ -284,6 +300,7 @@ export class TownScene extends Phaser.Scene {
       const { agents, dayNight, weather, simulation } = this.snapshot
 
       if (simulation.relicPlacementPreview) this.renderRelicPreview(simulation.relicPlacementPreview)
+      this.updateAmbientLight(dayNight)
       this.renderDeadBodies(agents)
       this.renderAgents(agents, simulation.rumourImpactCounts, simulation.recentDialogue)
       this.weatherEffects.update(weather.condition)
@@ -291,7 +308,6 @@ export class TownScene extends Phaser.Scene {
       this.updateRainEmitter(weather.condition)
 
       this.screenGraphics.clear()
-      this.renderDayNightOverlay(dayNight)
       this.weatherEffects.renderPrecipitation(this.screenGraphics, weather.condition)
     }
   }
@@ -319,10 +335,13 @@ export class TownScene extends Phaser.Scene {
   // its name label stays a separate (pooled, one-time-positioned) Text
   // object, since RenderTexture can't host crisp scalable text itself.
   private bakeStaticLayer(): void {
+    for (const light of this.buildingLights) this.lights.removeLight(light)
+    this.buildingLights = []
+
     const width = this.world.width * this.tileSize
     const height = this.world.height * this.tileSize
     if (!this.staticLayer) {
-      this.staticLayer = this.add.renderTexture(0, 0, width, height).setOrigin(0, 0).setDepth(-1000)
+      this.staticLayer = this.add.renderTexture(0, 0, width, height).setOrigin(0, 0).setDepth(-1000).setPipeline('Light2D')
       this.worldLayer.add(this.staticLayer)
     }
     this.staticLayer.clear()
@@ -395,6 +414,10 @@ export class TownScene extends Phaser.Scene {
       this.staticLayer.repeat(TILE_ATLAS_KEY, palette.wall, x, y + roofHeight, w, h - roofHeight)
       this.staticLayer.repeat(TILE_ATLAS_KEY, palette.roof, x, y, w, roofHeight)
       this.stamp(palette.door, x + w / 2 - this.tileSize / 2, y + h - this.tileSize)
+      for (const windowX of this.windowPositions(x, w)) {
+        this.stamp(palette.window, windowX - this.tileSize / 2, y + h - this.tileSize)
+      }
+      this.addBuildingLights(x, y, w, h)
     }
 
     const labelHeight = Math.max(13, this.tileSize * 0.42)
@@ -403,6 +426,31 @@ export class TownScene extends Phaser.Scene {
     const label = this.getOrCreateLabel(this.buildingLabels, building.id, Math.max(9, this.tileSize * 0.27))
     label.setText(building.name)
     label.setPosition(x + w / 2, y + h - 5)
+  }
+
+  // World-x centers for the windows flanking a building's door, one tile
+  // out on each side -- shared between the bake (stamping the actual window
+  // art) and placing that window's real Light (see bakeBuilding) so the
+  // light always lines up with a real window rather than a guessed spot.
+  // Skipped on anything too narrow to fit them without touching the door.
+  private windowPositions(x: number, w: number): number[] {
+    if (w < this.tileSize * 4) return []
+    const doorX = x + w / 2
+    return [doorX - this.tileSize * 1.5, doorX + this.tileSize * 1.5]
+  }
+
+  // Real point lights at a building's door and windows, warm-colored,
+  // created once at intensity 0 -- updateAmbientLight ramps each one up as
+  // the sky darkens every frame, since (unlike a screen-space overlay) a
+  // Phaser Light's contribution doesn't dim itself against a bright
+  // ambient; left at full intensity it would blow out into an overexposed
+  // patch in broad daylight instead of just going unnoticed.
+  private addBuildingLights(x: number, y: number, w: number, h: number): void {
+    const lightY = y + h - this.tileSize / 2
+    const radius = this.tileSize * 3
+    for (const lightX of [x + w / 2, ...this.windowPositions(x, w)]) {
+      this.buildingLights.push(this.lights.addLight(lightX, lightY, radius, 0xffcf80, 0))
+    }
   }
 
   // Corruption bleeding from cult shrines, demons, or active summoning
@@ -746,10 +794,32 @@ export class TownScene extends Phaser.Scene {
     g.fillRect(barX, barY, barWidth * healthPercent, barHeight)
   }
 
-  private renderDayNightOverlay(dayNight: DayNightCycle): void {
-    if (dayNight.brightness < 1) {
-      this.screenGraphics.fillStyle(0x00001e, 1 - dayNight.brightness)
-      this.screenGraphics.fillRect(0, 0, this.uiCamera.width, this.uiCamera.height)
+  // Day/night is now real ambient light (see the Light2D pipeline set on
+  // worldGraphics/staticLayer in create()/bakeStaticLayer) rather than a
+  // flat translucent rect drawn on top of the whole scene: interpolating
+  // the ambient color itself darkens (and cools toward blue) everything in
+  // the world together, per-pixel, the way actual light works, instead of
+  // veiling an already-fully-lit render behind a dark sheet.
+  private updateAmbientLight(dayNight: DayNightCycle): void {
+    const steps = 100
+    const index = Math.round(Phaser.Math.Clamp(dayNight.brightness, 0, 1) * steps)
+    const blended = Phaser.Display.Color.Interpolate.ColorWithColor(
+      Phaser.Display.Color.ValueToColor(0x20244a),
+      Phaser.Display.Color.ValueToColor(0xffffff),
+      steps,
+      index
+    )
+    this.lights.setAmbientColor(Phaser.Display.Color.GetColor(blended.r, blended.g, blended.b))
+
+    // Phaser's lighting model adds each light's contribution on top of the
+    // ambient color before multiplying by the texture -- it doesn't cap the
+    // total, so a light at full intensity against a bright daytime ambient
+    // overexposes into a washed-out blown-out patch rather than just being
+    // outshone. Scaling intensity by darkness is what actually keeps the
+    // lights invisible in daylight and only meaningfully lit at night.
+    const darkness = 1 - dayNight.brightness
+    for (const light of this.buildingLights) {
+      light.setIntensity(darkness * darkness * BUILDING_LIGHT_INTENSITY)
     }
   }
 
