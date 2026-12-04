@@ -14,7 +14,7 @@ import {
   StoryMoment,
   SimulationEvent,
 } from '@/types'
-import { AIProvider, LLMQueryStats, PropheticTask } from '@/ai/AIProvider'
+import { AIProvider, LLMPerformanceStats, LLMQueryStats, PropheticTask } from '@/ai/AIProvider'
 import { PromptBuilder } from '@/ai/PromptBuilder'
 import { EventBus } from '@/interaction/EventBus'
 import { AgentInteraction } from '@/interaction/AgentInteraction'
@@ -1170,6 +1170,18 @@ export class AgentManager {
 
   public getLLMQueryStats(): LLMQueryStats {
     return { ...this.decisionEngine.state.llmQueryStats }
+  }
+
+  // Villagers waiting for the model (a decision is queued or being retried),
+  // plus the provider's own timing. Null when the provider reports none.
+  public getLLMLoad(): { waiting: number; performance: LLMPerformanceStats } | null {
+    const performance = this.aiProvider?.getPerformanceStats?.()
+    if (!performance) return null
+    let waiting = 0
+    for (const status of this.decisionEngine.state.llmRequestStatuses.values()) {
+      if (status === 'pending' || status === 'retrying') waiting++
+    }
+    return { waiting, performance }
   }
 
   public getLLMRequestStatuses(): Record<string, LLMRequestStatus> {
