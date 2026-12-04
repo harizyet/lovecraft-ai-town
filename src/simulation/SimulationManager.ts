@@ -216,6 +216,7 @@ export class SimulationManager {
     let lastPointerX = 0
     let lastPointerY = 0
     let suppressNextClick = false
+    let lastTouchTapAt = -Infinity
 
     canvas.addEventListener('mousedown', (event) => {
       if (event.button !== 0) return
@@ -274,6 +275,7 @@ export class SimulationManager {
 
     canvas.style.cursor = 'grab'
     canvas.addEventListener('click', (e) => {
+      if (e.isTrusted && performance.now() - lastTouchTapAt < 700) return // the browser's own click after a tap we handled
       if (suppressNextClick) {
         suppressNextClick = false
         return
@@ -293,18 +295,31 @@ export class SimulationManager {
       this.handleClick(e)
     })
 
-    // Touch: one finger pans, two fingers pinch to zoom. A tap still arrives as a
-    // click, and a drag or pinch produces none, so nothing needs suppressing.
-    const touches = new Map<number, { x: number; y: number }>()
+    // Touch: one finger pans, two fingers pinch to zoom, and a short still tap
+    // activates the map like a click. Phaser calls preventDefault on touch
+    // events, which stops the browser making a click out of a tap, so the tap is
+    // turned back into one here and goes through the same click handler as a
+    // mouse. Any real click that does arrive straight after a tap is dropped so
+    // a tap never acts twice.
+    const TAP_MAX_MOVE = 10
+    const TAP_MAX_MS = 600
+    const touches = new Map<number, { x: number; y: number; startX: number; startY: number; at: number }>()
     let pinchDistance = 0
+    let gestureWasMulti = false
     const spread = (): number => {
       const [a, b] = [...touches.values()]
       return Math.hypot(a.x - b.x, a.y - b.y)
     }
     canvas.addEventListener('pointerdown', (event) => {
       if (event.pointerType !== 'touch') return
-      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
-      if (touches.size === 2) pinchDistance = spread()
+      touches.set(event.pointerId, {
+        x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, at: performance.now(),
+      })
+      if (touches.size === 1) gestureWasMulti = false
+      if (touches.size === 2) {
+        gestureWasMulti = true
+        pinchDistance = spread()
+      }
     })
     canvas.addEventListener('pointermove', (event) => {
       if (event.pointerType !== 'touch') return
@@ -312,9 +327,10 @@ export class SimulationManager {
       if (!last) return
       const dx = event.clientX - last.x
       const dy = event.clientY - last.y
-      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      last.x = event.clientX
+      last.y = event.clientY
       if (touches.size === 1) {
-        if (Math.hypot(dx, dy) < 1) return
+        if (Math.hypot(event.clientX - last.startX, event.clientY - last.startY) < TAP_MAX_MOVE) return
         if (this.selectedAgentId) this.selectAgent(undefined)
         this.camera.pan(-dx / this.camera.zoom, -dy / this.camera.zoom)
       } else if (touches.size === 2) {
@@ -330,8 +346,20 @@ export class SimulationManager {
     })
     const endTouch = (event: PointerEvent): void => {
       if (event.pointerType !== 'touch') return
+      const start = touches.get(event.pointerId)
       touches.delete(event.pointerId)
       pinchDistance = 0
+      const isTap =
+        event.type === 'pointerup' &&
+        start !== undefined &&
+        !gestureWasMulti &&
+        Math.hypot(event.clientX - start.startX, event.clientY - start.startY) < TAP_MAX_MOVE &&
+        performance.now() - start.at < TAP_MAX_MS
+      if (!isTap) return
+      lastTouchTapAt = performance.now()
+      canvas.dispatchEvent(
+        new MouseEvent('click', { clientX: event.clientX, clientY: event.clientY, button: 0, bubbles: true })
+      )
     }
     canvas.addEventListener('pointerup', endTouch)
     canvas.addEventListener('pointercancel', endTouch)
