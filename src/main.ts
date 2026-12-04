@@ -1,14 +1,20 @@
 import { SimulationConfig } from '@/types'
 import { SimulationManager } from '@/simulation/SimulationManager'
 
+// The browser calls the LLM directly, so the endpoint must be one the browser can
+// reach. The Proxmox deployment serves this app and proxies /v1/ to the MS-01's
+// vLLM from the same origin (no CORS, vLLM never exposed to the LAN). `?llm=URL`
+// overrides it, e.g. for `npm run dev`.
+const llmEndpoint = new URLSearchParams(window.location.search).get('llm') || window.location.origin
+
 const config: SimulationConfig = {
   tickRate: 16,
   mapWidth: 60,
   mapHeight: 40,
   tileSize: 32,
   agentCount: 10,
-  llmEndpoint: 'http://10.180.1.54:8000',
-  llmModel: 'OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov',
+  llmEndpoint,
+  llmModel: 'reachy-local', // the model name the MS-01's vLLM serves
   conversationChanceMultiplier: 2,
   rumourPropagationMultiplier: 2,
   inventedRumourProbability: 0.01,
