@@ -1,3 +1,4 @@
+import { LLMPerformanceStats } from '@/ai/AIProvider'
 import { AgentState, DayNightCycle, WeatherState } from '@/types'
 import { World } from '@/world/World'
 
@@ -7,6 +8,8 @@ interface HUDSimulationState {
   eventCount: number
   rumourCount: number
   llmQueries: { made: number; successful: number }
+  llmLoad?: { waiting: number; performance: LLMPerformanceStats } | null
+  loadThrottle?: number
 }
 
 // World-state readout, pinned to the top-left of the viewport. Lives in the
@@ -23,6 +26,7 @@ export class HUDPanel {
     events: HTMLElement
     simulation: HTMLElement
     llm: HTMLElement
+    llmLoad: HTMLElement
     corruption: HTMLElement
     relics: HTMLElement
   }
@@ -55,6 +59,7 @@ export class HUDPanel {
       <div data-line="events"></div>
       <div data-line="simulation"></div>
       <div data-line="llm"></div>
+      <div data-line="llmLoad"></div>
       <div data-line="corruption"></div>
       <div data-line="relics"></div>
     `
@@ -68,6 +73,7 @@ export class HUDPanel {
       events: container.querySelector('[data-line="events"]')!,
       simulation: container.querySelector('[data-line="simulation"]')!,
       llm: container.querySelector('[data-line="llm"]')!,
+      llmLoad: container.querySelector('[data-line="llmLoad"]')!,
       corruption: container.querySelector('[data-line="corruption"]')!,
       relics: container.querySelector('[data-line="relics"]')!,
     }
@@ -84,10 +90,22 @@ export class HUDPanel {
     this.lineElements.population.textContent = `Population: ${alive} alive, ${dead} dead  |  Buildings: ${this.world.buildings.size}`
     this.lineElements.events.textContent = `Events: ${simulation.eventCount}  |  Rumours: ${simulation.rumourCount}`
 
-    this.lineElements.simulation.textContent = `Simulation: ${simulation.paused ? 'Paused' : 'Running'}  |  Speed: ${simulation.speedMultiplier}x`
+    const throttle = simulation.loadThrottle ?? 1
+    const slowed = throttle < 0.99 ? `  |  slowed to ${(simulation.speedMultiplier * throttle).toFixed(2)}x (model busy)` : ''
+    this.lineElements.simulation.textContent = `Simulation: ${simulation.paused ? 'Paused' : 'Running'}  |  Speed: ${simulation.speedMultiplier}x${slowed}`
     this.lineElements.simulation.style.color = simulation.paused ? '#ffb74d' : '#81c784'
 
     this.lineElements.llm.textContent = `LLM queries: ${simulation.llmQueries.made}  |  Successful: ${simulation.llmQueries.successful}`
+    const load = simulation.llmLoad
+    if (load) {
+      const { performance: p } = load
+      const seconds = (ms: number) => (ms / 1000).toFixed(1)
+      const cached = p.promptTokens > 0 ? Math.round((p.cachedPromptTokens / p.promptTokens) * 100) : 0
+      this.lineElements.llmLoad.textContent =
+        `LLM load: ${load.waiting} waiting  |  ${p.inFlight} in flight  |  avg ${seconds(p.averageLatencyMs)}s  |  cache ${cached}%`
+      // Amber when villagers are queueing behind a slow model, so a "frozen" one is explained.
+      this.lineElements.llmLoad.style.color = load.waiting >= 6 || p.averageLatencyMs > 15000 ? '#ffb74d' : ''
+    }
 
     const corruption = this.computeCorruptionStats()
     this.lineElements.corruption.textContent = corruption.count > 0

@@ -64,6 +64,11 @@ export class SimulationManager {
   private running: boolean
   private paused: boolean
   private speedMultiplier: number
+  // Eases the clock off while villagers queue for the model, so decisions are not
+  // made about a world that has since moved on. 1 = no slowdown. Disable with ?autothrottle=0.
+  private loadThrottle = 1
+  private loadThrottleCheckedAt = 0
+  private readonly autoThrottle = new URLSearchParams(window.location.search).get('autothrottle') !== '0'
   private lastTick: number
   private simTime: number
   private debugUpdateTimer: number
@@ -363,6 +368,22 @@ export class SimulationManager {
     }
     canvas.addEventListener('pointerup', endTouch)
     canvas.addEventListener('pointercancel', endTouch)
+  }
+
+  // Waiting villagers -> clock factor, with a gap between slowing down and speeding
+  // back up so the clock does not flutter around a threshold.
+  private updateLoadThrottle(now: number): void {
+    if (now - this.loadThrottleCheckedAt < 500) return
+    this.loadThrottleCheckedAt = now
+    const waiting = this.autoThrottle ? this.agentManager?.getLLMLoad()?.waiting ?? 0 : 0
+    const current = this.loadThrottle
+    let target = current
+    if (waiting >= 10) target = 0.25
+    else if (waiting >= 6) target = Math.min(current, 0.5)
+    else if (waiting >= 3) target = Math.min(current, 0.75)
+    else if (waiting <= 1) target = 1
+    // Slow quickly, recover gradually.
+    this.loadThrottle = target < current ? target : Math.min(target, current + 0.05)
   }
 
   private setupDebugControls(): void {
@@ -700,7 +721,8 @@ export class SimulationManager {
       this.lastTick = now
 
       if (!this.paused) {
-        const adjustedDelta = delta * this.speedMultiplier
+        this.updateLoadThrottle(now)
+        const adjustedDelta = delta * this.speedMultiplier * this.loadThrottle
         this.simTime += adjustedDelta
 
         this.updateDayNight(adjustedDelta)
@@ -743,6 +765,8 @@ export class SimulationManager {
         eventCount: this.events.length,
         rumourCount: this.agentManager?.getRumours().length ?? 0,
         llmQueries,
+        llmLoad: this.agentManager?.getLLMLoad() ?? null,
+        loadThrottle: this.loadThrottle,
       })
 
       this.debugUpdateTimer += delta

@@ -1,9 +1,68 @@
 import { AgentAction, CourtVote, ExistentialReaction, ForbiddenKnowledgeCategory, PolicyVote, ScheduleBlock } from '@/types'
 import { RawSchemeProposal } from '@/agent/systems/SchemeValidator'
 
+// The values the prompts offer. Guided decoding uses these as enums, so a small
+// model cannot invent an action or emotion; normalizeAction/normalizeEmotion
+// stay as the safety net for servers without guided decoding.
+const ACTION_VALUES = ['move', 'talk', 'work', 'investigate', 'interrogate', 'call_inquisitor', 'rest', 'sleep', 'attack', 'steal', 'destroy', 'help', 'flee', 'gather', 'eat', 'cry', 'idle', 'pray', 'conjure', 'summon', 'resurrect', 'heal', 'bless', 'curse', 'ritual', 'preach', 'invite_cult', 'build_shrine']
+const EMOTION_VALUES = ['happy', 'neutral', 'sad', 'angry', 'afraid', 'excited', 'tired', 'hungry', 'panicked', 'grieving', 'ambivalent', 'determined']
+
+const DECISION_SCHEMA = {
+  type: 'object',
+  properties: {
+    action: { type: 'string', enum: ACTION_VALUES },
+    target: { type: ['string', 'null'] },
+    reasoning: { type: 'string' },
+    dialogue: { type: 'string' },
+    emotionalState: { type: 'string', enum: EMOTION_VALUES },
+    durationMinutes: { type: 'integer', minimum: 5, maximum: 240 },
+    justiceResponse: { type: 'string', enum: ['gossip', 'court', 'vigilante'] },
+  },
+  required: ['action', 'target', 'reasoning', 'dialogue', 'emotionalState'],
+  additionalProperties: false,
+}
+
+const SCHEDULE_SCHEMA = {
+  type: 'object',
+  properties: {
+    blocks: {
+      type: 'array',
+      minItems: 1,
+      items: {
+        type: 'object',
+        properties: {
+          startMinute: { type: 'integer', minimum: 0, maximum: 1439 },
+          durationMinutes: { type: 'integer', minimum: 5, maximum: 480 },
+          action: { type: 'string', enum: ACTION_VALUES },
+          target: { type: ['string', 'null'] },
+          reasoning: { type: 'string' },
+          dialogue: { type: 'string' },
+          emotionalState: { type: 'string', enum: EMOTION_VALUES },
+        },
+        required: ['startMinute', 'durationMinutes', 'action', 'target', 'reasoning', 'dialogue', 'emotionalState'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['blocks'],
+  additionalProperties: false,
+}
+
 export interface LLMQueryStats {
   made: number
   successful: number
+}
+
+// Timing and prefix-cache figures for the HUD. Latency covers the whole HTTP
+// round trip (including time vLLM spends queueing the request); the cached
+// fraction needs vLLM's --enable-prompt-tokens-details and reads 0 without it.
+export interface LLMPerformanceStats {
+  inFlight: number
+  completed: number
+  averageLatencyMs: number
+  lastLatencyMs: number
+  promptTokens: number
+  cachedPromptTokens: number
 }
 
 export interface PropheticInterpretation {
@@ -60,6 +119,7 @@ export interface AIProvider {
   getLastTransaction(agentName: string): { query: string; response: string } | undefined
   isAvailable(): boolean
   getQueryStats(): LLMQueryStats
+  getPerformanceStats?(): LLMPerformanceStats
 }
 
 export interface LMStudioConfig {
@@ -85,6 +145,15 @@ export class LMStudioProvider implements AIProvider {
   private lastAvailabilityCheck: number
   private queryStats: LLMQueryStats
   private consecutiveFailures: number = 0
+  private inFlight = 0
+  // Guided JSON decoding (vLLM / OpenAI response_format). Switched off for good the first
+  // time a server rejects it, so LM Studio and other backends keep working unchanged.
+  private structuredOutput = true
+  private latencySamples: number[] = []
+  private lastLatencyMs = 0
+  private completedRequests = 0
+  private promptTokens = 0
+  private cachedPromptTokens = 0
 
   private lastTransactions: Map<string, { query: string; response: string }> = new Map()
 
@@ -112,8 +181,12 @@ export class LMStudioProvider implements AIProvider {
     input: RequestInfo | URL,
     init?: RequestInit
   ): Promise<Response> {
+    const isCompletion = typeof input === 'string' && input.endsWith('/v1/chat/completions')
+    const startedAt = performance.now()
+    if (isCompletion) this.inFlight++
     try {
       const response = await fetch(input, init)
+      if (isCompletion) this.recordCompletion(performance.now() - startedAt, response)
       if (!response.ok) {
         this.handleFailure()
       } else {
@@ -125,14 +198,12 @@ export class LMStudioProvider implements AIProvider {
             const systemMessage = messages.find((m: any) => m.role === 'system')?.content || ''
             
             const agentNames: string[] = []
-            const singleMatch = systemMessage.match(/^You are ([^,\.]+)/)
-            if (singleMatch) {
-              agentNames.push(singleMatch[1].trim())
+            const pairMatch = systemMessage.match(/^The two villagers are (.*?) and (.*?)\.$/m)
+            if (pairMatch) {
+              agentNames.push(pairMatch[1].trim(), pairMatch[2].trim())
             } else {
-              const pairMatch = systemMessage.match(/between two villagers in a small medieval village, (.*?) and (.*?)\. Return/)
-              if (pairMatch) {
-                agentNames.push(pairMatch[1].trim(), pairMatch[2].trim())
-              }
+              const singleMatch = systemMessage.match(/^Your name is ([^.\n]+)\./m) ?? systemMessage.match(/^You are ([^,\.]+)/)
+              if (singleMatch) agentNames.push(singleMatch[1].trim())
             }
 
             if (agentNames.length > 0) {
@@ -154,8 +225,54 @@ export class LMStudioProvider implements AIProvider {
       }
       return response
     } catch (error) {
+      if (isCompletion) this.inFlight--
       this.handleFailure()
       throw error
+    }
+  }
+
+  // Sends a chat completion whose reply must match `schema`. Falls back to a plain
+  // request, once and permanently, if the server refuses response_format.
+  private async postStructured(body: Record<string, unknown>, name: string, schema: object): Promise<Response> {
+    const send = (extra: Record<string, unknown>) =>
+      this.fetchWithTracking(`${this.config.endpoint}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...body, ...extra }),
+        signal: AbortSignal.timeout(this.config.timeout),
+      })
+    if (!this.structuredOutput) return send({})
+    const response = await send({ response_format: { type: 'json_schema', json_schema: { name, schema, strict: true } } })
+    if (response.status === 400 || response.status === 422) {
+      console.warn(`[AI] Server rejected guided JSON (${response.status}); continuing without it`)
+      this.structuredOutput = false
+      return send({})
+    }
+    return response
+  }
+
+  private recordCompletion(elapsedMs: number, response: Response): void {
+    this.inFlight--
+    this.lastLatencyMs = elapsedMs
+    this.completedRequests++
+    this.latencySamples.push(elapsedMs)
+    if (this.latencySamples.length > 20) this.latencySamples.shift()
+    if (!response.ok) return
+    response.clone().json().then((data) => {
+      this.promptTokens += Number(data?.usage?.prompt_tokens) || 0
+      this.cachedPromptTokens += Number(data?.usage?.prompt_tokens_details?.cached_tokens) || 0
+    }).catch(() => {})
+  }
+
+  public getPerformanceStats(): LLMPerformanceStats {
+    const n = this.latencySamples.length
+    return {
+      inFlight: this.inFlight,
+      completed: this.completedRequests,
+      averageLatencyMs: n ? this.latencySamples.reduce((a, b) => a + b, 0) / n : 0,
+      lastLatencyMs: this.lastLatencyMs,
+      promptTokens: this.promptTokens,
+      cachedPromptTokens: this.cachedPromptTokens,
     }
   }
 
@@ -210,10 +327,8 @@ export class LMStudioProvider implements AIProvider {
 
     const systemPrompt = this.buildSystemPrompt(agentName)
     this.queryStats.made++
-    const response = await this.fetchWithTracking(`${this.config.endpoint}/v1/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    const response = await this.postStructured(
+      {
         model: this.config.model,
         messages: [
           { role: 'system', content: systemPrompt },
@@ -221,9 +336,10 @@ export class LMStudioProvider implements AIProvider {
         ],
         temperature: this.config.decisionTemperature,
         stream: false,
-      }),
-      signal: AbortSignal.timeout(this.config.timeout),
-    })
+      },
+      'villager_decision',
+      DECISION_SCHEMA
+    )
 
     if (!response.ok) {
       throw new Error(`LLM error: ${response.status}`)
@@ -242,10 +358,8 @@ export class LMStudioProvider implements AIProvider {
     }
 
     this.queryStats.made++
-    const response = await this.fetchWithTracking(`${this.config.endpoint}/v1/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    const response = await this.postStructured(
+      {
         model: this.config.model,
         messages: [
           { role: 'system', content: this.buildScheduleSystemPrompt(agentName) },
@@ -253,9 +367,10 @@ export class LMStudioProvider implements AIProvider {
         ],
         temperature: this.config.decisionTemperature,
         stream: false,
-      }),
-      signal: AbortSignal.timeout(this.config.timeout),
-    })
+      },
+      'daily_schedule',
+      SCHEDULE_SCHEMA
+    )
 
     if (!response.ok) {
       throw new Error(`LLM error: ${response.status}`)
@@ -284,7 +399,7 @@ export class LMStudioProvider implements AIProvider {
         messages: [
           {
             role: 'system',
-            content: `You are writing the rest of a live spoken conversation between two villagers in a small medieval village, ${agentAName} and ${agentBName}. Return ONLY valid JSON: {"turns":[{"speaker":"exact name","dialogue":"..."},...]}, alternating strictly between the two speakers as instructed in the prompt.
+            content: `You are writing the rest of a live spoken conversation between two villagers in a small medieval village. Return ONLY valid JSON: {"turns":[{"speaker":"exact name","dialogue":"..."},...]}, alternating strictly between the two speakers as instructed in the prompt.
 
 CONVERSATION RULES:
 - Write dialogue like plain spoken medieval speech: 1-2 short sentences, no formal speeches, and no modern slang, technology, or institutions.
@@ -294,7 +409,9 @@ CONVERSATION RULES:
 - Never repeat a sentence, question, or idea already used earlier in the conversation.
 - Avoid stock lines such as "tell me more," "what have you been working on," or "I've been focused on my work" unless truly warranted.
 - As the conversation nears its end, close naturally instead of introducing a new question.
-- Do not sound like a therapist, interviewer, narrator, or assistant. Never mention prompts, scores, simulation rules, or being an AI.`,
+- Do not sound like a therapist, interviewer, narrator, or assistant. Never mention prompts, scores, simulation rules, or being an AI.
+
+The two villagers are ${agentAName} and ${agentBName}.`,
           },
           { role: 'user', content: prompt },
         ],
@@ -1236,7 +1353,10 @@ Return ONLY valid JSON: {"forbidden": true|false, "severity": 0-100, "category":
   }
 
   private buildSystemPrompt(agentName: string): string {
-    return `You are ${agentName}, a villager living in a small medieval village.
+    // The name goes LAST. vLLM reuses the KV cache only for an identical prompt
+    // prefix, so everything shared between villagers must come before anything
+    // that differs: with the name first, no two villagers shared a single token.
+    return `You are a villager living in a small medieval village.
 You make decisions about what to do next based on your observations, personality, and goals. You have internal drives (hunger, fatigue, social needs) but you should NOT talk about them explicitly — just act on them naturally like a real person would.
 
 IMPORTANT: You must respond with ONLY a valid JSON object. No markdown, no explanation, just JSON.
@@ -1281,14 +1401,18 @@ CONVERSATION RULES:
 - If you see "*** NOTE ***" or "*** WARNING ***" in your prompt, follow the instruction.
 - If dialogue is empty and action is not "talk", that's perfectly fine.
 
-CONVERSATION TOPICS: Let topics emerge from the latest line and shared context: the current place, weather, concrete work details, local events, plans, relationships, memories, opinions, ambitions, or concerns. Stay on a topic long enough to exchange something meaningful, then shift naturally. Do not default to work, feelings, or food.`
+CONVERSATION TOPICS: Let topics emerge from the latest line and shared context: the current place, weather, concrete work details, local events, plans, relationships, memories, opinions, ambitions, or concerns. Stay on a topic long enough to exchange something meaningful, then shift naturally. Do not default to work, feelings, or food.
+
+Your name is ${agentName}. Decide as ${agentName}.`
   }
 
   private buildScheduleSystemPrompt(agentName: string): string {
-    return `You are ${agentName}, planning one day in a small medieval village.
+    return `You are a villager planning one day in a small medieval village.
 Return ONLY valid JSON in this form: {"blocks":[...]}. Each block must contain:
 {"startMinute": 360, "durationMinutes": 60, "action": "move|talk|work|investigate|interrogate|call_inquisitor|rest|sleep|attack|steal|destroy|help|flee|gather|eat|cry|idle|pray|conjure|summon|resurrect|heal|bless|curse|ritual|preach|invite_cult|build_shrine", "target": "exact person/building name or null", "reasoning": "brief reason", "dialogue": "spoken words or empty string", "emotionalState": "happy|neutral|sad|angry|afraid|excited|tired|hungry|panicked|grieving|ambivalent|determined"}.
-startMinute is the minute after midnight (0-1439). Make a chronological, non-overlapping schedule covering the remainder of the day. Prefer meaningful blocks of 30-240 minutes so the simulation does not need constant decisions. Use only targets listed in the prompt. If your planning covers the night (20:00 to 06:00), you MUST schedule a continuous sleep block of at least 5-6 hours (300-360 minutes) at your home building.`
+startMinute is the minute after midnight (0-1439). Make a chronological, non-overlapping schedule covering the remainder of the day. Prefer meaningful blocks of 30-240 minutes so the simulation does not need constant decisions. Use only targets listed in the prompt. If your planning covers the night (20:00 to 06:00), you MUST schedule a continuous sleep block of at least 5-6 hours (300-360 minutes) at your home building.
+
+Your name is ${agentName}. Plan the day as ${agentName}.`
   }
 
   private parseResponse(content: string): AgentAction {
