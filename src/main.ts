@@ -1,5 +1,6 @@
 import { SimulationConfig } from '@/types'
 import { SimulationManager } from '@/simulation/SimulationManager'
+import { initMobileLayout } from '@/mobile/MobileLayout'
 
 // The browser calls the LLM directly, so the endpoint must be one the browser can
 // reach. The LXC deployment serves this app and proxies /v1/ to the local vLLM host's
@@ -24,6 +25,7 @@ const config: SimulationConfig = {
 
 const simulation = new SimulationManager(config)
 simulation.start()
+initMobileLayout()
 
 console.log('AI Town Simulation started')
 console.log(`Map: ${config.mapWidth}x${config.mapHeight} tiles`)

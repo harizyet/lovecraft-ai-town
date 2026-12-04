@@ -292,6 +292,49 @@ export class SimulationManager {
       }
       this.handleClick(e)
     })
+
+    // Touch: one finger pans, two fingers pinch to zoom. A tap still arrives as a
+    // click, and a drag or pinch produces none, so nothing needs suppressing.
+    const touches = new Map<number, { x: number; y: number }>()
+    let pinchDistance = 0
+    const spread = (): number => {
+      const [a, b] = [...touches.values()]
+      return Math.hypot(a.x - b.x, a.y - b.y)
+    }
+    canvas.addEventListener('pointerdown', (event) => {
+      if (event.pointerType !== 'touch') return
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (touches.size === 2) pinchDistance = spread()
+    })
+    canvas.addEventListener('pointermove', (event) => {
+      if (event.pointerType !== 'touch') return
+      const last = touches.get(event.pointerId)
+      if (!last) return
+      const dx = event.clientX - last.x
+      const dy = event.clientY - last.y
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (touches.size === 1) {
+        if (Math.hypot(dx, dy) < 1) return
+        if (this.selectedAgentId) this.selectAgent(undefined)
+        this.camera.pan(-dx / this.camera.zoom, -dy / this.camera.zoom)
+      } else if (touches.size === 2) {
+        const now = spread()
+        if (pinchDistance > 0 && now / pinchDistance > 1.12) {
+          this.camera.zoomIn()
+          pinchDistance = now
+        } else if (pinchDistance > 0 && now / pinchDistance < 0.89) {
+          this.camera.zoomOut()
+          pinchDistance = now
+        }
+      }
+    })
+    const endTouch = (event: PointerEvent): void => {
+      if (event.pointerType !== 'touch') return
+      touches.delete(event.pointerId)
+      pinchDistance = 0
+    }
+    canvas.addEventListener('pointerup', endTouch)
+    canvas.addEventListener('pointercancel', endTouch)
   }
 
   private setupDebugControls(): void {
@@ -564,6 +607,7 @@ export class SimulationManager {
     this.selectedAgentId = agentId
     this.renderer.setSelectedAgent(agentId)
     this.debugOverlay.setSelectedAgent(agentId)
+    window.dispatchEvent(new CustomEvent('agent-selected', { detail: agentId }))
 
     if (agentId && this.agentManager) {
       const agent = this.agentManager.getAgentState(agentId)

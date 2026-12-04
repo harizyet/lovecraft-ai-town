@@ -31,6 +31,7 @@ export class HUDPanel {
     this.world = world
 
     const container = document.createElement('div')
+    container.id = 'world-hud'
     container.style.cssText = `
       position: fixed;
       top: 15px;
