@@ -1,14 +1,20 @@
 import { SimulationConfig } from '@/types'
 import { SimulationManager } from '@/simulation/SimulationManager'
 
+// The browser calls the LLM directly, so the endpoint must be one the browser can
+// reach. The LXC deployment serves this app and proxies /v1/ to the local vLLM host's
+// vLLM from the same origin (no CORS, vLLM never exposed to the LAN). `?llm=URL`
+// overrides it, e.g. for `npm run dev`.
+const llmEndpoint = new URLSearchParams(window.location.search).get('llm') || window.location.origin
+
 const config: SimulationConfig = {
   tickRate: 16,
   mapWidth: 60,
   mapHeight: 40,
   tileSize: 32,
   agentCount: 10,
-  llmEndpoint: 'http://localhost:8000',
-  llmModel: 'OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov',
+  llmEndpoint,
+  llmModel: 'local-model', // the model name the local vLLM host's vLLM serves
   conversationChanceMultiplier: 2,
   rumourPropagationMultiplier: 2,
   inventedRumourProbability: 0.01,
