@@ -18,6 +18,13 @@ html.mobile body {
   -webkit-text-size-adjust: 100%;
 }
 
+/* No browser page zoom: pinching must zoom the map, and a pinch that lands on an open
+   sheet or the nav bar must not leave the whole page zoomed. Panels still scroll. */
+html.mobile,
+html.mobile body {
+  touch-action: pan-x pan-y;
+}
+
 html.mobile #game-root {
   position: fixed;
   inset: 0;
@@ -104,14 +111,17 @@ html.mobile :is(
     #deity-chat-panel,
     #relic-info-panel,
     #llm-error-panel,
-    #agent-details-popup,
-    #cult-details-popup,
-    #faction-details-popup,
     #god-ability-confirm-panel,
     #post-verdict-statements-panel
   ) {
   max-width: calc(100vw - 16px) !important;
   max-height: calc(100dvh - 24px - var(--nav-h)) !important;
+}
+
+/* Full-screen overlays: leave the overlay alone and fit the card inside it. */
+html.mobile :is(#agent-details-popup, #cult-details-popup, #faction-details-popup) > * {
+  max-width: calc(100vw - 16px) !important;
+  max-height: calc(100dvh - 24px) !important;
 }
 
 /* Fingers need bigger targets than a mouse. */
