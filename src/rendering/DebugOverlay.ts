@@ -204,6 +204,7 @@ export class DebugOverlay {
 
   private createControlsPanel(): HTMLDivElement {
     const panel = document.createElement('div')
+    panel.id = 'sim-controls-panel'
     panel.style.cssText = `
       position: fixed;
       top: 12px;

@@ -1,0 +1,133 @@
+/* Touch input: the canvas handles drag and pinch itself. */
+canvas {
+  touch-action: none;
+}
+
+#mobile-nav {
+  display: none;
+}
+
+html.mobile {
+  --nav-h: calc(52px + env(safe-area-inset-bottom, 0px));
+}
+
+html.mobile,
+html.mobile body {
+  height: 100%;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+html.mobile #game-root {
+  position: fixed;
+  inset: 0;
+}
+
+/* The bottom nav bar. */
+html.mobile #mobile-nav {
+  display: flex;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--nav-h);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: rgba(14, 12, 24, 0.96);
+  border-top: 1px solid #3b3350;
+  z-index: 960;
+}
+
+html.mobile #mobile-nav button {
+  flex: 1 1 0;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: #b9b2cf;
+  font: 600 12px/1 'Segoe UI', Tahoma, sans-serif;
+  padding: 0 2px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html.mobile #mobile-nav button[aria-pressed='true'] {
+  color: #fff;
+  background: #3b2f58;
+  box-shadow: inset 0 3px 0 #9a7bd1;
+}
+
+/* Docked panels: closed until chosen from the nav bar... */
+html.mobile [data-mobile-panel]:not([data-mobile-open='true']) {
+  display: none !important;
+}
+
+/* ...then one bottom sheet at a time. The panels set their own geometry inline,
+   so every property that placed them is overridden here. */
+html.mobile [data-mobile-panel][data-mobile-open='true'] {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  top: auto !important;
+  bottom: var(--nav-h) !important;
+  width: auto !important;
+  max-width: none !important;
+  height: auto !important;
+  max-height: 60dvh !important;
+  transform: none !important;
+  margin: 0 !important;
+  border-radius: 12px 12px 0 0 !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  pointer-events: auto !important;
+  z-index: 950 !important;
+}
+
+html.mobile #sim-controls-panel[data-mobile-open='true'] {
+  grid-template-columns: 1fr !important;
+  padding: 8px;
+  background: rgba(14, 12, 24, 0.96);
+}
+
+html.mobile #sim-controls-panel[data-mobile-open='true'] > * {
+  min-width: 0;
+}
+
+html.mobile #conversation-panel[data-mobile-open='true'] #conversation-list {
+  max-height: 34dvh !important;
+}
+
+/* Dialogs that open over the map: keep them inside the screen and above the nav bar. */
+html.mobile :is(
+    #court-session-panel,
+    #policy-vote-panel,
+    #story-narration-panel,
+    #story-log-panel,
+    #deity-chat-panel,
+    #relic-info-panel,
+    #llm-error-panel,
+    #agent-details-popup,
+    #cult-details-popup,
+    #faction-details-popup,
+    #god-ability-confirm-panel,
+    #post-verdict-statements-panel
+  ) {
+  max-width: calc(100vw - 16px) !important;
+  max-height: calc(100dvh - 24px - var(--nav-h)) !important;
+}
+
+/* Fingers need bigger targets than a mouse. */
+html.mobile button,
+html.mobile select,
+html.mobile input {
+  min-height: 34px;
+}
+
+html.mobile input,
+html.mobile select,
+html.mobile textarea {
+  font-size: 16px !important; /* below 16px iOS Safari zooms the page on focus */
+}
+
+/* The map is busy; the text-heavy sheets need a near-solid background to read over it. */
+html.mobile :is(#debug-overlay, #world-hud, #conversation-panel)[data-mobile-open='true'] {
+  background: rgba(10, 9, 18, 0.97) !important;
+}
