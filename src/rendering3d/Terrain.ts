@@ -171,6 +171,12 @@ export class Terrain {
   private lastPaint = -9
   private collapse = 0
   private appliedCollapse = -1
+  private evKind: string | null = null
+  private evLevel = 0
+  private appliedEv = ''
+  private snowMesh!: THREE.Mesh
+  private snowGeo!: THREE.PlaneGeometry
+  private waterMeshes: THREE.Mesh[] = []
   private landMat: THREE.MeshStandardMaterial | null = null
   private liveMats: THREE.MeshStandardMaterial[] = []
   private waterMats: THREE.MeshStandardMaterial[] = []
@@ -269,12 +275,36 @@ export class Terrain {
       return g
     }
     this.corruptionGeo = drape()
+    this.snowGeo = drape()
     this.fogGeo = drape()
     this.corruptionMesh = new THREE.Mesh(this.corruptionGeo, new THREE.MeshBasicMaterial({ map: this.corruptionTex, transparent: true, depthWrite: false }))
     this.corruptionMesh.renderOrder = 1
     this.fogMesh = new THREE.Mesh(this.fogGeo, new THREE.MeshBasicMaterial({ map: this.fogTex, transparent: true, depthWrite: false }))
     this.fogMesh.renderOrder = 3
-    this.group.add(this.corruptionMesh, this.fogMesh)
+    // A patchy blanket of snow, draped over the ground and shown only in a bitter winter.
+    const sc = document.createElement('canvas')
+    sc.width = sc.height = 128
+    const sg = sc.getContext('2d')!
+    const simg = sg.createImageData(128, 128)
+    for (let y = 0; y < 128; y++) {
+      for (let x = 0; x < 128; x++) {
+        const n = valueNoise(x * 0.09, y * 0.09) * 0.7 + valueNoise(x * 0.3 + 9, y * 0.3) * 0.3
+        const o = (y * 128 + x) * 4
+        simg.data[o] = simg.data[o + 1] = 240
+        simg.data[o + 2] = 250
+        simg.data[o + 3] = Math.round(Math.max(0, Math.min(1, (n - 0.12) * 1.8)) * 255)
+      }
+    }
+    sg.putImageData(simg, 0, 0)
+    const snowTex = new THREE.CanvasTexture(sc)
+    snowTex.wrapS = snowTex.wrapT = THREE.RepeatWrapping
+    snowTex.repeat.set(w / 9, h / 9)
+    snowTex.colorSpace = THREE.SRGBColorSpace
+    this.snowMesh = new THREE.Mesh(this.snowGeo, new THREE.MeshStandardMaterial({ map: snowTex, transparent: true, opacity: 0, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))
+    this.snowMesh.renderOrder = 2
+    this.snowMesh.visible = false
+    this.snowMesh.receiveShadow = true
+    this.group.add(this.corruptionMesh, this.fogMesh, this.snowMesh)
 
     // The wide moor beyond the map, as four bands around it (a full plane would hide
     // the lake beds), fading into the fog.
@@ -333,7 +363,7 @@ export class Terrain {
     setHeightField(this.world)
     this.version++
     this.bakedBuildings = this.buildingSignature()
-    for (const [geo, lift] of [[this.corruptionGeo, 0.05], [this.fogGeo, 0.55]] as const) {
+    for (const [geo, lift] of [[this.corruptionGeo, 0.05], [this.fogGeo, 0.55], [this.snowGeo, 0.065]] as const) {
       const pos = geo.getAttribute('position')
       for (let i = 0; i < pos.count; i++) pos.setY(i, groundHeight(pos.getX(i), pos.getZ(i)) + lift)
       pos.needsUpdate = true
@@ -398,7 +428,9 @@ export class Terrain {
     this.landMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: this.grain })
     this.liveMats = []
     this.waterMats = []
+    this.waterMeshes = []
     this.appliedCollapse = -1
+    this.appliedEv = ''
     const land = new THREE.Mesh(landGeo, this.landMat)
     land.receiveShadow = true
     this.dynamic.add(land)
@@ -515,6 +547,7 @@ export class Terrain {
       ;(m.material as THREE.MeshStandardMaterial).color.setHex(color)
       ;(m.material as THREE.MeshStandardMaterial).userData.base = color
       this.waterMats.push(m.material as THREE.MeshStandardMaterial)
+      this.waterMeshes.push(m)
       ;(m.material as THREE.MeshStandardMaterial).normalMap = this.normalMap
       m.userData.water = true
       m.receiveShadow = true
@@ -710,6 +743,7 @@ export class Terrain {
         ;(m.material as THREE.MeshStandardMaterial).color.setHex(0x356c70)
         ;(m.material as THREE.MeshStandardMaterial).userData.base = 0x356c70
         this.waterMats.push(m.material as THREE.MeshStandardMaterial)
+        this.waterMeshes.push(m)
         ;(m.material as THREE.MeshStandardMaterial).normalMap = this.normalMap
         m.receiveShadow = true
         m.userData.stream = true
@@ -793,16 +827,47 @@ export class Terrain {
     this.corruptionTex.needsUpdate = true
   }
 
+  setEvent(kind: string | null, level: number): void {
+    this.evKind = kind
+    this.evLevel = kind ? level : 0
+  }
+
+  // Colour the ground, trees and water for the collapse and for any world event in force.
   private applyCollapse(): void {
     const cl = (this.appliedCollapse = this.collapse)
-    this.landMat?.color.setRGB(1 - cl * 0.22, 1 - cl * 0.3, 1 - cl * 0.2)
-    for (const m of this.liveMats) m.color.setRGB(1 - cl * 0.62, 1 - cl * 0.66, 1 - cl * 0.6)
+    const k = this.evLevel
+    const kind = this.evKind
+    this.appliedEv = `${kind}:${k.toFixed(2)}`
+    const LAND: Record<string, [number, number, number]> = {
+      famine: [0.9, 0.88, 0.8], drought: [1.35, 1.2, 0.72], plague: [0.82, 1.0, 0.72], harsh_winter: [0.95, 1.0, 1.12], omen: [0.85, 0.85, 1.0], bountiful_harvest: [1.15, 1.1, 0.78],
+    }
+    const TREE: Record<string, [number, number, number]> = {
+      famine: [1.0, 0.9, 0.8], drought: [1.3, 1.0, 0.6], plague: [0.85, 1.05, 0.7], harsh_winter: [1.25, 1.3, 1.4], omen: [0.9, 0.9, 1.1], bountiful_harvest: [1.1, 1.0, 0.8],
+    }
+    const mix = (table: Record<string, [number, number, number]>): [number, number, number] => {
+      const m = kind ? table[kind] : undefined
+      return m ? [1 + (m[0] - 1) * k, 1 + (m[1] - 1) * k, 1 + (m[2] - 1) * k] : [1, 1, 1]
+    }
+    const lm = mix(LAND)
+    this.landMat?.color.setRGB((1 - cl * 0.22) * lm[0], (1 - cl * 0.3) * lm[1], (1 - cl * 0.2) * lm[2])
+    const tm = mix(TREE)
+    for (const m of this.liveMats) m.color.setRGB((1 - cl * 0.62) * tm[0], (1 - cl * 0.66) * tm[1], (1 - cl * 0.6) * tm[2])
+    const WATER: Record<string, number> = { famine: 0x4a5a58, drought: 0x77683a, plague: 0x4f6a35, harsh_winter: 0xd5e6ef, omen: 0x23324a }
     const ink = new THREE.Color(0x150a1e)
+    const tint = new THREE.Color()
     for (const m of this.waterMats) {
-      m.color.setHex((m.userData.base as number) ?? 0x2c5a60).lerp(ink, cl * 0.92)
+      m.color.setHex((m.userData.base as number) ?? 0x2c5a60)
+      if (kind && WATER[kind]) m.color.lerp(tint.setHex(WATER[kind]), k * (kind === 'harsh_winter' ? 0.92 : 0.7))
+      m.color.lerp(ink, cl * 0.92)
+      m.opacity = kind === 'harsh_winter' ? 0.84 + 0.14 * k : 0.84
       m.emissive.setHex(0x6a22a0)
       m.emissiveIntensity = cl * 0.8
     }
+    // a drought draws the lakes down; ice sits a touch higher
+    for (const w of this.waterMeshes) w.position.y = kind === 'drought' ? -0.11 * k : kind === 'harsh_winter' ? 0.02 * k : 0
+    const snow = this.snowMesh.material as THREE.MeshStandardMaterial
+    this.snowMesh.visible = kind === 'harsh_winter' && k > 0.01
+    snow.opacity = 0.9 * (kind === 'harsh_winter' ? k : 0)
   }
 
   update(elapsedSec: number, darkness: number, storm: number): void {
@@ -868,6 +933,6 @@ export class Terrain {
     }
 
     // The collapse look is applied to the shared materials only when it has moved.
-    if (Math.abs(this.collapse - this.appliedCollapse) > 0.004) this.applyCollapse()
+    if (Math.abs(this.collapse - this.appliedCollapse) > 0.004 || `${this.evKind}:${this.evLevel.toFixed(2)}` !== this.appliedEv) this.applyCollapse()
   }
 }

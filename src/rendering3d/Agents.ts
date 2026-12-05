@@ -100,6 +100,9 @@ export class AgentView {
   height = 1.1
   inside = 0 // 0 = visible, 1 = indoors
   warpBlend = 0 // 1 while on a road, so they follow its bends
+  ill = 0 // 0..1: sickness or hunger: stooped, slow
+  shiver = 0 // 0..1: bitter cold
+  sickTint = false
   wasClosed = false // was inside a closed building last frame
   exiting = 0 // seconds left of coming out through a door
   x = 0
@@ -440,7 +443,7 @@ export class AgentView {
   }
 
   setEmotion(e: EmotionalState): void {
-    this.gemMat.color.setHex(EMOTION_COLORS[e] ?? 0x999999)
+    this.gemMat.color.setHex(this.sickTint ? 0x8acb4a : (EMOTION_COLORS[e] ?? 0x999999))
   }
 
   setSelected(sel: boolean, t: number): void {
@@ -502,7 +505,8 @@ export class AgentView {
     this.body.position.y = bob
     // Against the weather: lean into it, raise a hand to the umbrella handle.
     if (!demon) {
-      this.body.rotation.x = this.wet * (0.1 + this.stormy * 0.12) * (1 - this.brolly * 0.5)
+      this.body.rotation.x = Math.max(this.wet * (0.1 + this.stormy * 0.12) * (1 - this.brolly * 0.5), this.ill * 0.38, this.shiver * 0.12)
+      this.body.rotation.z = Math.sin(t * 31 + this.seed) * 0.035 * this.shiver + Math.sin(t * 1.3 + this.seed) * 0.05 * this.ill
       this.armR.rotation.x += (-1.05 - this.armR.rotation.x) * this.brolly
       this.armR.rotation.z = -0.15 * this.brolly
     } else this.body.rotation.x = 0
@@ -533,6 +537,11 @@ export interface DoorState {
 }
 
 const DOOR_SPEED = 2.6 // tiles per second through a doorway
+
+export interface WorldEventLook {
+  kind: string
+  level: number
+}
 
 export interface AgentAnchor {
   agent: AgentState
@@ -572,7 +581,7 @@ export class AgentsLayer {
     return out
   }
 
-  update(agents: AgentState[], dt: number, t: number, selectedId: string | undefined, weather: WeatherCondition = 'clear', doors?: Map<string, DoorState>): { anchors: AgentAnchor[]; dead: AgentState[] } {
+  update(agents: AgentState[], dt: number, t: number, selectedId: string | undefined, weather: WeatherCondition = 'clear', doors?: Map<string, DoorState>, event: WorldEventLook | null = null): { anchors: AgentAnchor[]; dead: AgentState[] } {
     const sep = this.separation(agents)
     const anchors: AgentAnchor[] = []
     const dead: AgentState[] = []
@@ -596,6 +605,21 @@ export class AgentsLayer {
       }
       view.setLook(agent, agent.currentJob)
       view.setWeather(weather === 'rain' ? 0.7 : weather === 'storm' ? 1 : 0, weather === 'storm' ? 1 : 0, dt)
+      // a world event shows on the villagers: the sick stoop and turn green, the hungry droop, the cold shiver
+      const lvl = event?.level ?? 0
+      let ill = 0
+      let shiver = 0
+      view.sickTint = false
+      if (event && lvl > 0.01) {
+        if (event.kind === 'plague') {
+          ill = Math.min(1, (0.25 + (100 - agent.health) / 60)) * lvl
+          view.sickTint = ill > 0.4
+        } else if (event.kind === 'famine') ill = Math.max(0, (agent.needs.hunger - 55) / 45) * lvl
+        else if (event.kind === 'harsh_winter') shiver = lvl
+        else if (event.kind === 'omen') ill = 0.3 * lvl
+      }
+      view.ill += (ill - view.ill) * Math.min(1, dt * 1.5)
+      view.shiver += (shiver - view.shiver) * Math.min(1, dt * 1.5)
       view.setEmotion(agent.emotionalState)
       const off = sep.get(agent.id)
       let px = agent.position.x + 0.5 + (off?.dx ?? 0)

@@ -4,6 +4,7 @@ import { DayNightCycle, TileType, WeatherCondition } from '@/types'
 import { World } from '@/world/World'
 import { BuildCtx, createWallTextures } from './Buildings'
 import { glowTexture, mat, tileType, roadWarp, groundHeight } from './util'
+import type { EventLook } from './EventVisuals'
 
 // Light, sky, fog, weather and the gas lamps. Everything the day/night cycle and the
 // weather do to the town happens here, driven from the snapshot each frame.
@@ -256,7 +257,7 @@ export class Atmosphere {
     }
   }
 
-  update(dt: number, t: number, focus: THREE.Vector3, extentTiles: number, dayNight: DayNightCycle, weather: WeatherCondition, cameraYaw = 0): void {
+  update(dt: number, t: number, focus: THREE.Vector3, extentTiles: number, dayNight: DayNightCycle, weather: WeatherCondition, cameraYaw = 0, look?: EventLook): void {
     void cameraYaw
     const W = WEATHER[weather]
     const b = Math.max(0, Math.min(1, (dayNight.brightness - 0.2) / 0.8)) // game range is 0.2 (night) .. 1 (day)
@@ -286,6 +287,16 @@ export class Atmosphere {
     this.hemi.intensity = (0.5 + dayLight * 0.55) * (1 - W.gray * 0.15) + f * 1.6
     this.scene.environmentIntensity = 0.12 + dayLight * 0.4 + f * 0.8
 
+    // ---- a world event in force: fog, light and sky take its colour ----
+    if (look && look.level > 0.002) {
+      const k = look.level
+      sky.lerp(look.fogColor, k * 0.55 * (0.35 + b * 0.65))
+      ;(this.scene.background as THREE.Color).copy(sky)
+      this.fog.color.copy(sky)
+      this.fog.density *= look.fogMul
+      this.hemi.color.lerp(look.hemiTint, k * 0.4)
+    }
+
     // ---- collapse: the world's end state ----
     this.collapse += (this.collapseTarget - this.collapse) * Math.min(1, dt * 0.7)
     const cl = this.collapse
@@ -312,6 +323,10 @@ export class Atmosphere {
     } else {
       this.sun.color.copy(MOON)
       this.sun.intensity = (0.4 + (0.28 - b) * 0.9) * (1 - W.gray * 0.5) + f * 2
+    }
+    if (look && look.level > 0.002) {
+      this.sun.color.lerp(look.sunTint, look.level * 0.55)
+      this.sun.intensity *= look.sunMul
     }
     // a black sun: what light is left is thin and the colour of a wound
     this.sun.color.lerp(VOID_SUN, cl * 0.9)
