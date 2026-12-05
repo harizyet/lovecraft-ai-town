@@ -99,6 +99,8 @@ export class AgentView {
   height = 1.1
   inside = 0 // 0 = visible, 1 = indoors
   warpBlend = 0 // 1 while on a road, so they follow its bends
+  wasClosed = false // was inside a closed building last frame
+  exiting = 0 // seconds left of coming out through a door
   x = 0
   z = 0
   initialised = false
@@ -411,15 +413,26 @@ export class AgentView {
   }
 
   // Move to (x, z) smoothly; drive limb animation from actual speed.
-  animate(tx: number, tz: number, dt: number, t: number, snap: boolean): void {
+  animate(tx: number, tz: number, dt: number, t: number, snap: boolean, maxSpeed = 0): void {
     if (!this.initialised || snap) {
       this.x = tx
       this.z = tz
       this.initialised = true
     } else {
       const k = 1 - Math.exp(-dt * 14)
-      this.x += (tx - this.x) * k
-      this.z += (tz - this.z) * k
+      let sx = (tx - this.x) * k
+      let sz = (tz - this.z) * k
+      if (maxSpeed > 0) {
+        // A steady walking pace (used at doorways) instead of the catch-up glide.
+        const len = Math.hypot(sx, sz)
+        const cap = maxSpeed * dt
+        if (len > cap) {
+          sx *= cap / len
+          sz *= cap / len
+        }
+      }
+      this.x += sx
+      this.z += sz
     }
     const dx = this.x - this.lastX
     const dz = this.z - this.lastZ
@@ -470,6 +483,15 @@ export class AgentView {
   }
 }
 
+export interface DoorState {
+  x: number
+  z: number
+  pivot?: THREE.Object3D
+  open: number
+}
+
+const DOOR_SPEED = 2.6 // tiles per second through a doorway
+
 export interface AgentAnchor {
   agent: AgentState
   view: AgentView
@@ -508,7 +530,7 @@ export class AgentsLayer {
     return out
   }
 
-  update(agents: AgentState[], dt: number, t: number, selectedId: string | undefined, weather: WeatherCondition = 'clear'): { anchors: AgentAnchor[]; dead: AgentState[] } {
+  update(agents: AgentState[], dt: number, t: number, selectedId: string | undefined, weather: WeatherCondition = 'clear', doors?: Map<string, DoorState>): { anchors: AgentAnchor[]; dead: AgentState[] } {
     const sep = this.separation(agents)
     const anchors: AgentAnchor[] = []
     const dead: AgentState[] = []
@@ -549,22 +571,69 @@ export class AgentsLayer {
       const wl = roadWarp(px, pz)
       px += wl.dx * view.warpBlend
       pz += wl.dz * view.warpBlend
-      view.animate(px, pz, dt, t, false)
-
       let buildingId: string | undefined
       let closed = false
+      let hostDoor: DoorState | undefined
       for (const b of buildings) {
         if (px >= b.position.x && px <= b.position.x + b.size.x && pz >= b.position.y && pz <= b.position.y + b.size.y) {
           buildingId = b.id
           closed = !isOpenAir(b.type)
+          if (closed) hostDoor = doors?.get(b.id)
           break
         }
       }
-      view.setInside(closed ? 1 : 0, dt)
-      view.setSelected(agent.id === selectedId && !closed, t)
-      anchors.push({ agent, view, buildingId, insideClosed: closed })
+
+      // Going in or out of a closed building they use its door: walk to the front,
+      // the door swings open, and they step through (shrinking) instead of vanishing.
+      if (closed && !view.wasClosed) view.exiting = 0
+      if (!closed && view.wasClosed) view.exiting = 1.2
+      view.wasClosed = closed
+      view.exiting = Math.max(0, view.exiting - dt)
+      let door: DoorState | undefined = hostDoor
+      if (!door && view.exiting > 0 && view.inside > 0.05) door = nearestDoor(doors, view.x, view.z)
+      let tx = px
+      let tz = pz
+      let limit = 0
+      let shrink = closed ? 1 : 0
+      if (door && (closed || view.exiting > 0)) {
+        const frontZ = door.z + 0.45
+        const atFront = view.z >= frontZ - 0.15
+        const nearDoor = Math.hypot(view.x - door.x, view.z - (door.z + 0.1))
+        limit = DOOR_SPEED
+        if (closed) {
+          if (!atFront && nearDoor > 0.6) {
+            // came round the side: go to the front of the house first
+            tx = door.x + (view.x < door.x ? -1.1 : 1.1)
+            tz = frontZ
+          } else {
+            tx = door.x
+            tz = door.z + 0.1
+          }
+          shrink = nearDoor < 0.3 ? 1 : 0
+        } else {
+          // coming out: onto the doorstep first, then on to wherever they are headed
+          if (view.z < frontZ - 0.1 || view.inside > 0.3) {
+            tx = door.x
+            tz = frontZ + 0.1
+          }
+          shrink = 0
+        }
+        // only while someone is actually passing through, not for those settled inside
+        if (nearDoor < 1.1 && (view.exiting > 0 || view.inside < 0.9)) door.open = 1
+      }
+      view.animate(tx, tz, dt, t, false, limit)
+      view.setInside(shrink, dt)
+      view.setSelected(agent.id === selectedId && view.inside < 0.5, t)
+      anchors.push({ agent, view, buildingId, insideClosed: closed && view.inside > 0.5 })
     }
 
+    if (doors) {
+      for (const d of doors.values()) {
+        // swing open while someone is at the threshold, ease shut after
+        if (d.pivot) d.pivot.rotation.y = -1.55 * smoothOpen(d, d.open > 0 ? 1 : 0, dt)
+        d.open = 0
+      }
+    }
     for (const [id, v] of this.views) {
       if (!liveIds.has(id)) {
         v.dispose()
@@ -602,4 +671,25 @@ export class AgentsLayer {
       this.bodies.set(agent.id, b)
     }
   }
+}
+
+const openAmount = new WeakMap<DoorState, number>()
+function smoothOpen(d: DoorState, target: number, dt: number): number {
+  const cur = openAmount.get(d) ?? 0
+  const next = cur + (target - cur) * Math.min(1, dt * (target ? 9 : 3))
+  openAmount.set(d, next)
+  return next
+}
+
+function nearestDoor(doors: Map<string, DoorState> | undefined, x: number, z: number): DoorState | undefined {
+  let best: DoorState | undefined
+  let bd = 2.5
+  for (const d of doors?.values() ?? []) {
+    const dist = Math.hypot(d.x - x, d.z - z)
+    if (dist < bd) {
+      bd = dist
+      best = d
+    }
+  }
+  return best
 }
