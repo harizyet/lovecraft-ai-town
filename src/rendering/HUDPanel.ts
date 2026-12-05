@@ -56,7 +56,6 @@ export class HUDPanel {
       </div>
       <div class="hud-rule"></div>
       <div class="hud-row" data-line="simulation"></div>
-      <div class="hud-row hud-dim" data-line="llm"></div>
       <div class="hud-row hud-dim" data-line="llmLoad"></div>
       <div class="hud-rule"></div>
       <div class="hud-row" data-line="corruption"></div>
@@ -75,7 +74,7 @@ export class HUDPanel {
       rumours: q('rumours'),
       events: q('events'),
       simulation: q('simulation'),
-      llm: q('llm'),
+      llm: document.createElement('span'), // folded into the queue line's tooltip
       llmLoad: q('llmLoad'),
       corruption: q('corruption'),
       relics: q('relics'),
@@ -110,7 +109,8 @@ export class HUDPanel {
       const seconds = (ms: number) => (ms / 1000).toFixed(1)
       const cached = p.promptTokens > 0 ? Math.round((p.cachedPromptTokens / p.promptTokens) * 100) : 0
       this.lineElements.llmLoad.textContent =
-        `Queue ${load.waiting} · in flight ${p.inFlight} · avg ${seconds(p.averageLatencyMs)}s · cache ${cached}% · autopilot ${load.autopilot ?? 0}`
+        `Oracle · ${load.waiting} queued · avg ${seconds(p.averageLatencyMs)}s`
+      this.lineElements.llmLoad.title = `${load.waiting} waiting, ${p.inFlight} in flight, avg ${seconds(p.averageLatencyMs)}s, cache ${cached}%, autopilot ${load.autopilot ?? 0}. ${this.lineElements.llm.textContent}`
       // Amber when villagers are queueing behind a slow model, so a "frozen" one is explained.
       this.lineElements.llmLoad.dataset.state = load.waiting >= load.capacity * 2 || p.averageLatencyMs > 15000 ? 'warn' : ''
     }
