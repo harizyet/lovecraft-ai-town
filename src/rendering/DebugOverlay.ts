@@ -1,3 +1,4 @@
+import { audio } from '@/audio/AudioManager'
 import {
   AgentState,
   EmotionalState,
@@ -248,6 +249,11 @@ export class DebugOverlay {
           <button id="debug-reset-village" style="padding:4px 12px;background:#b71c1c;border:none;color:#fff;cursor:pointer;border-radius:3px;">Reset Village State</button>
           <button id="debug-story-log" style="padding:4px 12px;background:#5a6b4f;border:none;color:#e8e4d0;cursor:pointer;border-radius:3px;">Village Chronicle</button>
         </div>
+        <div id="audio-controls" style="display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;margin-top:8px;font-size:10px;color:#cfc8b0;">
+          <button id="audio-mute" aria-pressed="false" title="Sound on/off (M)" style="padding:3px 10px;background:#6d5d32;border:none;color:#fff;cursor:pointer;border-radius:3px;">Sound: on</button>
+          <label>Music <input id="audio-music" type="range" min="0" max="100" style="width:70px;vertical-align:middle;"></label>
+          <label>Effects <input id="audio-sfx" type="range" min="0" max="100" style="width:70px;vertical-align:middle;"></label>
+        </div>
         <div id="debug-refresh-agents-status" style="min-height:14px;margin-top:4px;color:#90caf9;font-size:10px;"></div>
       </section>
       <section style="padding:10px;border:1px solid #5b2630;border-radius:6px;background:rgba(38,18,22,.94);">
@@ -273,6 +279,24 @@ export class DebugOverlay {
       </section>
     `
 
+    const muteBtn = panel.querySelector<HTMLButtonElement>('#audio-mute')
+    const musicRange = panel.querySelector<HTMLInputElement>('#audio-music')
+    const sfxRange = panel.querySelector<HTMLInputElement>('#audio-sfx')
+    const syncAudio = (): void => {
+      if (muteBtn) {
+        muteBtn.textContent = audio.muted ? 'Sound: off' : 'Sound: on'
+        muteBtn.setAttribute('aria-pressed', String(audio.muted))
+        muteBtn.style.background = audio.muted ? '#555' : '#6d5d32'
+      }
+      if (musicRange) musicRange.value = String(Math.round(audio.musicVolume * 100))
+      if (sfxRange) sfxRange.value = String(Math.round(audio.sfxVolume * 100))
+    }
+    syncAudio()
+    audio.onChange(syncAudio)
+    muteBtn?.addEventListener('click', () => audio.setMuted(!audio.muted))
+    musicRange?.addEventListener('input', () => audio.setMusicVolume(Number(musicRange.value) / 100))
+    sfxRange?.addEventListener('input', () => audio.setSfxVolume(Number(sfxRange.value) / 100))
+    sfxRange?.addEventListener('change', () => audio.play('click'))
     const pauseBtn = panel.querySelector<HTMLButtonElement>('#debug-pause')
     const speedBtn = panel.querySelector<HTMLButtonElement>('#debug-speed')
     const resetVillageBtn = panel.querySelector<HTMLButtonElement>('#debug-reset-village')
