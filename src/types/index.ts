@@ -61,6 +61,8 @@ export interface Tile {
   type: TileType
   walkable: boolean
   buildingId?: string
+  // A road tile laid across water: a bridge or causeway. Walkable, drawn over the water.
+  bridge?: boolean
   // 0..1 intensity of environmental corruption bleeding from nearby cult
   // shrines, demons, or summoning rituals (see EnvironmentSystem). Absent
   // (rather than 0) on every tile the system has never touched, so save

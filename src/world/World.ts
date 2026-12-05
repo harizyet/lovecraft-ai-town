@@ -40,22 +40,110 @@ export class World {
     }
   }
 
+  // What kind of country this is. Most villages sit by a river or a lake; a minority are
+  // marshland, where the water really is a scatter of pools and sloughs.
+  public biome: 'river' | 'lake' | 'river_lake' | 'marsh' = 'river'
+
+  private pickBiome(): 'river' | 'lake' | 'river_lake' | 'marsh' {
+    const forced = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('biome') : null
+    if (forced === 'river' || forced === 'lake' || forced === 'river_lake' || forced === 'marsh') return forced
+    const r = Math.random()
+    if (r < 0.3) return 'river'
+    if (r < 0.6) return 'lake'
+    if (r < 0.85) return 'river_lake'
+    return 'marsh'
+  }
+
   private generateTerrain(): void {
-    const waterChance = 0.03
-    for (let y = 0; y < this.height; y++) {
-      for (let x = 0; x < this.width; x++) {
-        if (Math.random() < waterChance) {
-          this.tiles[y][x] = {
-            type: TileType.WATER,
-            walkable: false,
-          }
+    this.biome = this.pickBiome()
+    if (this.biome === 'marsh') {
+      const waterChance = 0.03
+      for (let y = 0; y < this.height; y++) {
+        for (let x = 0; x < this.width; x++) {
+          if (Math.random() < waterChance) this.tiles[y][x] = { type: TileType.WATER, walkable: false }
+        }
+      }
+      this.floodWater(0.3)
+      return
+    }
+    if (this.biome === 'river' || this.biome === 'river_lake') this.carveRiver()
+    if (this.biome === 'lake' || this.biome === 'river_lake') {
+      const lakes = this.biome === 'lake' ? 1 + (Math.random() < 0.45 ? 1 : 0) : 1
+      for (let i = 0; i < lakes; i++) this.carveLake()
+    } else if (Math.random() < 0.5) {
+      this.carveLake(2.6, 3.8) // a pond beside the river
+    }
+  }
+
+  private setWater(x: number, y: number): void {
+    if (x < 0 || y < 0 || x >= this.width || y >= this.height) return
+    this.tiles[y][x] = { type: TileType.WATER, walkable: false }
+  }
+
+  // A river that enters one edge of the map and leaves by the opposite one, wandering as it
+  // goes and varying in width. The main roads run edge to edge, so every river is crossed.
+  private carveRiver(): void {
+    const W = this.width
+    const H = this.height
+    const horizontal = Math.random() < 0.5
+    const along = horizontal ? W : H
+    const across = horizontal ? H : W
+    // keep the river off the middle band where the main road runs beside it
+    const side = Math.random() < 0.5 ? -1 : 1
+    const mid = across / 2
+    const startC = mid + side * (across * (0.16 + Math.random() * 0.22))
+    const endC = mid + side * (across * (0.1 + Math.random() * 0.28))
+    const A = 2.5 + Math.random() * 3.5
+    const f1 = 0.9 + Math.random() * 0.7
+    const f2 = 2.2 + Math.random() * 1.1
+    const p1 = Math.random() * 6.28
+    const p2 = Math.random() * 6.28
+    const w1 = Math.random() * 6.28
+    for (let s = 0; s <= along * 3; s++) {
+      const t = s / (along * 3)
+      const a = t * along
+      let c = startC + (endC - startC) * t + A * (Math.sin(t * 6.28 * f1 + p1) * 0.65 + Math.sin(t * 6.28 * f2 + p2) * 0.35)
+      c = Math.max(3, Math.min(across - 4, c))
+      const radius = 1.15 + 0.4 * Math.sin(t * 6.28 * 1.7 + w1) + 0.25 * Math.sin(t * 6.28 * 4.1 + p2)
+      const cx = horizontal ? a : c
+      const cy = horizontal ? c : a
+      const r = Math.ceil(radius + 1)
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.hypot(dx, dy) <= radius) this.setWater(Math.round(cx) + dx, Math.round(cy) + dy)
         }
       }
     }
-    this.floodWater()
   }
 
-  private floodWater(): void {
+  // An irregular lake, kept clear of the map centre so the crossroads stays dry.
+  private carveLake(minR = 3.6, maxR = 6): void {
+    const W = this.width
+    const H = this.height
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const r = minR + Math.random() * (maxR - minR)
+      const cx = r + 3 + Math.random() * (W - 2 * (r + 3))
+      const cy = r + 3 + Math.random() * (H - 2 * (r + 3))
+      if (Math.hypot(cx - W / 2, cy - H / 2) < r + 7) continue
+      const aspect = 0.65 + Math.random() * 0.7
+      const rot = Math.random() * Math.PI
+      const ph = [Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28]
+      for (let y = Math.floor(cy - r * 2); y <= Math.ceil(cy + r * 2); y++) {
+        for (let x = Math.floor(cx - r * 2); x <= Math.ceil(cx + r * 2); x++) {
+          const dx = x - cx
+          const dy = y - cy
+          const ux = (dx * Math.cos(rot) + dy * Math.sin(rot)) / aspect
+          const uy = -dx * Math.sin(rot) + dy * Math.cos(rot)
+          const ang = Math.atan2(uy, ux)
+          const shore = 1 + 0.2 * Math.sin(ang * 2 + ph[0]) + 0.12 * Math.sin(ang * 3 + ph[1]) + 0.07 * Math.sin(ang * 5 + ph[2])
+          if (Math.hypot(ux, uy) <= r * shore) this.setWater(x, y)
+        }
+      }
+      return
+    }
+  }
+
+  private floodWater(spread = 0.3): void {
     const visited = new Set<string>()
     const queue: Vector2[] = []
 
@@ -85,7 +173,7 @@ export class World {
           neighbor.y < this.height &&
           !visited.has(`${neighbor.x},${neighbor.y}`)
         ) {
-          if (Math.random() < 0.3) {
+          if (Math.random() < spread) {
             this.tiles[neighbor.y][neighbor.x] = {
               type: TileType.WATER,
               walkable: false,
@@ -124,9 +212,11 @@ export class World {
 
     while (x !== x2 || y !== y2) {
       if (x >= 0 && x < this.width && y >= 0 && y < this.height) {
+        const wasWater = this.tiles[y][x].type === TileType.WATER || !!this.tiles[y][x].bridge
         this.tiles[y][x] = {
           type: TileType.ROAD,
           walkable: true,
+          ...(wasWater ? { bridge: true } : {}),
         }
       }
 
