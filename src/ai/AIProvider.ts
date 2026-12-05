@@ -12,8 +12,10 @@ const DECISION_SCHEMA = {
   properties: {
     action: { type: 'string', enum: ACTION_VALUES },
     target: { type: ['string', 'null'] },
-    reasoning: { type: 'string' },
-    dialogue: { type: 'string' },
+    // Length caps are enforced by the decoder, so they bound generation time (the dominant
+    // cost: a 9B model decodes ~1 token per 25ms) instead of relying on the prompt's "brief".
+    reasoning: { type: 'string', maxLength: 220 },
+    dialogue: { type: 'string', maxLength: 240 },
     emotionalState: { type: 'string', enum: EMOTION_VALUES },
     durationMinutes: { type: 'integer', minimum: 5, maximum: 240 },
     justiceResponse: { type: 'string', enum: ['gossip', 'court', 'vigilante'] },
@@ -28,6 +30,8 @@ const SCHEDULE_SCHEMA = {
     blocks: {
       type: 'array',
       minItems: 1,
+      // ~80 output tokens per block at ~28ms each: block count is what a schedule costs.
+      maxItems: 10,
       items: {
         type: 'object',
         properties: {
@@ -35,11 +39,12 @@ const SCHEDULE_SCHEMA = {
           durationMinutes: { type: 'integer', minimum: 5, maximum: 480 },
           action: { type: 'string', enum: ACTION_VALUES },
           target: { type: ['string', 'null'] },
-          reasoning: { type: 'string' },
-          dialogue: { type: 'string' },
+          reasoning: { type: 'string', maxLength: 60 },
+          // No dialogue: a planned block has nothing to say yet; the decision made when
+          // the block starts writes the words.
           emotionalState: { type: 'string', enum: EMOTION_VALUES },
         },
-        required: ['startMinute', 'durationMinutes', 'action', 'target', 'reasoning', 'dialogue', 'emotionalState'],
+        required: ['startMinute', 'durationMinutes', 'action', 'target', 'reasoning', 'emotionalState'],
         additionalProperties: false,
       },
     },
@@ -1409,8 +1414,8 @@ Your name is ${agentName}. Decide as ${agentName}.`
   private buildScheduleSystemPrompt(agentName: string): string {
     return `You are a villager planning one day in a small medieval village.
 Return ONLY valid JSON in this form: {"blocks":[...]}. Each block must contain:
-{"startMinute": 360, "durationMinutes": 60, "action": "move|talk|work|investigate|interrogate|call_inquisitor|rest|sleep|attack|steal|destroy|help|flee|gather|eat|cry|idle|pray|conjure|summon|resurrect|heal|bless|curse|ritual|preach|invite_cult|build_shrine", "target": "exact person/building name or null", "reasoning": "brief reason", "dialogue": "spoken words or empty string", "emotionalState": "happy|neutral|sad|angry|afraid|excited|tired|hungry|panicked|grieving|ambivalent|determined"}.
-startMinute is the minute after midnight (0-1439). Make a chronological, non-overlapping schedule covering the remainder of the day. Prefer meaningful blocks of 30-240 minutes so the simulation does not need constant decisions. Use only targets listed in the prompt. If your planning covers the night (20:00 to 06:00), you MUST schedule a continuous sleep block of at least 5-6 hours (300-360 minutes) at your home building.
+{"startMinute": 360, "durationMinutes": 60, "action": "move|talk|work|investigate|interrogate|call_inquisitor|rest|sleep|attack|steal|destroy|help|flee|gather|eat|cry|idle|pray|conjure|summon|resurrect|heal|bless|curse|ritual|preach|invite_cult|build_shrine", "target": "exact person/building name or null", "reasoning": "brief reason", "emotionalState": "happy|neutral|sad|angry|afraid|excited|tired|hungry|panicked|grieving|ambivalent|determined"}.
+Use at most 10 blocks and keep every "reasoning" under 10 words. startMinute is the minute after midnight (0-1439). Make a chronological, non-overlapping schedule covering the remainder of the day. Prefer meaningful blocks of 30-240 minutes so the simulation does not need constant decisions. Use only targets listed in the prompt. If your planning covers the night (20:00 to 06:00), you MUST schedule a continuous sleep block of at least 5-6 hours (300-360 minutes) at your home building.
 
 Your name is ${agentName}. Plan the day as ${agentName}.`
   }

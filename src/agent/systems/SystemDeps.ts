@@ -102,6 +102,9 @@ export interface SystemDeps {
   setCurrentDay(day: number): void
   isLLMRequestInFlight(): boolean
   setLLMRequestInFlight(value: boolean): void
+  canStartSharedLLMRequest(): boolean
+  beginSharedLLMRequest(): void
+  endSharedLLMRequest(): void
 
   getAbsoluteMinute(): number
   getMinuteOfDay(): number

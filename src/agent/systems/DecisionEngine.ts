@@ -67,6 +67,10 @@ export interface DecisionEngineState {
   pendingDecisions: Map<string, Promise<void>>
   llmRequestStatuses: Map<string, LLMRequestStatus>
   llmRequestInFlight: boolean
+  // Plan and decision requests running side by side (each is for a different villager).
+  // llmRequestInFlight stays the exclusive flag held by one-off requests such as story narration.
+  sharedLLMRequests: number
+  maxSharedLLMRequests: number
   queryEpoch: number
   llmQueryStats: LLMQueryStats
   processedEventIds: Set<string>
@@ -78,6 +82,10 @@ export function createDecisionEngineState(): DecisionEngineState {
     pendingDecisions: new Map(),
     llmRequestStatuses: new Map(),
     llmRequestInFlight: false,
+    sharedLLMRequests: 0,
+    // vLLM batches concurrent sequences, so a few requests in flight cost far less than
+    // the same requests one after another. ?llmConcurrency=1 restores strictly serial.
+    maxSharedLLMRequests: Math.max(1, Math.min(8, Number(new URLSearchParams(window.location.search).get('llmConcurrency')) || 3)),
     queryEpoch: 0,
     llmQueryStats: { made: 0, successful: 0 },
     processedEventIds: new Set(),
@@ -246,7 +254,7 @@ export class DecisionEngine {
   }
 
   processDecisionQueue(): void {
-    if (!this.deps.aiProvider?.isAvailable() || this.state.llmRequestInFlight || this.systems.storySystem.hasPendingNarrations()) return
+    if (!this.deps.aiProvider?.isAvailable() || !this.canStartSharedRequest() || this.systems.storySystem.hasPendingNarrations()) return
 
     const queuedAgents = Array.from(this.state.decisionQueue.entries()).sort(
       ([firstId, firstTriggers], [secondId, secondTriggers]) =>
@@ -258,6 +266,7 @@ export class DecisionEngine {
         Number(this.systems.rumourSystem.hasPrioritySheriffRumour(firstId, firstTriggers))
     )
     for (const [agentId, triggers] of queuedAgents) {
+      if (!this.canStartSharedRequest()) return
       if (triggers.length === 0 || this.state.pendingDecisions.has(agentId)) continue
       if (this.systems.scheduleSystem.state.activeBlocks.has(agentId) && !triggers.some((trigger) =>
         trigger.type === 'prophecy' || trigger.type === 'prophetic_task' || trigger.type === 'world_event' || trigger.type === 'seek_cult_leader'
@@ -460,7 +469,7 @@ export class DecisionEngine {
         }
       })()
 
-      this.state.llmRequestInFlight = true
+      this.state.sharedLLMRequests++
       const pendingRumourInvestigation = trigger.rumourId
         ? this.systems.rumourSystem.isAgentUndecidedAboutRumour(agentId, trigger.rumourId) &&
           Boolean(this.systems.rumourSystem.getInvestigationAuthority(agent, this.deps.rumours.get(trigger.rumourId)!))
@@ -487,10 +496,13 @@ export class DecisionEngine {
         .finally(() => {
           this.state.pendingDecisions.delete(agentId)
           this.systems.scheduleSystem.state.pendingActivityLabels.delete(agentId)
-          this.state.llmRequestInFlight = false
+          this.state.sharedLLMRequests = Math.max(0, this.state.sharedLLMRequests - 1)
         })
-      return
     }
+  }
+
+  canStartSharedRequest(): boolean {
+    return !this.state.llmRequestInFlight && this.state.sharedLLMRequests < this.state.maxSharedLLMRequests
   }
 
   executeLLMDecision(agent: Agent, decision: AgentAction, causationIds: string[] = []): string {

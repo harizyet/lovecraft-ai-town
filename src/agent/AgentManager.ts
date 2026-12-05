@@ -125,7 +125,11 @@ export class AgentManager {
       llmRequestStatuses: decisionEngineState.llmRequestStatuses,
       rumours: this.rumours,
       getCurrentDay: () => this.currentDay,
-      isLLMRequestInFlight: () => this.decisionEngine.state.llmRequestInFlight,
+      // Exclusive callers (courts, story narration, votes) wait for every shared request too.
+      isLLMRequestInFlight: () => this.decisionEngine.state.llmRequestInFlight || this.decisionEngine.state.sharedLLMRequests > 0,
+      canStartSharedLLMRequest: () => this.decisionEngine.canStartSharedRequest(),
+      beginSharedLLMRequest: () => { this.decisionEngine.state.sharedLLMRequests++ },
+      endSharedLLMRequest: () => { this.decisionEngine.state.sharedLLMRequests = Math.max(0, this.decisionEngine.state.sharedLLMRequests - 1) },
       setLLMRequestInFlight: (value) => { this.decisionEngine.state.llmRequestInFlight = value },
 
       isCourtActive: () => this.justiceSystem.state.activeCourtRumourId !== null,
@@ -529,6 +533,7 @@ export class AgentManager {
     this.decisionEngine.state.pendingDecisions.clear()
     this.scheduleSystem.state.pendingActivityLabels.clear()
     this.decisionEngine.state.llmRequestInFlight = false
+    this.decisionEngine.state.sharedLLMRequests = 0
     this.cultSystem.coordinateScheduledSummons()
   }
 
