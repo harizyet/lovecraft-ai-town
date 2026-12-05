@@ -70,7 +70,7 @@ export class Renderer3D implements GameRenderer {
 
     this.atmosphere = new Atmosphere(this.scene, world, this.lowPower, this.gl)
     this.atmosphere.sun.castShadow = shadows
-    this.agentsLayer = new AgentsLayer(world)
+    this.agentsLayer = new AgentsLayer(world, this.lowPower)
     this.eventVis = new EventVisuals(this.scene, this.lowPower)
     this.wetness = new Wetness(this.scene, this.lowPower)
     this.scene.add(this.buildingGroup, this.agentsLayer.group)
@@ -208,7 +208,7 @@ export class Renderer3D implements GameRenderer {
       this.wetness.update(dt, t, snap.weather.condition, this.focus, visibleTiles * 0.62)
       this.terrain?.setWet(this.wetness.wet, this.wetness.puddle)
       this.atmosphere.update(dt, t, this.focus, visibleTiles * 0.62, snap.dayNight, snap.weather.condition, 0, this.eventVis.look)
-      const { anchors, dead } = this.agentsLayer.update(snap.agents, dt, t, this.selectedId, snap.weather.condition, this.doorStates(), this.eventVis.look.kind ? { kind: this.eventVis.look.kind, level: this.eventVis.look.level } : null)
+      const { anchors, dead } = this.agentsLayer.update(snap.agents, dt, t, this.selectedId, snap.weather.condition, this.doorStates(), this.eventVis.look.kind ? { kind: this.eventVis.look.kind, level: this.eventVis.look.level } : null, this.atmosphere.darkness, this.focus)
       for (const a of anchors) a.view.root.userData.agentId = a.agent.id
       for (const b of this.buildings.values()) b.tick?.(t, this.atmosphere.darkness)
       this.syncRelics(t)
