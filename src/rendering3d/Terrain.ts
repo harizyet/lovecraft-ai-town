@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TileType } from '@/types'
 import { World } from '@/world/World'
-import { hash2, valueNoise, mulberry, hashString, tileType, roadWarp, setWarpClearance, setHeightField, groundHeight, heightAtCorner } from './util'
+import { hash2, valueNoise, mulberry, hashString, tileType, roadWarp, setWarpClearance, setHeightField, groundHeight, heightAtCorner, forestDensity } from './util'
 
 // Ground, water, trees and the creeping-corruption layer. Palette is deliberately
 // cold and damp: a New England hill town in late autumn, not a storybook meadow.
@@ -18,6 +18,7 @@ const BED = new THREE.Color(0x1f3436)
 const BANK = new THREE.Color(0x3a3228)
 const ROCK = new THREE.Color(0x6d6a5c)
 const CREST = new THREE.Color(0x8a8f5a)
+const LITTER = new THREE.Color(0x2f3a26)
 
 function colored(geometry: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const g = geometry.index ? geometry.toNonIndexed() : geometry
@@ -295,6 +296,7 @@ export class Terrain {
         )
         tmp.lerp(CREST, Math.max(0, Math.min(0.55, (hc - 1.2) * 0.25)))
         tmp.lerp(ROCK, Math.max(0, Math.min(0.75, (slope - 0.38) * 1.6)))
+        tmp.lerp(LITTER, forestDensity(cx, cy) * 0.55) // dark needle-litter under the woods
         tmp.lerp(BLIGHT, blight * 0.85)
         tmp.lerp(BANK, wet * 0.7)
         colors[i * 3] = tmp.r
@@ -443,14 +445,40 @@ export class Terrain {
       })
     }
     const treeVariants = [gnarledTree(1), gnarledTree(2), gnarledTree(3), spruce(1), spruce(2)]
-    instanced(
-      treeVariants,
-      treeTiles.map(([x, y]) => {
-        const hv = hashString(`${x},${y}`)
-        return { x: x + 0.5 + (hash2(x, y) - 0.5) * 0.4, z: y + 0.5 + (hash2(y, x) - 0.5) * 0.4, s: 1.0 + hash2(x + 1, y + 1) * 0.7, r: hash2(x + 2, y) * 6.28, v: hv % 5 }
-      }),
-      true
-    )
+    const placements = treeTiles.map(([x, y]) => {
+      const hv = hashString(`${x},${y}`)
+      return { x: x + 0.5 + (hash2(x, y) - 0.5) * 0.4, z: y + 0.5 + (hash2(y, x) - 0.5) * 0.4, s: 1.0 + hash2(x + 1, y + 1) * 0.7, r: hash2(x + 2, y) * 6.28, v: hv % 5 }
+    })
+    // Woods: purely scenery, kept clear of roads, buildings and water so they never crowd
+    // the places villagers go. Spruce dominates the stands; a few gnarled oaks mix in.
+    const busy = (x: number, y: number): boolean => {
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const t = type(x + dx, y + dy)
+          const near = Math.max(Math.abs(dx), Math.abs(dy)) <= 1
+          if (t === TileType.ROAD || t === TileType.PATH || (t as string) === 'building') return true
+          if (near && (t === TileType.WATER || t === TileType.BRACKISH_WATER)) return true
+        }
+      }
+      return false
+    }
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        if (type(x, y) !== TileType.GRASS || busy(x, y)) continue
+        const d = forestDensity(x + 0.5, y + 0.5)
+        const roll = hash2(x * 3 + 1, y * 5 + 2)
+        const count = d > 0.04 ? Math.floor(d * 3.4 + roll) : roll < 0.06 ? 1 : 0
+        for (let k = 0; k < count; k++) {
+          const px = x + 0.1 + hash2(x + k * 13, y + 71) * 0.8
+          const pz = y + 0.1 + hash2(y + k * 17, x + 37) * 0.8
+          const pick = hash2(x * 7 + k, y * 11)
+          const spruceBias = d > 0.25 ? 0.72 : 0.3
+          const v = pick < spruceBias ? 3 + (k % 2) : Math.floor(hash2(x + k, y) * 3)
+          placements.push({ x: px, z: pz, s: 0.85 + hash2(x + k * 5, y * 3) * 0.55 + d * 0.35, r: hash2(x * 2, y + k) * 6.28, v })
+        }
+      }
+    }
+    instanced(treeVariants, placements, true)
     const clutter = grassTiles.map(([x, y]) => ({ x: x + hash2(x, y + 11), z: y + hash2(x + 5, y), s: 0.7 + hash2(y, x + 3) * 0.7, r: hash2(x, y + 2) * 6.28, v: hash2(x + 9, y + 9) < 0.18 ? 1 : 0 }))
     instanced([tuft(), rocks()], clutter, false)
 
