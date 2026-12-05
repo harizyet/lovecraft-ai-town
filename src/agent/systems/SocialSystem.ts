@@ -7,6 +7,8 @@ export interface SocialState {
   lastActions: Map<string, { action: string; timestamp: number }>
   activeEncounterPairs: Set<string>
   lastEncounterMinute: Map<string, number>
+  // Villagers who must not start a chat before this minute (e.g. just out of an assembly).
+  encounterCooldownUntil: Map<string, number>
 }
 
 export function createSocialState(): SocialState {
@@ -15,11 +17,21 @@ export function createSocialState(): SocialState {
     lastActions: new Map(),
     activeEncounterPairs: new Set(),
     lastEncounterMinute: new Map(),
+    encounterCooldownUntil: new Map(),
   }
 }
 
 export class SocialSystem {
   constructor(private deps: SystemDeps, public readonly state: SocialState) {}
+
+  public suppressEncounters(agentIds: string[], minutes: number): void {
+    const until = this.deps.getAbsoluteMinute() + minutes
+    for (const id of agentIds) this.state.encounterCooldownUntil.set(id, until)
+  }
+
+  // At most this many villagers may be mid-conversation at once, and none start new ones while the
+  // model is backed up: a crowd all talking at once is what froze everything after a vote.
+  private static readonly MAX_TALKING = 6
 
   detectAgentEncounters(): void {
     const activeAgents = this.deps.getAgents().filter((agent) => agent.state.alive && !agent.state.demon)
@@ -49,6 +61,11 @@ export class SocialSystem {
         }
 
         if (first.isConversationActive() || second.isConversationActive()) continue
+        // just left an assembly or court: walk on first
+        if ((this.state.encounterCooldownUntil.get(first.state.id) ?? 0) > now || (this.state.encounterCooldownUntil.get(second.state.id) ?? 0) > now) continue
+        // keep the model from being swamped
+        if (this.deps.isLLMSaturated()) continue
+        if (activeAgents.filter((a) => a.isConversationActive()).length >= SocialSystem.MAX_TALKING) continue
 
         const lastEncounter = this.state.lastEncounterMinute.get(pairKey) ?? -Infinity
         if (now - lastEncounter < 60) continue
