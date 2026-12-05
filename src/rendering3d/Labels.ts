@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import './labels.css'
 import { getJobIcon } from '@/utils/JobIcons'
 import { AgentAnchor } from './Agents'
+import { groundHeight } from './util'
 import { AgentState, Building } from '@/types'
 
 // The DOM layer over the canvas: names, health, building signs and speech bubbles.
@@ -134,7 +135,7 @@ export class Labels {
     // building signs
     const buildingScreen = new Map<string, { x: number; y: number }>()
     for (const { building, top } of f.buildings) {
-      v.set(building.position.x + building.size.x / 2, top, building.position.y + building.size.y / 2)
+      v.set(building.position.x + building.size.x / 2, top + groundHeight(building.position.x + building.size.x / 2, building.position.y + building.size.y / 2), building.position.y + building.size.y / 2)
       if (!f.project(v, o)) continue
       buildingScreen.set(building.id, { x: o.x, y: o.y })
       const people = occupants.get(building.id)
@@ -164,7 +165,7 @@ export class Labels {
         if (bs && f.dialogue[agent.id]) speakers.push({ id: agent.id, text: f.dialogue[agent.id], x: bs.x, y: bs.y - 34 })
         continue
       }
-      v.set(view.x, view.height + 0.18, view.z)
+      v.set(view.x, view.root.position.y + view.height + 0.18, view.z)
       if (!f.project(v, o)) continue
       sx = o.x
       sy = o.y
@@ -189,7 +190,7 @@ export class Labels {
 
     // dead
     for (const d of f.dead) {
-      v.set(d.position.x + 0.5, 0.5, d.position.y + 0.5)
+      v.set(d.position.x + 0.5, 0.5 + groundHeight(d.position.x + 0.5, d.position.y + 0.5), d.position.y + 0.5)
       if (!f.project(v, o) || !onScreen(o.x, o.y)) continue
       const l = this.rips.get(d.id)
       setText(l.el, `† ${d.name}`)

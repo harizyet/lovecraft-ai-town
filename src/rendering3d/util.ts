@@ -308,3 +308,130 @@ export function roadWarp(x: number, z: number): { dx: number; dz: number } {
   }
   return { dx, dz }
 }
+
+// ---------------------------------------------------------------------------------
+// Ground height. The simulation grid is flat; this is purely how the town is drawn:
+// rolling hills in the open, levelled pads under buildings, flat banks around water,
+// and a fade back to the moor at the map edge. Everything that stands on the ground
+// (buildings, villagers, trees, lamps, roads) asks `groundHeight`.
+
+let HF: Float32Array | null = null
+let hfW = 0 // tiles
+let hfH = 0
+
+const smoothstep = (a: number, b: number, x: number): number => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)))
+  return t * t * (3 - 2 * t)
+}
+
+function fbm(x: number, z: number): number {
+  return valueNoise(x, z) * 0.6 + valueNoise(x * 2.1 + 13, z * 2.1 + 7) * 0.28 + valueNoise(x * 4.3 + 5, z * 4.3 + 31) * 0.12
+}
+
+type HeightWorld = {
+  width: number
+  height: number
+  tiles: { type: string }[][]
+  buildings: Map<string, { position: { x: number; y: number }; size: { x: number; y: number } }>
+}
+
+export const MAX_HILL = 3.4
+
+export function setHeightField(world: HeightWorld): void {
+  const W = world.width
+  const H = world.height
+  const cw = W + 1
+  const ch = H + 1
+  const t = (x: number, y: number): string | undefined => (x < 0 || y < 0 || x >= W || y >= H ? undefined : world.tiles[y]?.[x]?.type)
+  // distance (tiles) from each corner to the nearest water, and to a road
+  const INF = 99
+  const waterD = new Float32Array(cw * ch).fill(INF)
+  const roadD = new Float32Array(cw * ch).fill(INF)
+  for (let cy = 0; cy < ch; cy++) {
+    for (let cx = 0; cx < cw; cx++) {
+      let wd = INF
+      let rd = INF
+      for (let dy = -4; dy <= 3; dy++) {
+        for (let dx = -4; dx <= 3; dx++) {
+          const ty = t(cx + dx, cy + dy)
+          if (!ty) continue
+          const dist = Math.max(Math.abs(dx + 0.5), Math.abs(dy + 0.5)) - 0.5
+          if ((ty === 'water' || ty === 'brackish_water') && dist < wd) wd = dist
+          if ((ty === 'road' || ty === 'path') && dist < rd) rd = dist
+        }
+      }
+      waterD[cy * cw + cx] = wd
+      roadD[cy * cw + cx] = rd
+    }
+  }
+  const data = new Float32Array(cw * ch)
+  for (let cy = 0; cy < ch; cy++) {
+    for (let cx = 0; cx < cw; cx++) {
+      // broad hills with flat low country between them, plus a gentle roll everywhere
+      const n = fbm(cx * 0.05 + 3.7, cy * 0.05 + 9.1)
+      const hills = Math.pow(Math.max(0, (n - 0.33) / 0.45), 1.1) * MAX_HILL * 1.3
+      const roll = (fbm(cx * 0.11 + 50, cy * 0.11 + 20) - 0.5) * 0.7
+      let h = hills + roll + 0.35
+      h *= smoothstep(0.5, 2, waterD[cy * cw + cx]) // lakes sit in flat ground
+      h *= 0.1 + 0.9 * smoothstep(0.6, 4.5, roadD[cy * cw + cx]) // roads keep to level ground, hills rise away from them
+      const edge = Math.min(cx, cy, W - cx, H - cy)
+      h *= smoothstep(0, 5, edge) // fades into the moor at the border
+      data[cy * cw + cx] = Math.max(waterD[cy * cw + cx] < 1 ? 0 : -0.05, h)
+    }
+  }
+  // Level a pad under every building, blended into the slope around it.
+  for (const b of world.buildings.values()) {
+    const x0 = b.position.x
+    const y0 = b.position.y
+    const x1 = x0 + b.size.x
+    const y1 = y0 + b.size.y
+    let sum = 0
+    let n = 0
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        if (cx < 0 || cy < 0 || cx > W || cy > H) continue
+        sum += data[cy * cw + cx]
+        n++
+      }
+    }
+    if (!n) continue
+    const pad = sum / n
+    const M = 2.5
+    for (let cy = Math.floor(y0 - M); cy <= Math.ceil(y1 + M); cy++) {
+      for (let cx = Math.floor(x0 - M); cx <= Math.ceil(x1 + M); cx++) {
+        if (cx < 0 || cy < 0 || cx > W || cy > H) continue
+        const dx = Math.max(x0 - cx, 0, cx - x1)
+        const dy = Math.max(y0 - cy, 0, cy - y1)
+        const w = 1 - smoothstep(0.4, M, Math.hypot(dx, dy))
+        const i = cy * cw + cx
+        data[i] += (pad - data[i]) * w
+      }
+    }
+  }
+  HF = data
+  hfW = W
+  hfH = H
+}
+
+// Height of the ground at a world position (tile units). Uses the same triangle split
+// as the terrain mesh so things placed on it sit exactly on the drawn surface.
+export function groundHeight(x: number, z: number): number {
+  if (!HF) return 0
+  const fx = Math.max(0, Math.min(hfW - 0.0001, x))
+  const fz = Math.max(0, Math.min(hfH - 0.0001, z))
+  const x0 = Math.floor(fx)
+  const z0 = Math.floor(fz)
+  const u = fx - x0
+  const v = fz - z0
+  const cw = hfW + 1
+  const a = HF[z0 * cw + x0] // (0,0)
+  const b = HF[z0 * cw + x0 + 1] // (1,0)
+  const c = HF[(z0 + 1) * cw + x0] // (0,1)
+  const d = HF[(z0 + 1) * cw + x0 + 1] // (1,1)
+  // triangles (a, c, b) and (b, c, d): the split runs from b to c
+  return u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v)
+}
+
+export function heightAtCorner(cx: number, cy: number): number {
+  return HF ? HF[cy * (hfW + 1) + cx] : 0
+}

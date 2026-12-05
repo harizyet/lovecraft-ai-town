@@ -7,6 +7,7 @@ import { Terrain } from './Terrain'
 import { Atmosphere } from './Atmosphere'
 import { buildBuilding, BuildingView } from './Buildings'
 import { AgentsLayer, DoorState } from './Agents'
+import { groundHeight } from './util'
 import { Labels } from './Labels'
 import { glowTexture } from './util'
 
@@ -43,6 +44,8 @@ export class Renderer3D implements GameRenderer {
   private raycaster = new THREE.Raycaster()
   private lowPower: boolean
   private focus = new THREE.Vector3()
+  private focusY = 0 // eased ground height under the camera target
+  private seatedVersion = -1
   private tmp = new THREE.Vector3()
 
   constructor(container: HTMLElement, private world: World, private camera: Camera, config: SimulationConfig) {
@@ -113,16 +116,19 @@ export class Renderer3D implements GameRenderer {
     const tz = c.position.y / this.tile
     const visibleTilesY = this.height / (c.zoom * this.tile)
     const d = visibleTilesY / (2 * Math.tan((FOV * Math.PI) / 360))
-    this.cam.position.set(tx, Math.sin(PITCH) * d, tz + Math.cos(PITCH) * d)
-    this.cam.lookAt(tx, 0, tz)
+    const gy = this.focusY
+    this.cam.position.set(tx, gy + Math.sin(PITCH) * d, tz + Math.cos(PITCH) * d)
+    this.cam.lookAt(tx, gy, tz)
     this.cam.updateMatrixWorld()
     this.cam.updateProjectionMatrix()
-    this.focus.set(tx, 0, tz)
+    this.focus.set(tx, gy, tz)
   }
 
   private worldToScreen(wx: number, wy: number, cw: number, ch: number): Vector2 {
     this.syncCamera()
-    this.tmp.set(wx / this.tile, 0, wy / this.tile).project(this.cam)
+    const gx = wx / this.tile
+    const gz = wy / this.tile
+    this.tmp.set(gx, groundHeight(gx, gz), gz).project(this.cam)
     return { x: ((this.tmp.x + 1) / 2) * cw, y: ((1 - this.tmp.y) / 2) * ch }
   }
 
@@ -130,9 +136,16 @@ export class Renderer3D implements GameRenderer {
     this.syncCamera()
     const ndc = new THREE.Vector3((sx / cw) * 2 - 1, -(sy / ch) * 2 + 1, 0.5).unproject(this.cam)
     const dir = ndc.sub(this.cam.position).normalize()
-    // intersect with y = 0
-    const t = dir.y === 0 ? 0 : -this.cam.position.y / dir.y
-    return { x: (this.cam.position.x + dir.x * t) * this.tile, y: (this.cam.position.z + dir.z * t) * this.tile }
+    // Intersect the ray with the ground: start from the focus height and refine, since the
+    // ground is no longer a flat plane.
+    let level = this.focusY
+    let hit = new THREE.Vector3()
+    for (let i = 0; i < 4; i++) {
+      const t = dir.y === 0 ? 0 : (level - this.cam.position.y) / dir.y
+      hit = this.cam.position.clone().addScaledVector(dir, t)
+      level = groundHeight(hit.x, hit.z)
+    }
+    return { x: hit.x * this.tile, y: hit.z * this.tile }
   }
 
   pickAgentId(clientX: number, clientY: number): string | undefined {
@@ -164,6 +177,7 @@ export class Renderer3D implements GameRenderer {
     this.syncCamera()
     this.syncWorld()
     this.syncBuildings()
+    this.seatOnGround()
 
     const snap = this.snapshot
     if (snap) {
@@ -182,7 +196,7 @@ export class Renderer3D implements GameRenderer {
 
       const p = snap.simulation.relicPlacementPreview
       this.preview.visible = !!p
-      if (p) this.preview.position.set(p.x + 0.5, 0, p.y + 0.5)
+      if (p) this.preview.position.set(p.x + 0.5, groundHeight(p.x + 0.5, p.y + 0.5), p.y + 0.5)
 
       this.labels.update({
         width: this.width,
@@ -227,11 +241,22 @@ export class Renderer3D implements GameRenderer {
     return out
   }
 
+  // The ground can be rebuilt (a shrine is raised, tiles blight): keep everything seated on it.
+  private seatOnGround(): void {
+    if (!this.terrain) return
+    const target = groundHeight(this.camera.position.x / this.tile, this.camera.position.y / this.tile)
+    this.focusY += (target - this.focusY) * 0.12
+    if (this.terrain.version === this.seatedVersion) return
+    this.seatedVersion = this.terrain.version
+    for (const v of this.buildings.values()) v.group.position.y = groundHeight(v.group.position.x, v.group.position.z)
+    this.atmosphere.placeLamps()
+  }
+
   private syncBuildings(): void {
     if (!this.terrain) return
     for (const b of this.world.buildings.values()) {
       if (!this.buildings.has(b.id)) {
-        const view = buildBuilding(b, this.atmosphere.ctx)
+        const view = buildBuilding(b, this.atmosphere.ctx) // seated on the ground inside
         this.buildingGroup.add(view.group)
         this.buildings.set(b.id, { ...view, id: b.id })
       }
@@ -262,7 +287,7 @@ export class Renderer3D implements GameRenderer {
         glow.scale.set(1.8, 1.8, 1)
         glow.position.y = 0.2
         group.add(book, glow)
-        group.position.set(Math.round(r.position.x) + 0.5, 0, Math.round(r.position.y) + 0.5)
+        group.position.set(Math.round(r.position.x) + 0.5, groundHeight(Math.round(r.position.x) + 0.5, Math.round(r.position.y) + 0.5), Math.round(r.position.y) + 0.5)
         this.scene.add(group)
         v = { group, glow, book }
         this.relics.set(id, v)
