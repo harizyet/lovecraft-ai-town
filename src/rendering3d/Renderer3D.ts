@@ -9,6 +9,7 @@ import { buildBuilding, BuildingView } from './Buildings'
 import { AgentsLayer, DoorState } from './Agents'
 import { groundHeight } from './util'
 import { EventVisuals, WorldEventKind } from './EventVisuals'
+import { Wetness } from './Wetness'
 import { Labels } from './Labels'
 import { glowTexture } from './util'
 
@@ -46,6 +47,7 @@ export class Renderer3D implements GameRenderer {
   private lowPower: boolean
   private focus = new THREE.Vector3()
   private eventVis!: EventVisuals
+  private wetness!: Wetness
   private focusY = 0 // eased ground height under the camera target
   private seatedVersion = -1
   private tmp = new THREE.Vector3()
@@ -70,6 +72,7 @@ export class Renderer3D implements GameRenderer {
     this.atmosphere.sun.castShadow = shadows
     this.agentsLayer = new AgentsLayer(world)
     this.eventVis = new EventVisuals(this.scene, this.lowPower)
+    this.wetness = new Wetness(this.scene, this.lowPower)
     this.scene.add(this.buildingGroup, this.agentsLayer.group)
     this.labels = new Labels(container)
 
@@ -202,6 +205,8 @@ export class Renderer3D implements GameRenderer {
       this.eventVis.setEvent((ev?.kind as WorldEventKind | undefined) ?? null, ev?.level ?? 0)
       this.eventVis.update(dt, t, this.focus, visibleTiles * 0.62)
       this.terrain?.setEvent(this.eventVis.look.kind, this.eventVis.look.level)
+      this.wetness.update(dt, t, snap.weather.condition, this.focus, visibleTiles * 0.62)
+      this.terrain?.setWet(this.wetness.wet, this.wetness.puddle)
       this.atmosphere.update(dt, t, this.focus, visibleTiles * 0.62, snap.dayNight, snap.weather.condition, 0, this.eventVis.look)
       const { anchors, dead } = this.agentsLayer.update(snap.agents, dt, t, this.selectedId, snap.weather.condition, this.doorStates(), this.eventVis.look.kind ? { kind: this.eventVis.look.kind, level: this.eventVis.look.level } : null)
       for (const a of anchors) a.view.root.userData.agentId = a.agent.id

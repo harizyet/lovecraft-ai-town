@@ -176,6 +176,12 @@ export class Terrain {
   private evLevel = 0
   private appliedEv = ''
   private snowMesh!: THREE.Mesh
+  private puddleMesh!: THREE.Mesh
+  private puddleGeo!: THREE.PlaneGeometry
+  private wetLevel = 0
+  private appliedWet = -1
+  private puddleLevel = 0
+  private rainT = 0
   private snowGeo!: THREE.PlaneGeometry
   private waterMeshes: THREE.Mesh[] = []
   private landMat: THREE.MeshStandardMaterial | null = null
@@ -280,6 +286,7 @@ export class Terrain {
     }
     this.corruptionGeo = drape()
     this.snowGeo = drape()
+    this.puddleGeo = drape()
     this.fogGeo = drape()
     this.corruptionMesh = new THREE.Mesh(this.corruptionGeo, new THREE.MeshBasicMaterial({ map: this.corruptionTex, transparent: true, depthWrite: false }))
     this.corruptionMesh.renderOrder = 1
@@ -308,7 +315,32 @@ export class Terrain {
     this.snowMesh.renderOrder = 2
     this.snowMesh.visible = false
     this.snowMesh.receiveShadow = true
-    this.group.add(this.corruptionMesh, this.fogMesh, this.snowMesh)
+    // Puddles: dark, glassy patches (a tiling blob mask) that grow with the rain, strongest on the
+    // roads and in the flat low ground. Their ripples are the water's own normal map, run fast.
+    const pc = document.createElement('canvas')
+    pc.width = pc.height = 256
+    const pg = pc.getContext('2d')!
+    const pimg = pg.createImageData(256, 256)
+    for (let y = 0; y < 256; y++) {
+      for (let x = 0; x < 256; x++) {
+        const n = valueNoise(x * 0.045 % 11, y * 0.045 % 11) * 0.65 + valueNoise((x * 0.11) % 17 + 5, (y * 0.11) % 17) * 0.35
+        const o = (y * 256 + x) * 4
+        // (alphaMap reads the green channel)
+        pimg.data[o] = pimg.data[o + 1] = pimg.data[o + 2] = Math.round(Math.max(0, Math.min(1, (n - 0.52) * 7)) * 255)
+        pimg.data[o + 3] = 255
+      }
+    }
+    pg.putImageData(pimg, 0, 0)
+    const puddleTex = new THREE.CanvasTexture(pc)
+    puddleTex.wrapS = puddleTex.wrapT = THREE.RepeatWrapping
+    puddleTex.repeat.set(w / 5, h / 5)
+    const puddleMat = new THREE.MeshStandardMaterial({ color: 0x56697a, alphaMap: puddleTex, vertexColors: true, transparent: true, opacity: 0, roughness: 0.02, metalness: 0.1, envMapIntensity: 4.5, normalMap: this.normalMap, normalScale: new THREE.Vector2(0.35, 0.35), depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })
+    puddleMat.userData.noWet = true
+    this.puddleMesh = new THREE.Mesh(this.puddleGeo, puddleMat)
+    this.puddleMesh.renderOrder = 2.5
+    this.puddleMesh.visible = false
+    this.puddleMesh.receiveShadow = true
+    this.group.add(this.corruptionMesh, this.fogMesh, this.snowMesh, this.puddleMesh)
 
     // The wide moor beyond the map, as four bands around it (a full plane would hide
     // the lake beds), fading into the fog.
@@ -367,10 +399,33 @@ export class Terrain {
     setHeightField(this.world)
     this.version++
     this.bakedBuildings = this.buildingSignature()
-    for (const [geo, lift] of [[this.corruptionGeo, 0.05], [this.fogGeo, 0.55], [this.snowGeo, 0.065]] as const) {
+    for (const [geo, lift] of [[this.corruptionGeo, 0.05], [this.fogGeo, 0.55], [this.snowGeo, 0.065], [this.puddleGeo, 0.058]] as const) {
       const pos = geo.getAttribute('position')
       for (let i = 0; i < pos.count; i++) pos.setY(i, groundHeight(pos.getX(i), pos.getZ(i)) + lift)
       pos.needsUpdate = true
+    }
+    // where puddles may form: roads and paths most of all, flat grass a little, never steep ground
+    {
+      const pos = this.puddleGeo.getAttribute('position')
+      const col = new Float32Array(pos.count * 4)
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i)
+        const z = pos.getZ(i)
+        const cx = Math.round(x)
+        const cy = Math.round(z)
+        let road = 0
+        for (let dy = -1; dy <= 0; dy++) for (let dx = -1; dx <= 0; dx++) {
+          const t = tileType(this.world, cx + dx, cy + dy)
+          if (t === TileType.ROAD || t === TileType.PATH) road = 1
+        }
+        const slope = Math.max(Math.abs(groundHeight(x + 0.6, z) - groundHeight(x - 0.6, z)), Math.abs(groundHeight(x, z + 0.6) - groundHeight(x, z - 0.6)))
+        const flat = Math.max(0, 1 - slope / 0.45)
+        const wetTile = this.wetAt(cx, cy) || this.wetAt(cx - 1, cy) || this.wetAt(cx, cy - 1) || this.wetAt(cx - 1, cy - 1)
+        const a = wetTile ? 0 : (road ? 1 : 0.35) * flat
+        col[i * 4] = col[i * 4 + 1] = col[i * 4 + 2] = 1
+        col[i * 4 + 3] = a
+      }
+      this.puddleGeo.setAttribute('color', new THREE.BufferAttribute(col, 4))
     }
     const type = (x: number, y: number): TileType | undefined => tileType(this.world, x, y) as TileType | undefined
 
@@ -430,6 +485,7 @@ export class Terrain {
     landGeo.setIndex(indices)
     landGeo.computeVertexNormals()
     this.landMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: this.grain })
+    this.landMat.userData.wetGloss = 0.45
     this.liveMats = []
     this.waterMats = []
     this.waterMeshes = []
@@ -609,6 +665,7 @@ export class Terrain {
         const mine = placements.filter((p) => p.v % geos.length === gi)
         if (!mine.length) return
         const im = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true })
+        im.userData.wetGloss = 0.5
         this.liveMats.push(im)
         const mesh = new THREE.InstancedMesh(geo, im, mine.length)
         mine.forEach((p, i) => {
@@ -863,6 +920,14 @@ export class Terrain {
     this.corruptionTex.needsUpdate = true
   }
 
+  // Rain: `wet` darkens the ground and trees a little; `puddle` fills the hollows and roads.
+  setWet(wet: number, puddle: number): void {
+    this.wetLevel = wet
+    this.puddleLevel = puddle
+    this.puddleMesh.visible = puddle > 0.02
+    ;(this.puddleMesh.material as THREE.MeshStandardMaterial).opacity = Math.min(0.9, puddle * 0.95)
+  }
+
   setEvent(kind: string | null, level: number): void {
     this.evKind = kind
     this.evLevel = kind ? level : 0
@@ -885,9 +950,11 @@ export class Terrain {
       return m ? [1 + (m[0] - 1) * k, 1 + (m[1] - 1) * k, 1 + (m[2] - 1) * k] : [1, 1, 1]
     }
     const lm = mix(LAND)
-    this.landMat?.color.setRGB((1 - cl * 0.22) * lm[0], (1 - cl * 0.3) * lm[1], (1 - cl * 0.2) * lm[2])
+    const dry = 1 - this.wetLevel * 0.16 // wet ground is darker
+    this.appliedWet = this.wetLevel
+    this.landMat?.color.setRGB((1 - cl * 0.22) * lm[0] * dry, (1 - cl * 0.3) * lm[1] * dry, (1 - cl * 0.2) * lm[2] * dry)
     const tm = mix(TREE)
-    for (const m of this.liveMats) m.color.setRGB((1 - cl * 0.62) * tm[0], (1 - cl * 0.66) * tm[1], (1 - cl * 0.6) * tm[2])
+    for (const m of this.liveMats) m.color.setRGB((1 - cl * 0.62) * tm[0] * dry, (1 - cl * 0.66) * tm[1] * dry, (1 - cl * 0.6) * tm[2] * dry)
     const WATER: Record<string, number> = { famine: 0x4a5a58, drought: 0x77683a, plague: 0x4f6a35, harsh_winter: 0xd5e6ef, omen: 0x23324a }
     const ink = new THREE.Color(0x150a1e)
     const tint = new THREE.Color()
@@ -969,6 +1036,6 @@ export class Terrain {
     }
 
     // The collapse look is applied to the shared materials only when it has moved.
-    if (Math.abs(this.collapse - this.appliedCollapse) > 0.004 || `${this.evKind}:${this.evLevel.toFixed(2)}` !== this.appliedEv) this.applyCollapse()
+    if (Math.abs(this.collapse - this.appliedCollapse) > 0.004 || Math.abs(this.wetLevel - this.appliedWet) > 0.01 || `${this.evKind}:${this.evLevel.toFixed(2)}` !== this.appliedEv) this.applyCollapse()
   }
 }
