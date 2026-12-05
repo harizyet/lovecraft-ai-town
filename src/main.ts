@@ -1,6 +1,7 @@
 import { SimulationConfig } from '@/types'
 import { SimulationManager } from '@/simulation/SimulationManager'
 import { initMobileLayout } from '@/mobile/MobileLayout'
+import './theme.css'
 
 // The browser calls the LLM directly, so the endpoint must be one the browser can
 // reach. The Proxmox deployment serves this app and proxies /v1/ to the MS-01's

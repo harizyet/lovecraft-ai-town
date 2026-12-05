@@ -22,7 +22,10 @@ export class HUDPanel {
     time: HTMLElement
     brightness: HTMLElement
     weather: HTMLElement
-    population: HTMLElement
+    alive: HTMLElement
+    dead: HTMLElement
+    buildings: HTMLElement
+    rumours: HTMLElement
     events: HTMLElement
     simulation: HTMLElement
     llm: HTMLElement
@@ -36,46 +39,46 @@ export class HUDPanel {
 
     const container = document.createElement('div')
     container.id = 'world-hud'
-    container.style.cssText = `
-      position: fixed;
-      top: 15px;
-      left: 15px;
-      width: 390px;
-      padding: 10px 12px;
-      background: rgba(0, 0, 0, 0.7);
-      border: 1px solid rgba(150, 206, 180, 0.65);
-      color: #fff;
-      font: 13px sans-serif;
-      line-height: 18px;
-      pointer-events: none;
-      z-index: 10;
-    `
+    // Styled by theme.css: a ledger card. Each stat is a label/value row.
     container.innerHTML = `
-      <div style="font: bold 14px sans-serif; color: #96ceb4; margin-bottom: 4px;">World State</div>
-      <div data-line="time"></div>
-      <div data-line="brightness"></div>
-      <div data-line="weather"></div>
-      <div data-line="population"></div>
-      <div data-line="events"></div>
-      <div data-line="simulation"></div>
-      <div data-line="llm"></div>
-      <div data-line="llmLoad"></div>
-      <div data-line="corruption"></div>
-      <div data-line="relics"></div>
+      <div class="hud-masthead">
+        <div class="hud-title">The Village Gazette</div>
+        <div class="hud-sub" data-line="time"></div>
+      </div>
+      <div class="hud-weather" data-line="weather"></div>
+      <div class="hud-grid">
+        <div><span>Living</span><b data-line="alive"></b></div>
+        <div><span>Departed</span><b data-line="dead"></b></div>
+        <div><span>Buildings</span><b data-line="buildings"></b></div>
+        <div><span>Rumours</span><b data-line="rumours"></b></div>
+        <div><span>Events</span><b data-line="events"></b></div>
+        <div><span>Light</span><b data-line="brightness"></b></div>
+      </div>
+      <div class="hud-rule"></div>
+      <div class="hud-row" data-line="simulation"></div>
+      <div class="hud-row hud-dim" data-line="llm"></div>
+      <div class="hud-row hud-dim" data-line="llmLoad"></div>
+      <div class="hud-rule"></div>
+      <div class="hud-row" data-line="corruption"></div>
+      <div class="hud-row" data-line="relics"></div>
     `
     document.body.appendChild(container)
 
+    const q = (k: string): HTMLElement => container.querySelector(`[data-line="${k}"]`)!
     this.lineElements = {
-      time: container.querySelector('[data-line="time"]')!,
-      brightness: container.querySelector('[data-line="brightness"]')!,
-      weather: container.querySelector('[data-line="weather"]')!,
-      population: container.querySelector('[data-line="population"]')!,
-      events: container.querySelector('[data-line="events"]')!,
-      simulation: container.querySelector('[data-line="simulation"]')!,
-      llm: container.querySelector('[data-line="llm"]')!,
-      llmLoad: container.querySelector('[data-line="llmLoad"]')!,
-      corruption: container.querySelector('[data-line="corruption"]')!,
-      relics: container.querySelector('[data-line="relics"]')!,
+      time: q('time'),
+      brightness: q('brightness'),
+      weather: q('weather'),
+      alive: q('alive'),
+      dead: q('dead'),
+      buildings: q('buildings'),
+      rumours: q('rumours'),
+      events: q('events'),
+      simulation: q('simulation'),
+      llm: q('llm'),
+      llmLoad: q('llmLoad'),
+      corruption: q('corruption'),
+      relics: q('relics'),
     }
   }
 
@@ -84,40 +87,45 @@ export class HUDPanel {
     const alive = agents.filter((a) => a.alive).length
     const dead = agents.filter((a) => !a.alive).length
 
-    this.lineElements.time.textContent = `Day ${dayNight.day}  |  ${timeStr}  |  ${dayNight.isDaytime ? 'Daytime' : 'Nighttime'}`
-    this.lineElements.brightness.textContent = `Brightness: ${Math.round(dayNight.brightness * 100)}%`
-    this.lineElements.weather.textContent = `Weather: ${weather.condition}  |  ${weather.temperatureC}°C${weather.hazardousOutdoors ? '  |  Hazardous' : ''}`
-    this.lineElements.population.textContent = `Population: ${alive} alive, ${dead} dead  |  Buildings: ${this.world.buildings.size}`
-    this.lineElements.events.textContent = `Events: ${simulation.eventCount}  |  Rumours: ${simulation.rumourCount}`
+    this.lineElements.time.textContent = `Day ${dayNight.day} · ${timeStr} · ${dayNight.isDaytime ? '☀ day' : '☾ night'}`
+    this.lineElements.brightness.textContent = `${Math.round(dayNight.brightness * 100)}%`
+    const icon = { clear: dayNight.isDaytime ? '☀' : '☾', cloudy: '☁', rain: '☂', storm: '⛈' }[weather.condition] ?? ''
+    this.lineElements.weather.textContent = `${icon} ${weather.condition[0].toUpperCase()}${weather.condition.slice(1)} · ${weather.temperatureC}°C${weather.hazardousOutdoors ? ' · hazardous outdoors' : ''}`
+    this.lineElements.weather.classList.toggle('hud-hazard', !!weather.hazardousOutdoors)
+    this.lineElements.alive.textContent = String(alive)
+    this.lineElements.dead.textContent = String(dead)
+    this.lineElements.buildings.textContent = String(this.world.buildings.size)
+    this.lineElements.rumours.textContent = String(simulation.rumourCount)
+    this.lineElements.events.textContent = String(simulation.eventCount)
 
     const throttle = simulation.loadThrottle ?? 1
     const slowed = throttle < 0.99 ? `  |  slowed to ${(simulation.speedMultiplier * throttle).toFixed(2)}x (model busy)` : ''
-    this.lineElements.simulation.textContent = `Simulation: ${simulation.paused ? 'Paused' : 'Running'}  |  Speed: ${simulation.speedMultiplier}x${slowed}`
-    this.lineElements.simulation.style.color = simulation.paused ? '#ffb74d' : '#81c784'
+    this.lineElements.simulation.textContent = `${simulation.paused ? '❚❚ Paused' : '▶ Running'} · ${simulation.speedMultiplier}x${slowed}`
+    this.lineElements.simulation.dataset.state = simulation.paused ? 'paused' : 'running'
 
-    this.lineElements.llm.textContent = `LLM queries: ${simulation.llmQueries.made}  |  Successful: ${simulation.llmQueries.successful}`
+    this.lineElements.llm.textContent = `Oracle queries: ${simulation.llmQueries.made} (${simulation.llmQueries.successful} answered)`
     const load = simulation.llmLoad
     if (load) {
       const { performance: p } = load
       const seconds = (ms: number) => (ms / 1000).toFixed(1)
       const cached = p.promptTokens > 0 ? Math.round((p.cachedPromptTokens / p.promptTokens) * 100) : 0
       this.lineElements.llmLoad.textContent =
-        `LLM load: ${load.waiting} waiting  |  ${p.inFlight} in flight  |  avg ${seconds(p.averageLatencyMs)}s  |  cache ${cached}%  |  autopilot ${load.autopilot ?? 0}`
+        `Queue ${load.waiting} · in flight ${p.inFlight} · avg ${seconds(p.averageLatencyMs)}s · cache ${cached}% · autopilot ${load.autopilot ?? 0}`
       // Amber when villagers are queueing behind a slow model, so a "frozen" one is explained.
-      this.lineElements.llmLoad.style.color = load.waiting >= load.capacity * 2 || p.averageLatencyMs > 15000 ? '#ffb74d' : ''
+      this.lineElements.llmLoad.dataset.state = load.waiting >= load.capacity * 2 || p.averageLatencyMs > 15000 ? 'warn' : ''
     }
 
     const corruption = this.computeCorruptionStats()
     this.lineElements.corruption.textContent = corruption.count > 0
-      ? `Corruption: ${corruption.count} tile(s) tainted  |  Peak: ${Math.round(corruption.max * 100)}%`
-      : 'Corruption: none detected'
-    this.lineElements.corruption.style.color = corruption.count > 0 ? '#ce93d8' : '#fff'
+      ? `Taint: ${corruption.count} tile(s) · peak ${Math.round(corruption.max * 100)}%`
+      : 'Taint: none detected'
+    this.lineElements.corruption.dataset.state = corruption.count > 0 ? 'taint' : ''
 
     const relics = this.computeRelicStats()
     this.lineElements.relics.textContent = relics.total > 0
-      ? `Relics: ${relics.total} left behind  |  ${relics.forbidden} forbidden`
+      ? `Relics: ${relics.total} left behind · ${relics.forbidden} forbidden`
       : 'Relics: none left behind'
-    this.lineElements.relics.style.color = relics.forbidden > 0 ? '#ff5252' : relics.total > 0 ? '#b39ddb' : '#fff'
+    this.lineElements.relics.dataset.state = relics.forbidden > 0 ? 'forbidden' : relics.total > 0 ? 'relic' : ''
   }
 
   private computeRelicStats(): { total: number; forbidden: number } {
