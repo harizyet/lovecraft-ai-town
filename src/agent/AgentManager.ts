@@ -28,6 +28,7 @@ import { RumourSystem, createRumourState } from '@/agent/systems/RumourSystem'
 import { ReligionSystem, createReligionState } from '@/agent/systems/ReligionSystem'
 import { CultSystem, createCultState } from '@/agent/systems/CultSystem'
 import { MadnessSystem } from './systems/MadnessSystem'
+import { NarrativeSystem, createNarrativeState } from './systems/NarrativeSystem'
 import { OutsiderSystem, createOutsiderState } from '@/agent/systems/OutsiderSystem'
 import { SocialSystem, createSocialState } from '@/agent/systems/SocialSystem'
 import { ScheduleSystem, createScheduleState } from '@/agent/systems/ScheduleSystem'
@@ -46,6 +47,7 @@ export class AgentManager {
   private rumours: Map<string, Rumour>
   private outsiderSystem!: OutsiderSystem
   private madnessSystem!: MadnessSystem
+  private narrativeSystem!: NarrativeSystem
   private socialSystem!: SocialSystem
   private scheduleSystem!: ScheduleSystem
   private decisionEngine!: DecisionEngine
@@ -296,12 +298,18 @@ export class AgentManager {
       madnessAttackTarget: (agent) => this.madnessSystem.overrideAction(agent)?.target ?? null,
     }
     this.madnessSystem = new MadnessSystem(deps)
+    // (NarrativeSystem is created after the political and rumour systems exist; see below.)
 
     this.storySystem = new StorySystem(deps, createStoryState())
     this.justiceSystem = new JusticeSystem(deps, createCourtState())
     this.politicalSystem = new PoliticalSystem(deps, createPoliticalState())
     this.rumourSystem = new RumourSystem(deps, createRumourState())
     this.religionSystem = new ReligionSystem(deps, createReligionState())
+    this.narrativeSystem = new NarrativeSystem(deps, createNarrativeState(), this.politicalSystem, this.rumourSystem)
+    this.politicalSystem.connectNarrative(
+      (session, passed) => this.narrativeSystem.resolveVote(session, passed),
+      (camp) => this.narrativeSystem.getVoteBias(camp)
+    )
     this.cultSystem = new CultSystem(deps, createCultState())
     this.environmentSystem = new EnvironmentSystem(deps, createEnvironmentState())
     this.relicSystem = new RelicSystem(deps, createRelicState())
@@ -542,6 +550,15 @@ export class AgentManager {
     this.cultSystem.coordinateScheduledSummons()
   }
 
+  // One line for the HUD about the world event in force, if any.
+  public getNarrativeStatus(): string {
+    return this.narrativeSystem.getStatus()
+  }
+
+  public getNarrativeSystem(): NarrativeSystem {
+    return this.narrativeSystem
+  }
+
   public update(deltaMs: number, simTime: number): void {
     for (const agent of this.agents) {
       agent.update(deltaMs, simTime)
@@ -592,6 +609,7 @@ export class AgentManager {
     }
 
     this.madnessSystem.update()
+    this.narrativeSystem.update()
     this.religionSystem.repairInvalidPropheticSacrifices()
     this.cultSystem.enforceConversionImmunity()
     this.cultSystem.maintainCultRequestsAndAgendas()

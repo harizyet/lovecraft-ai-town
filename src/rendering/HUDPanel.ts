@@ -10,6 +10,7 @@ interface HUDSimulationState {
   llmQueries: { made: number; successful: number }
   llmLoad?: { waiting: number; capacity: number; autopilot?: number; performance: LLMPerformanceStats } | null
   loadThrottle?: number
+  crisis?: string
 }
 
 // World-state readout, pinned to the top-left of the viewport. Lives in the
@@ -22,6 +23,7 @@ export class HUDPanel {
     time: HTMLElement
     brightness: HTMLElement
     weather: HTMLElement
+    crisis: HTMLElement
     alive: HTMLElement
     dead: HTMLElement
     buildings: HTMLElement
@@ -46,6 +48,7 @@ export class HUDPanel {
         <div class="hud-sub" data-line="time"></div>
       </div>
       <div class="hud-weather" data-line="weather"></div>
+      <div class="hud-crisis" data-line="crisis" hidden></div>
       <div class="hud-grid">
         <div><span>Living</span><b data-line="alive"></b></div>
         <div><span>Departed</span><b data-line="dead"></b></div>
@@ -68,6 +71,7 @@ export class HUDPanel {
       time: q('time'),
       brightness: q('brightness'),
       weather: q('weather'),
+      crisis: q('crisis'),
       alive: q('alive'),
       dead: q('dead'),
       buildings: q('buildings'),
@@ -91,6 +95,8 @@ export class HUDPanel {
     const icon = { clear: dayNight.isDaytime ? '☀' : '☾', cloudy: '☁', rain: '☂', storm: '⛈' }[weather.condition] ?? ''
     this.lineElements.weather.textContent = `${icon} ${weather.condition[0].toUpperCase()}${weather.condition.slice(1)} · ${weather.temperatureC}°C${weather.hazardousOutdoors ? ' · hazardous outdoors' : ''}`
     this.lineElements.weather.classList.toggle('hud-hazard', !!weather.hazardousOutdoors)
+    this.lineElements.crisis.hidden = !simulation.crisis
+    this.lineElements.crisis.textContent = simulation.crisis ? `⚠ ${simulation.crisis}` : ''
     this.lineElements.alive.textContent = String(alive)
     this.lineElements.dead.textContent = String(dead)
     this.lineElements.buildings.textContent = String(this.world.buildings.size)

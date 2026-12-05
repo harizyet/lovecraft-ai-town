@@ -8,6 +8,8 @@ interface LastActionInfo {
 }
 
 const KEY_MOMENT_LABELS: Record<StoryMomentKind, string> = {
+  world_event: "a calamity or turn of fortune that befalls the whole village -- a famine, drought, sickness, bitter winter, ill omen or unlooked-for plenty -- written as the community's slow, anxious reckoning with it, as a chronicler of a small New England hill town in the 1920s would record it: weather, stores, faces at the church door, and the assembly called to decide what must be done",
+  faction_plot: "a quiet, deniable stroke in the long cold war between the village's two political camps, the Gentry and the Commons -- a whisper, a favour called in, a ledger tampered with -- written as the careful, knowing account of something the plotters believe no one has noticed, in the tone of small-town political intrigue",
   cult_formed: 'the founding of a new cult',
   prophet_appointed: 'the birth of a new prophet',
   priest_corrupted: "a village priest's secret and terrible corruption -- in the hushed, quietly dreadful style of a coastal town's ruin, à la H. P. Lovecraft's Innsmouth -- a devout man's private descent into something ancient and hungry, unsuspected by the congregation he still shepherds",

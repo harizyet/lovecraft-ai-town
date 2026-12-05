@@ -1,3 +1,4 @@
+import { worldConditions, MS_PER_GAME_HOUR } from './WorldConditions'
 import {
   AgentState,
   AgentNeeds,
@@ -366,12 +367,22 @@ export class Agent {
     const decayRate = 0.000015
     this.state.needs.hunger = Math.min(
       100,
-      this.state.needs.hunger + deltaMs * decayRate * 0.8
+      this.state.needs.hunger + deltaMs * decayRate * 0.8 * worldConditions.hungerRate
     )
     this.state.needs.energy = Math.max(
       0,
-      this.state.needs.energy - deltaMs * decayRate * 0.5
+      this.state.needs.energy - deltaMs * decayRate * 0.5 * worldConditions.energyRate
     )
+    // World events (see NarrativeSystem): a sickness or bitter cold wears at everyone, but never
+    // takes a villager the last few points by itself; neglect and violence still do that.
+    if (this.state.alive && !this.state.demon) {
+      if (worldConditions.drainPerHour > 0) {
+        this.state.health = Math.max(Math.min(this.state.health, 5), this.state.health - (deltaMs / MS_PER_GAME_HOUR) * worldConditions.drainPerHour)
+      }
+      if (worldConditions.sanityDrainPerHour > 0 && !this.state.permanentInsanity) {
+        this.state.sanity = Math.max(Math.min(this.state.sanity, 25), this.state.sanity - (deltaMs / MS_PER_GAME_HOUR) * worldConditions.sanityDrainPerHour)
+      }
+    }
     this.state.needs.social = Math.max(
       0,
       this.state.needs.social - deltaMs * decayRate * 0.3
@@ -391,7 +402,7 @@ export class Agent {
       this.state.needs.hunger < 60 &&
       this.state.needs.energy > 25
     ) {
-      this.heal(deltaMs * 0.000003)
+      this.heal(deltaMs * 0.000003 * worldConditions.regenMul)
     }
   }
 
@@ -596,7 +607,7 @@ export class Agent {
   }
 
   public eat(cost = 10): void {
-    this.state.needs.hunger = Math.max(0, this.state.needs.hunger - 40)
+    this.state.needs.hunger = Math.max(0, this.state.needs.hunger - 40 * worldConditions.foodRelief)
     this.heal(10)
     this.state.wealth = Math.max(0, this.state.wealth - cost)
     this.state.emotionalState = EmotionalState.HAPPY
@@ -684,6 +695,7 @@ export class Agent {
     const weather = this.simManager.getWeather()
     obs += `Weather: ${weather.condition}, ${weather.temperatureC}°C\n`
     obs += `Health: ${this.state.health}/${this.state.maxHealth}\n`
+    if (worldConditions.headline) obs += `Village situation: ${worldConditions.headline}\n`
 
     if (nearby.length > 0) {
       obs += `Nearby agents: ${nearby.map((a) => a.state.name).join(', ')}\n`

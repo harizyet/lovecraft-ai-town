@@ -32,7 +32,24 @@ export function createPoliticalState(): PoliticalState {
 // Policy/Voting + Alderman elections + Bribery: the village assembly, its
 // proposals, and the cult/favor bribery that can sway how it votes.
 export class PoliticalSystem {
+  // A world event waiting to go to the assembly (see NarrativeSystem), and how its result is applied.
+  private pendingProposals: PolicyProposal[] = []
+  private narrativeResolver: ((session: PolicySession, passed: boolean) => string) | null = null
+  private voteBiasFor: ((camp: string | undefined) => 'support' | 'oppose' | null) | null = null
+
   constructor(private deps: SystemDeps, public readonly state: PoliticalState) {}
+
+  public queueProposal(proposal: PolicyProposal): void {
+    this.pendingProposals.push(proposal)
+  }
+
+  public connectNarrative(
+    resolver: (session: PolicySession, passed: boolean) => string,
+    voteBias: (camp: string | undefined) => 'support' | 'oppose' | null
+  ): void {
+    this.narrativeResolver = resolver
+    this.voteBiasFor = voteBias
+  }
 
   public getPolicySessions(): PolicySession[] {
     return Array.from(this.state.policySessions.values())
@@ -78,7 +95,8 @@ export class PoliticalSystem {
     const living = this.deps.getAgents().filter((agent) => agent.state.alive)
     if (living.length < 2) return
     const day = this.deps.getCurrentDay()
-    if (day < 2 || day <= this.state.lastPolicyVoteDay) return
+    const pending = this.pendingProposals[0]
+    if (!pending && (day < 2 || day <= this.state.lastPolicyVoteDay)) return
     const courtCenter = this.deps.getCourtCenter()
     if (!courtCenter) return
 
@@ -108,11 +126,13 @@ export class PoliticalSystem {
     }
     // Occasionally the assembly convenes over the town or the cults rather
     // than routine economic policy, whenever such a question is eligible.
-    const usePolitical = politicalProposals.length > 0 && Math.random() < 0.6
-    const proposal = usePolitical
-      ? politicalProposals[Math.floor(Math.random() * politicalProposals.length)]
-      : pickNextPolicyProposal(this.state.recentPolicyProposalIds)
-    if (!usePolitical) {
+    const usePolitical = !pending && politicalProposals.length > 0 && Math.random() < 0.6
+    const proposal = pending
+      ? this.pendingProposals.shift()!
+      : usePolitical
+        ? politicalProposals[Math.floor(Math.random() * politicalProposals.length)]
+        : pickNextPolicyProposal(this.state.recentPolicyProposalIds)
+    if (!usePolitical && !pending) {
       this.state.recentPolicyProposalIds = [proposal.id, ...this.state.recentPolicyProposalIds].slice(
         0,
         Math.max(0, POLICY_PROPOSALS.length - 1)
@@ -150,6 +170,8 @@ export class PoliticalSystem {
       targetOutsiderName: proposal.targetOutsiderName,
       targetLeaderAgentId: proposal.targetLeaderAgentId,
       targetLeaderName: proposal.targetLeaderName,
+      narrativeEventId: proposal.narrativeEventId,
+      narrativeStances: proposal.narrativeStances,
       convenerAgentId: convener.state.id,
       convenerName: convener.state.name,
       participantIds: participants.map((agent) => agent.state.id),
@@ -316,6 +338,14 @@ export class PoliticalSystem {
       effectContext = `If passed, ${session.targetOutsiderName} is banished from the village.${
         voter.state.cult ? ` You are secretly a member of a cult; the ${role} could expose your membership if allowed to remain.` : ''
       }`
+    } else if (effect === 'narrative') {
+      const stance = voter.state.politicalCamp ? session.narrativeStances?.[voter.state.politicalCamp.id as 'gentry' | 'commons'] : undefined
+      const bloc = this.voteBiasFor?.(voter.state.politicalCamp?.id)
+      effectContext = `${session.effectSummary ?? ''}${
+        stance && stance !== 'split'
+          ? ` Your camp, the ${voter.state.politicalCamp!.name}, is inclined to ${stance} this.`
+          : ''
+      }${bloc ? ` Your camp's leaders have privately agreed that everyone in it will vote to ${bloc} at this assembly, and breaking ranks would cost you their goodwill.` : ''}`
     } else if (effect === 'propose_alderman') {
       const isSameCult = voter.state.cult?.id === session.targetCultId
       effectContext = `If passed unanimously, ${session.targetLeaderName} becomes Village Alderman with binding authority over resolution court verdicts and future assembly votes. This grant of office requires every single living villager to vote support; a single opposing vote defeats it.${
@@ -399,6 +429,29 @@ export class PoliticalSystem {
     return { agentName, choice: best.vote.choice }
   }
 
+  // A village crisis: each camp has a leaning, the plotters' bloc can override it, and a little
+  // self-interest and temperament add noise.
+  private buildNarrativeVote(voter: Agent, session: PolicySession): Omit<PolicyVote, 'agentId'> {
+    const camp = voter.state.politicalCamp?.id as 'gentry' | 'commons' | undefined
+    const stance = (camp && session.narrativeStances?.[camp]) || 'split'
+    let p = stance === 'support' ? 0.75 : stance === 'oppose' ? 0.25 : 0.5
+    p += (voter.state.personality.friendliness - 0.5) * 0.2
+    const bloc = this.voteBiasFor?.(camp)
+    if (bloc) p = bloc === 'support' ? Math.max(p, 0.85) : Math.min(p, 0.15)
+    const choice: PolicyVote['choice'] = Math.random() < p ? 'support' : 'oppose'
+    return choice === 'support'
+      ? {
+          choice,
+          reasoning: bloc ? 'my camp agreed to stand together' : 'the village cannot sit by and let this go on',
+          statement: bloc ? 'We stand together on this, and I vote yes.' : 'We have to act. I vote yes.',
+        }
+      : {
+          choice,
+          reasoning: bloc ? 'my camp agreed to stand together' : 'it will cost us more than it is worth',
+          statement: bloc ? 'We have agreed our answer, and I vote no.' : 'I am not convinced this is the answer. I vote no.',
+        }
+  }
+
   private buildFallbackPolicyVote(voter: Agent, session: PolicySession): Omit<PolicyVote, 'agentId'> {
     if (voter.state.cult?.role === 'associate' && voter.state.cult.joinMethod === 'bribery') {
       return this.buildBribedAssociateVote(voter, session)
@@ -427,6 +480,9 @@ export class PoliticalSystem {
     }
     if (effect === 'propose_alderman') {
       return this.buildAldermanVote(voter, session)
+    }
+    if (effect === 'narrative') {
+      return this.buildNarrativeVote(voter, session)
     }
     if (effect === 'outlaw_investigator' || effect === 'outlaw_examiner') {
       const isCultist = Boolean(voter.state.cult)
@@ -629,7 +685,11 @@ export class PoliticalSystem {
       totalVotes: session.votes.length,
     }
 
-    if (effect === 'outlaw_cult' && session.targetCultId) {
+    if (effect === 'narrative') {
+      const text = this.narrativeResolver?.(session, passed) ?? (passed ? 'The assembly agreed.' : 'The assembly refused.')
+      session.resolution = `${passed ? 'The village voted yes' : 'The village voted no'} on "${session.question}". ${text}`
+      worldStateDelta = { ...worldStateDelta, narrativeEventId: session.narrativeEventId }
+    } else if (effect === 'outlaw_cult' && session.targetCultId) {
       if (passed) {
         const outlawedIds = this.deps.disbandCult(session.targetCultId, session.targetCultName ?? 'the cult')
         session.outlawedAgentIds = outlawedIds
