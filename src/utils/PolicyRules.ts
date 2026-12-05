@@ -81,18 +81,18 @@ export function buildProposeAldermanProposal(
 }
 
 export function buildOutlawOutsiderProposal(
-  kind: 'knight' | 'inquisitor',
+  kind: 'investigator' | 'examiner',
   agentId: string,
   agentName: string
 ): PolicyProposal {
-  const role = kind === 'knight' ? 'Knight' : 'Inquisitor'
+  const role = kind === 'investigator' ? 'Investigator' : 'Examiner'
   return {
     id: `outlaw_${kind}_${agentId}`,
     question: `Should the village outlaw the ${role}, ${agentName}?`,
     description: `Some who sit in this assembly are themselves bound to a hidden cult, and fear what ${agentName} may uncover about them. The assembly may vote to banish ${agentName} from the village.`,
     targetJob: '',
     wealthDelta: 0,
-    effect: kind === 'knight' ? 'outlaw_knight' : 'outlaw_inquisitor',
+    effect: kind === 'investigator' ? 'outlaw_investigator' : 'outlaw_examiner',
     effectSummary: `If passed, ${agentName} the ${role} is banished from the village.`,
     targetOutsiderAgentId: agentId,
     targetOutsiderName: agentName,

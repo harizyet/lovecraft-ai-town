@@ -291,8 +291,8 @@ export interface SystemDeps {
   attemptCultBribery(briber: Agent, target: Agent, reasoning: string, causationId: string): void
   attemptFavorBribery(briber: Agent, target: Agent, reasoning: string, causationId: string): void
   resetCrossSystemStateForRefresh(): void
-  canPriestCallInquisitor(priest: Agent): boolean
-  isInquisitorOutsiderSpawned(): boolean
+  canPriestCallExaminer(priest: Agent): boolean
+  isExaminerOutsiderSpawned(): boolean
   findNearestAvailableSocialTarget(agent: Agent): Agent | undefined
   bumpQueryEpoch(): number
 

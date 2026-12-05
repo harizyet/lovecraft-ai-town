@@ -3,22 +3,22 @@ import { ActionType, AgentAction, BuildingType } from '@/types'
 import { SystemDeps } from './SystemDeps'
 
 export interface OutsiderState {
-  knightOutsiderSpawned: boolean
-  inquisitorOutsiderSpawned: boolean
+  investigatorOutsiderSpawned: boolean
+  examinerOutsiderSpawned: boolean
 }
 
 export function createOutsiderState(): OutsiderState {
   return {
-    knightOutsiderSpawned: false,
-    inquisitorOutsiderSpawned: false,
+    investigatorOutsiderSpawned: false,
+    examinerOutsiderSpawned: false,
   }
 }
 
 export class OutsiderSystem {
   constructor(private deps: SystemDeps, public readonly state: OutsiderState) {}
 
-  maybeCreateKnightOutsider(): void {
-    if (this.state.knightOutsiderSpawned) return
+  maybeCreateInvestigatorOutsider(): void {
+    if (this.state.investigatorOutsiderSpawned) return
     const deathIds = new Set(
       this.deps.eventBus.getHistory()
         .filter((event) => event.type === 'death' || event.outcome === 'death')
@@ -29,11 +29,11 @@ export class OutsiderSystem {
       if (!agent.state.alive && !agent.state.exiled) deathIds.add(agent.state.id)
     }
     if (this.deps.getAgents().length === 0 || deathIds.size < this.deps.getAgents().length * 0.5) return
-    this.createOutsider('knight')
+    this.createOutsider('investigator')
   }
 
-  canPriestCallInquisitor(priest: Agent): boolean {
-    if (this.state.inquisitorOutsiderSpawned || priest.state.currentJob !== 'Priest' || !priest.state.alive) return false
+  canPriestCallExaminer(priest: Agent): boolean {
+    if (this.state.examinerOutsiderSpawned || priest.state.currentJob !== 'Priest' || !priest.state.alive) return false
     const confirmedCultists = new Set(
       (priest.state.secretAffiliationKnowledge ?? [])
         .filter((entry) => entry.affiliation === 'cult')
@@ -42,9 +42,9 @@ export class OutsiderSystem {
     return confirmedCultists.size >= 2
   }
 
-  createOutsider(kind: 'knight' | 'inquisitor', caller?: Agent): Agent | undefined {
-    if (kind === 'knight' ? this.state.knightOutsiderSpawned : this.state.inquisitorOutsiderSpawned) return undefined
-    const baseName = kind === 'knight' ? 'Sir Aldric Vale' : 'Inquisitor Severin Grey'
+  createOutsider(kind: 'investigator' | 'examiner', caller?: Agent): Agent | undefined {
+    if (kind === 'investigator' ? this.state.investigatorOutsiderSpawned : this.state.examinerOutsiderSpawned) return undefined
+    const baseName = kind === 'investigator' ? 'Inspector Aldric Vale' : 'Examiner Severin Grey'
     let name = baseName
     let suffix = 2
     while (this.deps.getAgents().some((agent) => agent.state.name === name)) name = `${baseName} ${suffix++}`
@@ -54,14 +54,14 @@ export class OutsiderSystem {
       name,
       this.deps.world,
       this.deps.simManager,
-      kind === 'knight' ? 'Knight' : 'Inquisitor'
+      kind === 'investigator' ? 'Investigator' : 'Examiner'
     )
     outsider.state.outsider = {
       kind,
       enteredAtMinute: this.deps.getAbsoluteMinute(),
       calledByAgentId: caller?.state.id,
     }
-    if (kind === 'inquisitor') {
+    if (kind === 'examiner') {
       outsider.state.beliefSystem.religiousStance = 'believer'
       outsider.state.beliefSystem.faith = Math.max(80, outsider.state.beliefSystem.faith)
       outsider.state.beliefSystem.deities = [{ name: 'God', confidence: 90, revelationCount: 0 }]
@@ -74,11 +74,11 @@ export class OutsiderSystem {
     this.deps.getAgents().push(outsider)
     this.deps.simManager.addAgent(outsider.state)
     this.deps.llmRequestStatuses.set(outsider.state.id, 'pending')
-    if (kind === 'knight') this.state.knightOutsiderSpawned = true
-    else this.state.inquisitorOutsiderSpawned = true
+    if (kind === 'investigator') this.state.investigatorOutsiderSpawned = true
+    else this.state.examinerOutsiderSpawned = true
 
     const destination = Array.from(this.deps.world.buildings.values()).find((building) =>
-      building.type === (kind === 'knight' ? BuildingType.GUARDHOUSE : BuildingType.CHURCH)
+      building.type === (kind === 'investigator' ? BuildingType.GUARDHOUSE : BuildingType.CHURCH)
     ) ?? Array.from(this.deps.world.buildings.values()).find((building) => building.type === BuildingType.TOWN_SQUARE)
     if (destination) {
       outsider.moveTo(
@@ -94,9 +94,9 @@ export class OutsiderSystem {
       targetId: caller?.state.id,
       actionType: ActionType.MOVE,
       outcome: `${kind}_arrived`,
-      description: kind === 'knight'
-        ? `${outsider.state.name}, a Knight from beyond the village, entered town to investigate the cause of the recent deaths after word spread.`
-        : `${outsider.state.name}, an Inquisitor, entered town to investigate suspected cult activity after ${caller?.state.name ?? 'a Priest'} confirmed multiple cultists and called for aid.`,
+      description: kind === 'investigator'
+        ? `${outsider.state.name}, an Investigator from beyond the village, stepped off the evening coach to look into the cause of the recent deaths after word reached the county.`
+        : `${outsider.state.name}, a Diocesan Examiner, arrived from the bishop's office to look into suspected cult activity after ${caller?.state.name ?? 'a Priest'} confirmed multiple cultists and called for aid.`,
       causationIds: [],
       worldStateDelta: {
         outsiderKind: kind,
@@ -107,7 +107,7 @@ export class OutsiderSystem {
     })
     for (const witness of witnesses) witness.addRecentMemory(event)
     this.deps.story.queueStoryMoment(
-      kind === 'knight' ? 'knight_called' : 'inquisitor_called',
+      kind === 'investigator' ? 'investigator_called' : 'examiner_called',
       outsider.state.name,
       event.description,
       outsider.state.id,
@@ -116,7 +116,7 @@ export class OutsiderSystem {
     return outsider
   }
 
-  updateKnightPatrolAndCombat(agent: Agent): void {
+  updateInvestigatorPatrolAndCombat(agent: Agent): void {
     if (!agent.state.alive) return
 
     // 1. Check for visible demons (distance <= 8)
@@ -187,7 +187,7 @@ export class OutsiderSystem {
     }
 
     // 2. If no demon, pursue any open lead on the cause of death that
-    // brought the Knight to town in the first place. Only fall back to
+    // brought the Investigator to town in the first place. Only fall back to
     // aimless building patrol once there is nothing left to investigate.
     const activeInvestigation = this.deps.activeBlocks.get(agent.state.id)
     if (activeInvestigation?.action.action === 'investigate' && activeInvestigation.rumourId) {
@@ -224,13 +224,13 @@ export class OutsiderSystem {
 
     // 3. No demon, no open lead -- patrol town buildings for anything new
     // Initialize patrol state if not present
-    if (!agent.state.knightPatrol) {
-      agent.state.knightPatrol = {
+    if (!agent.state.investigatorPatrol) {
+      agent.state.investigatorPatrol = {
         visitedBuildingIds: [],
       }
     }
 
-    const patrol = agent.state.knightPatrol
+    const patrol = agent.state.investigatorPatrol
     const buildings = Array.from(this.deps.world.buildings.values()).sort((a, b) => a.id.localeCompare(b.id))
     if (buildings.length === 0) return
 

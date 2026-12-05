@@ -31,7 +31,7 @@ const ACTION_MAP: Record<string, ActionType> = {
   idle: ActionType.IDLE,
   investigate: ActionType.INVESTIGATE,
   interrogate: ActionType.INTERROGATE,
-  call_inquisitor: ActionType.CALL_INQUISITOR,
+  call_examiner: ActionType.CALL_EXAMINER,
   cry: ActionType.CRY,
   pray: ActionType.PRAY,
   conjure: ActionType.CONJURE,
@@ -260,8 +260,8 @@ export class DecisionEngine {
     this.state.decisionQueue.set(agentId, queue)
     if (!this.state.pendingDecisions.has(agentId)) {
       const agent = this.deps.getAgents().find((a) => a.state.id === agentId)
-      const isKnight = agent?.state.currentJob === 'Knight' || agent?.state.outsider?.kind === 'knight'
-      this.state.llmRequestStatuses.set(agentId, isKnight ? 'idle' : 'pending')
+      const isInvestigator = agent?.state.currentJob === 'Investigator' || agent?.state.outsider?.kind === 'investigator'
+      this.state.llmRequestStatuses.set(agentId, isInvestigator ? 'idle' : 'pending')
     }
   }
 
@@ -390,8 +390,8 @@ export class DecisionEngine {
         this.state.decisionQueue.delete(agentId)
         continue
       }
-      const isKnight = agent.state.currentJob === 'Knight' || agent.state.outsider?.kind === 'knight'
-      if (agent.state.demon || isKnight) {
+      const isInvestigator = agent.state.currentJob === 'Investigator' || agent.state.outsider?.kind === 'investigator'
+      if (agent.state.demon || isInvestigator) {
         this.state.decisionQueue.delete(agentId)
         continue
       }
@@ -760,14 +760,14 @@ export class DecisionEngine {
         break
       }
 
-      case 'call_inquisitor': {
+      case 'call_examiner': {
         agent.state.path = []
         agent.state.pathIndex = 0
-        const inquisitor = this.systems.outsiderSystem.createOutsider('inquisitor', agent)
-        targetId = inquisitor?.state.id ?? null
-        description = inquisitor
-          ? `${agent.state.name} called upon ${inquisitor.state.name}, an Inquisitor from outside the town.`
-          : `${agent.state.name} could not call another Inquisitor.`
+        const examiner = this.systems.outsiderSystem.createOutsider('examiner', agent)
+        targetId = examiner?.state.id ?? null
+        description = examiner
+          ? `${agent.state.name} called upon ${examiner.state.name}, an Examiner from outside the town.`
+          : `${agent.state.name} could not call another Examiner.`
         break
       }
 

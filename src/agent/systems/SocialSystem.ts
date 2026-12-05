@@ -168,8 +168,8 @@ export class SocialSystem {
     if (!this.deps.aiProvider?.isAvailable()) return false
     if (a.state.demon || b.state.demon) return false
     if (a.state.cult || b.state.cult) return false
-    const isKnight = (agent: Agent) => agent.state.currentJob === 'Knight' || agent.state.outsider?.kind === 'knight'
-    if (isKnight(a) || isKnight(b)) return false
+    const isInvestigator = (agent: Agent) => agent.state.currentJob === 'Investigator' || agent.state.outsider?.kind === 'investigator'
+    if (isInvestigator(a) || isInvestigator(b)) return false
 
     const specialTriggerTypes = new Set(['rumour', 'prophecy', 'prophetic_task', 'world_event'])
     const hasSpecialTrigger = (agentId: string) =>

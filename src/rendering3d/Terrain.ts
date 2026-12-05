@@ -1,0 +1,489 @@
+import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { TileType } from '@/types'
+import { World } from '@/world/World'
+import { hash2, valueNoise, mulberry, hashString, tileType, roadWarp, setWarpClearance } from './util'
+
+// Ground, water, trees and the creeping-corruption layer. Palette is deliberately
+// cold and damp: a New England hill town in late autumn, not a storybook meadow.
+
+const GRASS_DARK = new THREE.Color(0x44563a)
+const GRASS_LIGHT = new THREE.Color(0x778650)
+const GRASS_DEAD = new THREE.Color(0x7a6f4a)
+const BLIGHT = new THREE.Color(0x4a3558)
+const ROAD = new THREE.Color(0x6e6c68)
+const ROAD_DARK = new THREE.Color(0x4f4e4c)
+const PATH = new THREE.Color(0x6b5a44)
+const BED = new THREE.Color(0x1f3436)
+const BANK = new THREE.Color(0x3a3228)
+
+function colored(geometry: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry
+  const c = new THREE.Color(hex)
+  const n = g.getAttribute('position').count
+  const arr = new Float32Array(n * 3)
+  for (let i = 0; i < n; i++) {
+    arr[i * 3] = c.r
+    arr[i * 3 + 1] = c.g
+    arr[i * 3 + 2] = c.b
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(arr, 3))
+  g.deleteAttribute('uv')
+  return g
+}
+
+// A bare, gnarled hill-country tree: twisted trunk, crooked limbs, a few clinging
+// rust-coloured leaf clumps.
+function gnarledTree(variant: number): THREE.BufferGeometry {
+  const rnd = mulberry(variant * 977 + 13)
+  const parts: THREE.BufferGeometry[] = []
+  const bark = variant % 2 ? 0x2c241d : 0x352b22
+  const h = 0.95 + rnd() * 0.5
+  const trunk = new THREE.CylinderGeometry(0.035, 0.085, h, 5)
+  trunk.translate(0, h / 2, 0)
+  trunk.rotateZ((rnd() - 0.5) * 0.18)
+  parts.push(colored(trunk, bark))
+  const limbs = 4 + Math.floor(rnd() * 3)
+  for (let i = 0; i < limbs; i++) {
+    const len = 0.45 + rnd() * 0.5
+    const limb = new THREE.CylinderGeometry(0.008, 0.03, len, 4)
+    limb.translate(0, len / 2, 0)
+    limb.rotateZ(0.6 + rnd() * 0.7)
+    limb.rotateY((i / limbs) * Math.PI * 2 + rnd())
+    limb.translate(0, h * (0.55 + rnd() * 0.4), 0)
+    parts.push(colored(limb, bark))
+    if (rnd() < 0.55) {
+      const leaf = new THREE.IcosahedronGeometry(0.08 + rnd() * 0.07, 0)
+      const a = (i / limbs) * Math.PI * 2 + rnd()
+      leaf.translate(Math.cos(a) * 0.4, h * 0.95 + rnd() * 0.5, Math.sin(a) * 0.4)
+      parts.push(colored(leaf, [0x5e4a2c, 0x6b5a30, 0x474626][Math.floor(rnd() * 3)]))
+    }
+  }
+  return mergeGeometries(parts)!
+}
+
+// A dark, sombre spruce for the treeline.
+function spruce(variant: number): THREE.BufferGeometry {
+  const rnd = mulberry(variant * 311 + 7)
+  const parts: THREE.BufferGeometry[] = []
+  const trunk = new THREE.CylinderGeometry(0.06, 0.09, 0.35, 5)
+  trunk.translate(0, 0.17, 0)
+  parts.push(colored(trunk, 0x2c241d))
+  const tiers = 3 + Math.floor(rnd() * 2)
+  for (let i = 0; i < tiers; i++) {
+    const r = 0.5 - i * 0.1
+    const c = new THREE.ConeGeometry(r, 0.55, 6)
+    c.translate(0, 0.45 + i * 0.36, 0)
+    parts.push(colored(c, i % 2 ? 0x23382a : 0x2a4130))
+  }
+  return mergeGeometries(parts)!
+}
+
+function rocks(): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(0.16, 0)
+  g.scale(1, 0.6, 0.85)
+  return colored(g, 0x55534f)
+}
+
+function tuft(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = []
+  for (let i = 0; i < 3; i++) {
+    const b = new THREE.ConeGeometry(0.03, 0.22, 3)
+    b.translate(0, 0.11, 0)
+    b.rotateZ((i - 1) * 0.35)
+    b.rotateY(i * 1.9)
+    parts.push(colored(b, 0x5d6e3a))
+  }
+  return mergeGeometries(parts)!
+}
+
+export interface TerrainUniforms {
+  time: { value: number }
+}
+
+export class Terrain {
+  readonly group = new THREE.Group()
+  readonly waterMaterial: THREE.MeshStandardMaterial
+  private dynamic = new THREE.Group()
+  private baked: TileType[][] | null = null
+  private corruptionTex: THREE.DataTexture
+  private fogTex: THREE.DataTexture
+  private corruptionData: Uint8Array
+  private fogData: Uint8Array
+  private corruptionSig = ''
+  fogMesh: THREE.Mesh
+  corruptionMesh: THREE.Mesh
+  private normalMap: THREE.Texture
+  private grain: THREE.Texture
+
+  constructor(private world: World) {
+    this.group.add(this.dynamic)
+
+    // Water ripple normal map (tileable, procedural).
+    const S = 128
+    const height = new Float32Array(S * S)
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const u = (x / S) * Math.PI * 2
+        const v = (y / S) * Math.PI * 2
+        height[y * S + x] = Math.sin(u * 3 + Math.sin(v * 2) * 1.3) * 0.5 + Math.sin(v * 4 + Math.cos(u * 3) * 1.1) * 0.35 + Math.sin((u + v) * 5) * 0.15
+      }
+    }
+    const nd = new Uint8Array(S * S * 4)
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const dx = height[y * S + ((x + 1) % S)] - height[y * S + ((x + S - 1) % S)]
+        const dy = height[((y + 1) % S) * S + x] - height[((y + S - 1) % S) * S + x]
+        const n = new THREE.Vector3(-dx * 1.2, -dy * 1.2, 1).normalize()
+        const i = (y * S + x) * 4
+        nd[i] = (n.x * 0.5 + 0.5) * 255
+        nd[i + 1] = (n.y * 0.5 + 0.5) * 255
+        nd[i + 2] = (n.z * 0.5 + 0.5) * 255
+        nd[i + 3] = 255
+      }
+    }
+    this.normalMap = new THREE.DataTexture(nd, S, S, THREE.RGBAFormat)
+    this.normalMap.wrapS = this.normalMap.wrapT = THREE.RepeatWrapping
+    this.normalMap.repeat.set(world.width / 6, world.height / 6)
+    this.normalMap.magFilter = THREE.LinearFilter
+    this.normalMap.minFilter = THREE.LinearMipmapLinearFilter
+    this.normalMap.generateMipmaps = true
+    this.normalMap.needsUpdate = true
+
+    // Fine speckle so big flat tiles don't look like vinyl.
+    const gc = document.createElement('canvas')
+    gc.width = gc.height = 128
+    const g = gc.getContext('2d')!
+    const img = g.createImageData(128, 128)
+    for (let i = 0; i < 128 * 128; i++) {
+      const v = 205 + Math.floor(Math.random() * 50)
+      img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v
+      img.data[i * 4 + 3] = 255
+    }
+    g.putImageData(img, 0, 0)
+    this.grain = new THREE.CanvasTexture(gc)
+    this.grain.wrapS = this.grain.wrapT = THREE.RepeatWrapping
+    this.grain.repeat.set(world.width * 1.5, world.height * 1.5)
+    this.grain.colorSpace = THREE.SRGBColorSpace
+
+    this.waterMaterial = new THREE.MeshStandardMaterial({
+      color: 0x2c5a60,
+      roughness: 0.06,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.84,
+      envMapIntensity: 2.6,
+      normalMap: this.normalMap,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+    })
+
+    const w = world.width
+    const h = world.height
+    this.corruptionData = new Uint8Array(w * h * 4)
+    this.fogData = new Uint8Array(w * h * 4)
+    this.corruptionTex = this.makeDataTexture(this.corruptionData, w, h)
+    this.fogTex = this.makeDataTexture(this.fogData, w, h)
+    const planeGeo = new THREE.PlaneGeometry(w, h)
+    planeGeo.rotateX(-Math.PI / 2)
+    planeGeo.translate(w / 2, 0, h / 2)
+    this.corruptionMesh = new THREE.Mesh(planeGeo, new THREE.MeshBasicMaterial({ map: this.corruptionTex, transparent: true, depthWrite: false }))
+    this.corruptionMesh.position.y = 0.04
+    this.corruptionMesh.renderOrder = 1
+    this.fogMesh = new THREE.Mesh(planeGeo, new THREE.MeshBasicMaterial({ map: this.fogTex, transparent: true, depthWrite: false }))
+    this.fogMesh.position.y = 0.55
+    this.fogMesh.renderOrder = 3
+    this.group.add(this.corruptionMesh, this.fogMesh)
+
+    // The wide moor beyond the map, as four bands around it (a full plane would hide
+    // the lake beds), fading into the fog.
+    const moorMat = new THREE.MeshStandardMaterial({ color: 0x3a4a30, roughness: 1 })
+    const band = (x0: number, z0: number, x1: number, z1: number): void => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), moorMat)
+      m.rotation.x = -Math.PI / 2
+      m.position.set((x0 + x1) / 2, -0.03, (z0 + z1) / 2)
+      m.receiveShadow = true
+      this.group.add(m)
+    }
+    const R = 450
+    band(-R, -R, w + R, 0)
+    band(-R, h, w + R, h + R)
+    band(-R, 0, 0, h)
+    band(w, 0, w + R, h)
+
+    this.rebuild()
+  }
+
+  private makeDataTexture(data: Uint8Array, w: number, h: number): THREE.DataTexture {
+    const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat)
+    t.magFilter = THREE.LinearFilter
+    t.minFilter = THREE.LinearFilter
+    t.colorSpace = THREE.SRGBColorSpace
+    t.needsUpdate = true
+    return t
+  }
+
+  private isWater(t: TileType | undefined): boolean {
+    return t === TileType.WATER || t === TileType.BRACKISH_WATER
+  }
+
+  // Rebuilt only when the map's tile types change (permanent blight, brackish water).
+  private rebuild(): void {
+    this.dynamic.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (m.geometry) m.geometry.dispose()
+    })
+    this.dynamic.clear()
+
+    const { width: W, height: H } = this.world
+    setWarpClearance(this.world)
+    const type = (x: number, y: number): TileType | undefined => tileType(this.world, x, y) as TileType | undefined
+
+    // --- smooth land layer: shared corner vertices so meadow colour blends softly ---
+    const cw = W + 1
+    const ch = H + 1
+    const colors = new Float32Array(cw * ch * 3)
+    const positions = new Float32Array(cw * ch * 3)
+    const tmp = new THREE.Color()
+    for (let cy = 0; cy < ch; cy++) {
+      for (let cx = 0; cx < cw; cx++) {
+        const i = cy * cw + cx
+        positions[i * 3] = cx
+        positions[i * 3 + 1] = 0
+        positions[i * 3 + 2] = cy
+        // Average blight / water proximity over the four tiles touching this corner.
+        let blight = 0
+        let wet = 0
+        for (const [dx, dy] of [[-1, -1], [0, -1], [-1, 0], [0, 0]]) {
+          const t = type(cx + dx, cy + dy)
+          if (t === TileType.BLIGHTED) blight += 0.25
+          if (this.isWater(t)) wet += 0.25
+        }
+        const n = valueNoise(cx * 0.22, cy * 0.22) * 0.65 + valueNoise(cx * 0.9 + 40, cy * 0.9) * 0.35
+        tmp.copy(GRASS_DARK).lerp(GRASS_LIGHT, n)
+        tmp.lerp(GRASS_DEAD, Math.max(0, valueNoise(cx * 0.15 + 90, cy * 0.15) - 0.55) * 1.2)
+        tmp.lerp(BLIGHT, blight * 0.85)
+        tmp.lerp(BANK, wet * 0.7)
+        colors[i * 3] = tmp.r
+        colors[i * 3 + 1] = tmp.g
+        colors[i * 3 + 2] = tmp.b
+      }
+    }
+    const indices: number[] = []
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (this.isWater(type(x, y))) continue
+        const a = y * cw + x
+        indices.push(a, a + cw, a + 1, a + 1, a + cw, a + cw + 1)
+      }
+    }
+    const landGeo = new THREE.BufferGeometry()
+    landGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    landGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    landGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((positions.length / 3) * 2).map((_, i) => (i % 2 === 0 ? positions[(i >> 1) * 3] / W : positions[(i >> 1) * 3 + 2] / H)), 2))
+    landGeo.setIndex(indices)
+    landGeo.computeVertexNormals()
+    const land = new THREE.Mesh(landGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: this.grain }))
+    land.receiveShadow = true
+    this.dynamic.add(land)
+
+    // --- roads and paths: crisp raised quads with a darker curb ---
+    const roadPos: number[] = []
+    const roadCol: number[] = []
+    const curbPos: number[] = []
+    // Road quads are subdivided and every corner is pushed through roadWarp, so the
+    // carriageway bends and its edges are a little ragged instead of ruler-straight.
+    const warped = (arr: number[], x: number, z: number, y: number): void => {
+      const w = roadWarp(x, z)
+      arr.push(x + w.dx, y, z + w.dz)
+    }
+    const quad = (arr: number[], x: number, z: number, y: number, s: number, ox = 0, oz = 0): void => {
+      const x0 = x + ox
+      const z0 = z + oz
+      warped(arr, x0, z0, y)
+      warped(arr, x0, z0 + s, y)
+      warped(arr, x0 + s, z0, y)
+      warped(arr, x0 + s, z0, y)
+      warped(arr, x0, z0 + s, y)
+      warped(arr, x0 + s, z0 + s, y)
+    }
+    const plainQuad = (arr: number[], x: number, z: number, y: number, s: number): void => {
+      arr.push(x, y, z, x, y, z + s, x + s, y, z, x + s, y, z, x, y, z + s, x + s, y, z + s)
+    }
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const t = type(x, y)
+        if (t !== TileType.ROAD && t !== TileType.PATH) continue
+        for (let sy = 0; sy < 2; sy++) {
+          for (let sx = 0; sx < 2; sx++) {
+            quad(curbPos, x - 0.05 + sx * 0.5, y - 0.05 + sy * 0.5, 0.012, 0.6)
+            quad(roadPos, x, y, 0.028, 0.5, sx * 0.5, sy * 0.5)
+            const j = hash2(x * 2 + sx, y * 2 + sy)
+            if (t === TileType.ROAD) tmp.copy(ROAD).lerp(ROAD_DARK, j * 0.9)
+            else tmp.copy(PATH).multiplyScalar(0.85 + j * 0.3)
+            for (let k = 0; k < 6; k++) roadCol.push(tmp.r, tmp.g, tmp.b)
+          }
+        }
+      }
+    }
+    void plainQuad
+    const mkMesh = (pos: number[], col: number[] | null, color: number): THREE.Mesh => {
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+      if (col) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+      g.computeVertexNormals()
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, vertexColors: !!col, roughness: 0.78 }))
+      m.receiveShadow = true
+      return m
+    }
+    if (curbPos.length) this.dynamic.add(mkMesh(curbPos, null, 0x2f2e2c))
+    if (roadPos.length) this.dynamic.add(mkMesh(roadPos, roadCol, 0xffffff))
+
+    // --- water: sunken bed, earthen banks, translucent surface ---
+    const bedPos: number[] = []
+    const wallPos: number[] = []
+    const surfPos: number[] = []
+    const brackPos: number[] = []
+    const depth = 0.28
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const t = type(x, y)
+        if (!this.isWater(t)) continue
+        plainQuad(bedPos, x, y, -depth, 1)
+        plainQuad(t === TileType.BRACKISH_WATER ? brackPos : surfPos, x, y, -0.07, 1)
+        const sides: [number, number, number[]][] = [
+          [-1, 0, [x, 0, y, x, 0, y + 1, x, -depth, y, x, -depth, y, x, 0, y + 1, x, -depth, y + 1]],
+          [1, 0, [x + 1, 0, y + 1, x + 1, 0, y, x + 1, -depth, y + 1, x + 1, -depth, y + 1, x + 1, 0, y, x + 1, -depth, y]],
+          [0, -1, [x + 1, 0, y, x, 0, y, x + 1, -depth, y, x + 1, -depth, y, x, 0, y, x, -depth, y]],
+          [0, 1, [x, 0, y + 1, x + 1, 0, y + 1, x, -depth, y + 1, x, -depth, y + 1, x + 1, 0, y + 1, x + 1, -depth, y + 1]],
+        ]
+        for (const [dx, dy, verts] of sides) if (!this.isWater(type(x + dx, y + dy))) wallPos.push(...verts)
+      }
+    }
+    if (bedPos.length) this.dynamic.add(mkMesh(bedPos, null, BED.getHex()))
+    if (wallPos.length) this.dynamic.add(mkMesh(wallPos, null, BANK.getHex()))
+    const addSurface = (pos: number[], color: number): void => {
+      if (!pos.length) return
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: pos.length / 3 }, (_, i) => [pos[i * 3], pos[i * 3 + 2]]).flat(), 2))
+      g.computeVertexNormals()
+      const m = new THREE.Mesh(g, this.waterMaterial.clone())
+      ;(m.material as THREE.MeshStandardMaterial).color.setHex(color)
+      ;(m.material as THREE.MeshStandardMaterial).normalMap = this.normalMap
+      m.userData.water = true
+      m.receiveShadow = true
+      this.dynamic.add(m)
+    }
+    addSurface(surfPos, 0x2c5a60)
+    addSurface(brackPos, 0x56602a)
+
+    // --- trees and ground clutter, instanced ---
+    const treeTiles: [number, number][] = []
+    const grassTiles: [number, number][] = []
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const t = type(x, y)
+        if (t === TileType.TREE) treeTiles.push([x, y])
+        else if (t === TileType.GRASS && hash2(x + 7, y + 3) < 0.28) grassTiles.push([x, y])
+      }
+    }
+    const dummy = new THREE.Object3D()
+    const col = new THREE.Color()
+    const instanced = (geos: THREE.BufferGeometry[], placements: { x: number; z: number; s: number; r: number; v: number }[], castShadow: boolean): void => {
+      geos.forEach((geo, gi) => {
+        const mine = placements.filter((p) => p.v % geos.length === gi)
+        if (!mine.length) return
+        const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), mine.length)
+        mine.forEach((p, i) => {
+          dummy.position.set(p.x, 0, p.z)
+          dummy.rotation.set(0, p.r, 0)
+          dummy.scale.setScalar(p.s)
+          dummy.updateMatrix()
+          mesh.setMatrixAt(i, dummy.matrix)
+          const j = 0.82 + hash2(Math.floor(p.x * 7), Math.floor(p.z * 7)) * 0.3
+          mesh.setColorAt(i, col.setRGB(j, j, j))
+        })
+        mesh.castShadow = castShadow
+        mesh.receiveShadow = true
+        this.dynamic.add(mesh)
+      })
+    }
+    const treeVariants = [gnarledTree(1), gnarledTree(2), gnarledTree(3), spruce(1), spruce(2)]
+    instanced(
+      treeVariants,
+      treeTiles.map(([x, y]) => {
+        const hv = hashString(`${x},${y}`)
+        return { x: x + 0.5 + (hash2(x, y) - 0.5) * 0.4, z: y + 0.5 + (hash2(y, x) - 0.5) * 0.4, s: 1.0 + hash2(x + 1, y + 1) * 0.7, r: hash2(x + 2, y) * 6.28, v: hv % 5 }
+      }),
+      true
+    )
+    const clutter = grassTiles.map(([x, y]) => ({ x: x + hash2(x, y + 11), z: y + hash2(x + 5, y), s: 0.7 + hash2(y, x + 3) * 0.7, r: hash2(x, y + 2) * 6.28, v: hash2(x + 9, y + 9) < 0.18 ? 1 : 0 }))
+    instanced([tuft(), rocks()], clutter, false)
+
+    this.baked = this.world.tiles.map((row) => row.map((t) => t.type))
+    this.corruptionSig = ''
+  }
+
+  update(elapsedSec: number, darkness: number, storm: number): void {
+    // Rebuild on a permanent tile change.
+    let dirty = false
+    if (this.baked) {
+      outer: for (let y = 0; y < this.world.height; y++) {
+        const row = this.baked[y]
+        for (let x = 0; x < this.world.width; x++) {
+          if (row[x] !== this.world.tiles[y][x].type) {
+            dirty = true
+            break outer
+          }
+        }
+      }
+    }
+    if (dirty) this.rebuild()
+
+    // Water drift.
+    this.normalMap.offset.set((elapsedSec * 0.012) % 1, (elapsedSec * 0.008) % 1)
+    void darkness
+    void storm
+
+    // Corruption + fog textures, rewritten only when a tile's value changed.
+    const W = this.world.width
+    let sig = 0
+    let count = 0
+    for (let y = 0; y < this.world.height; y++) {
+      for (let x = 0; x < W; x++) {
+        const c = this.world.tiles[y][x].corruption
+        if (c) {
+          count++
+          sig += c * (1 + ((x * 31 + y * 17) % 13))
+        }
+      }
+    }
+    const key = `${count}:${sig.toFixed(4)}`
+    if (key !== this.corruptionSig) {
+      this.corruptionSig = key
+      this.corruptionData.fill(0)
+      this.fogData.fill(0)
+      for (let y = 0; y < this.world.height; y++) {
+        for (let x = 0; x < W; x++) {
+          const tile = this.world.tiles[y][x]
+          const i = (y * W + x) * 4
+          const water = this.isWater(tile.type)
+          // Empty tiles carry the tint colour too, so linear filtering never fringes dark.
+          this.corruptionData[i] = water ? 0x58 : 0x7a
+          this.corruptionData[i + 1] = water ? 0x62 : 0x3a
+          this.corruptionData[i + 2] = water ? 0x2c : 0x8a
+          this.fogData[i] = 0xb4
+          this.fogData[i + 1] = 0xc4
+          this.fogData[i + 2] = 0xb8
+          const c = tile.corruption
+          if (!c) continue
+          const alpha = Math.min(0.85, 0.15 + c * 0.7) * (water ? 1 : 0.75)
+          this.corruptionData[i + 3] = Math.round(alpha * 255)
+          if (c >= 0.5) this.fogData[i + 3] = Math.round((c - 0.5) * 0.7 * 255)
+        }
+      }
+      this.corruptionTex.needsUpdate = true
+      this.fogTex.needsUpdate = true
+    }
+  }
+}
