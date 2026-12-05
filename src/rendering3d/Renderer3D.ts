@@ -225,6 +225,7 @@ export class Renderer3D implements GameRenderer {
       this.eventVis.setEvent((ev?.kind as WorldEventKind | undefined) ?? null, ev?.level ?? 0)
       this.eventVis.update(dt, t, this.focus, visibleTiles * 0.62)
       this.terrain?.setEvent(this.eventVis.look.kind, this.eventVis.look.level)
+      this.terrain?.setDetail(visibleTiles)
       this.wetness.update(dt, t, snap.weather.condition, this.focus, visibleTiles * 0.62)
       this.terrain?.setWet(this.wetness.wet, this.wetness.puddle)
       this.atmosphere.update(dt, t, this.focus, visibleTiles * 0.62, snap.dayNight, snap.weather.condition, 0, this.eventVis.look)

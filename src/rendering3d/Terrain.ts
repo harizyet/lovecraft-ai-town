@@ -660,26 +660,43 @@ export class Terrain {
     }
     const dummy = new THREE.Object3D()
     const col = new THREE.Color()
-    const instanced = (geos: THREE.BufferGeometry[], placements: { x: number; z: number; s: number; r: number; v: number }[], castShadow: boolean): void => {
+    // Scenery is split into square cells, one instanced mesh per variant per cell, so a cell
+    // that is off screen (or outside the shadow camera) is skipped whole by the frustum test.
+    // One big mesh per variant would always be "visible" and every tree would be drawn.
+    const CELL = 15
+    const instanced = (geos: THREE.BufferGeometry[], placements: { x: number; z: number; s: number; r: number; v: number }[], castShadow: boolean, detail = false): void => {
       geos.forEach((geo, gi) => {
         const mine = placements.filter((p) => p.v % geos.length === gi)
         if (!mine.length) return
         const im = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true })
         im.userData.wetGloss = 0.5
         this.liveMats.push(im)
-        const mesh = new THREE.InstancedMesh(geo, im, mine.length)
-        mine.forEach((p, i) => {
-          dummy.position.set(p.x, groundHeight(p.x, p.z) - 0.02, p.z)
-          dummy.rotation.set(0, p.r, 0)
-          dummy.scale.setScalar(p.s)
-          dummy.updateMatrix()
-          mesh.setMatrixAt(i, dummy.matrix)
-          const j = 0.82 + hash2(Math.floor(p.x * 7), Math.floor(p.z * 7)) * 0.3
-          mesh.setColorAt(i, col.setRGB(j, j, j))
-        })
-        mesh.castShadow = castShadow
-        mesh.receiveShadow = true
-        this.dynamic.add(mesh)
+        const cells = new Map<string, typeof mine>()
+        for (const p of mine) {
+          const key = `${Math.floor(p.x / CELL)},${Math.floor(p.z / CELL)}`
+          const list = cells.get(key)
+          if (list) list.push(p)
+          else cells.set(key, [p])
+        }
+        for (const group of cells.values()) {
+          const mesh = new THREE.InstancedMesh(geo, im, group.length)
+          group.forEach((p, i) => {
+            dummy.position.set(p.x, groundHeight(p.x, p.z) - 0.02, p.z)
+            dummy.rotation.set(0, p.r, 0)
+            dummy.scale.setScalar(p.s)
+            dummy.updateMatrix()
+            mesh.setMatrixAt(i, dummy.matrix)
+            const j = 0.82 + hash2(Math.floor(p.x * 7), Math.floor(p.z * 7)) * 0.3
+            mesh.setColorAt(i, col.setRGB(j, j, j))
+          })
+          mesh.computeBoundingSphere() // so the cell can be culled
+          mesh.castShadow = castShadow
+          mesh.receiveShadow = true
+          mesh.matrixAutoUpdate = false // static
+          mesh.userData.detail = detail // fine detail that is dropped when the camera is far out
+          mesh.userData.shadowLod = castShadow // trees stop casting shadows from far out
+          this.dynamic.add(mesh)
+        }
       })
     }
     const treeVariants = [gnarledTree(1), gnarledTree(2), gnarledTree(3), spruce(1), spruce(2)]
@@ -720,7 +737,7 @@ export class Terrain {
     }
     instanced(treeVariants, placements, true)
     const clutter = grassTiles.map(([x, y]) => ({ x: x + hash2(x, y + 11), z: y + hash2(x + 5, y), s: 0.7 + hash2(y, x + 3) * 0.7, r: hash2(x, y + 2) * 6.28, v: hash2(x + 9, y + 9) < 0.18 ? 1 : 0 }))
-    instanced([tuft(), rocks()], clutter, false)
+    instanced([tuft(), rocks()], clutter, false, true)
 
     // --- rocks: outcrops on steep ground, scattered boulders, stones along the shore ---
     const rockGeos = [boulder(1), boulder(2), boulder(3), boulder(4)]
@@ -765,7 +782,7 @@ export class Terrain {
     }
     void solid
     instanced(rockGeos, rockPlace, true)
-    instanced([reeds()], reedPlace, false)
+    instanced([reeds()], reedPlace, false, true)
 
     // lily pads drifting on the lakes
     const padGeo = colored(new THREE.CircleGeometry(0.17, 7), 0x3f5a2e)
@@ -844,6 +861,10 @@ export class Terrain {
       }
     }
 
+    this.dynamic.traverse((o) => {
+      if (o.userData.detail) o.visible = this.detailOn
+      if (o.userData.shadowLod) o.castShadow = this.detailOn
+    })
     this.baked = this.world.tiles.map((row) => row.map((t) => t.type))
     this.corruptionSig = ''
   }
@@ -926,6 +947,18 @@ export class Terrain {
     this.puddleLevel = puddle
     this.puddleMesh.visible = puddle > 0.02
     ;(this.puddleMesh.material as THREE.MeshStandardMaterial).opacity = Math.min(0.9, puddle * 0.95)
+  }
+
+  // Level of detail: from far out, grass tufts, pebbles and reeds are specks; skip them.
+  private detailOn = true
+  setDetail(visibleTiles: number): void {
+    const on = this.detailOn ? visibleTiles < 40 : visibleTiles < 34
+    if (on === this.detailOn) return
+    this.detailOn = on
+    this.dynamic.traverse((o) => {
+      if (o.userData.detail) o.visible = on
+      if (o.userData.shadowLod) o.castShadow = on
+    })
   }
 
   setEvent(kind: string | null, level: number): void {
