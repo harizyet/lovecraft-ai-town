@@ -289,6 +289,8 @@ export interface DecisionTrigger {
   eventId?: string
   rumourId?: string
   targetAgentId?: string
+  // task_complete only: the action of the block that just ended.
+  completedAction?: string
   propheticTask?: import('@/ai/AIProvider').PropheticTask
   causationIds: string[]
 }

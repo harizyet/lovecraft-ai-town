@@ -1179,14 +1179,14 @@ export class AgentManager {
 
   // Villagers waiting for the model (a decision is queued or being retried),
   // plus the provider's own timing. Null when the provider reports none.
-  public getLLMLoad(): { waiting: number; capacity: number; performance: LLMPerformanceStats } | null {
+  public getLLMLoad(): { waiting: number; capacity: number; autopilot: number; performance: LLMPerformanceStats } | null {
     const performance = this.aiProvider?.getPerformanceStats?.()
     if (!performance) return null
     let waiting = 0
     for (const status of this.decisionEngine.state.llmRequestStatuses.values()) {
       if (status === 'pending' || status === 'retrying') waiting++
     }
-    return { waiting, capacity: this.decisionEngine.state.maxSharedLLMRequests, performance }
+    return { waiting, capacity: this.decisionEngine.state.maxSharedLLMRequests, autopilot: this.decisionEngine.state.autopilotDecisions, performance }
   }
 
   public getLLMRequestStatuses(): Record<string, LLMRequestStatus> {

@@ -533,6 +533,7 @@ export class ScheduleSystem {
         : undefined
       this.deps.enqueueDecision(agentId, {
         type: 'task_complete',
+        completedAction: active.action.action,
         description: investigationFinding ?? `${agent.state.name} completed the ${active.action.action} block: ${active.action.reasoning}`,
         causationIds: [active.eventId],
       })
