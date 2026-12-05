@@ -84,8 +84,10 @@ export function createDecisionEngineState(): DecisionEngineState {
     llmRequestInFlight: false,
     sharedLLMRequests: 0,
     // vLLM batches concurrent sequences, so a few requests in flight cost far less than
-    // the same requests one after another. ?llmConcurrency=1 restores strictly serial.
-    maxSharedLLMRequests: Math.max(1, Math.min(8, Number(new URLSearchParams(window.location.search).get('llmConcurrency')) || 3)),
+    // the same requests one after another (measured on the MS-01: 7.7 schedules/min at 3 in
+    // flight, 18/min at 8). Browsers allow 6 connections per host over HTTP/1.1, so 6 is the
+    // useful ceiling; the rest of vLLM's slots stay free for Reachy. ?llmConcurrency=1 = serial.
+    maxSharedLLMRequests: Math.max(1, Math.min(8, Number(new URLSearchParams(window.location.search).get('llmConcurrency')) || 6)),
     queryEpoch: 0,
     llmQueryStats: { made: 0, successful: 0 },
     processedEventIds: new Set(),
