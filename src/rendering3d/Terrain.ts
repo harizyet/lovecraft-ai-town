@@ -152,7 +152,7 @@ function reeds(): THREE.BufferGeometry {
   return mergeGeometries(parts)!
 }
 
-const CORR_PX = 8 // texture pixels per tile for the corruption overlay
+const CORR_PX = 12 // texture pixels per tile for the corruption overlay
 
 export interface TerrainUniforms {
   time: { value: number }
@@ -776,11 +776,11 @@ export class Terrain {
             const glowR = 150 + hot * 105
             const glowG = 50 + hot * 40
             const glowB = 255 - hot * 190
-            const k = ridge < 1 ? 1 : (1 - (ridge - 1) / 1.6) * 0.5
+            const k = ridge < 0.55 ? 1 : ridge < 1.2 ? 1 - smoothstep(0.55, 1.2, ridge) * 0.5 : (1 - smoothstep(1.2, 2.6, ridge)) * 0.5
             r = r + (glowR - r) * k
             g = g + (glowG - g) * k
             b = b + (glowB - b) * k
-            a = Math.max(a, k * (ridge < 1 ? 1 : 0.7) * Math.min(1, c * 1.6))
+            a = Math.max(a, k * Math.min(1, c * 1.6))
           }
         }
         d[o] = r

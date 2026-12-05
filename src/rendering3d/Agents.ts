@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { AgentState, EmotionalState, WeatherCondition } from '@/types'
 import { World } from '@/world/World'
-import { box, cyl, cone, sphere, mat, hashString, tint, roadWarp, groundHeight, standHeight } from './util'
+import { box, cyl, cone, sphere, mat, hashString, tint, roadWarp, groundHeight, standHeight, glowTexture } from './util'
 import { TileType } from '@/types'
 import { isOpenAir } from './Buildings'
 
@@ -89,6 +89,7 @@ export class AgentView {
   private arrow: THREE.Mesh
   private gemMat = new THREE.MeshBasicMaterial({ color: 0x999999 })
   private demonLight?: THREE.PointLight
+  private demonSigil?: THREE.Mesh
   private kind = ''
   private lastX = 0
   private lastZ = 0
@@ -148,6 +149,7 @@ export class AgentView {
       this.root.remove(this.demonLight)
       this.demonLight = undefined
     }
+    this.demonSigil = undefined
     if (agent.demon) this.buildDemon()
     else this.buildPerson(agent, job)
   }
@@ -326,8 +328,8 @@ export class AgentView {
   }
 
   private buildDemon(): void {
-    this.body.scale.setScalar(1.0)
-    this.height = 2.5
+    this.body.scale.setScalar(1.7)
+    this.height = 2.5 * 1.7
     const skin = new THREE.MeshStandardMaterial({ color: 0x6b0f0f, roughness: 0.6, emissive: 0x330000, flatShading: true })
     const dark = new THREE.MeshStandardMaterial({ color: 0x140606, roughness: 0.7, flatShading: true })
     const torso = new THREE.Mesh(new THREE.LatheGeometry([[0, 0.5], [0.55, 0.5], [0.5, 1.0], [0.42, 1.55], [0.3, 1.9], [0, 1.95]].map(([x, y]) => new THREE.Vector2(x, y)), 8), skin)
@@ -372,6 +374,46 @@ export class AgentView {
       w.rotation.set(0, 0, sx * 1.1)
       this.body.add(w)
     }
+    // A hellish presence: a burning halo, and a sigil seared into the ground that turns slowly.
+    const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xff3a14, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.75, fog: false }))
+    aura.scale.set(5.5, 5.5, 1)
+    aura.position.y = 1.5
+    this.body.add(aura)
+    const sig = document.createElement('canvas')
+    sig.width = sig.height = 256
+    const g = sig.getContext('2d')!
+    g.translate(128, 128)
+    g.strokeStyle = '#ff5a2a'
+    g.lineWidth = 5
+    g.shadowColor = '#ff2a00'
+    g.shadowBlur = 14
+    g.beginPath()
+    g.arc(0, 0, 118, 0, Math.PI * 2)
+    g.stroke()
+    g.lineWidth = 3
+    g.beginPath()
+    g.arc(0, 0, 100, 0, Math.PI * 2)
+    g.stroke()
+    g.beginPath()
+    for (let i = 0; i < 6; i++) {
+      const a = ((i * 2) % 5) * ((Math.PI * 2) / 5) - Math.PI / 2
+      if (i === 0) g.moveTo(Math.cos(a) * 100, Math.sin(a) * 100)
+      else g.lineTo(Math.cos(a) * 100, Math.sin(a) * 100)
+    }
+    g.stroke()
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2
+      g.beginPath()
+      g.moveTo(Math.cos(a) * 104, Math.sin(a) * 104)
+      g.lineTo(Math.cos(a) * 116, Math.sin(a) * 116)
+      g.stroke()
+    }
+    const sigTex = new THREE.CanvasTexture(sig)
+    sigTex.colorSpace = THREE.SRGBColorSpace
+    this.demonSigil = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 4.6), new THREE.MeshBasicMaterial({ map: sigTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }))
+    this.demonSigil.rotation.x = -Math.PI / 2
+    this.demonSigil.position.y = 0.05
+    this.body.add(this.demonSigil)
     this.demonLight = new THREE.PointLight(0xff3a10, 4, 7, 2)
     this.demonLight.position.y = 1.6
     this.root.add(this.demonLight)
@@ -467,6 +509,7 @@ export class AgentView {
     this.gem.position.y = this.height + 0.28 + Math.sin(t * 2.5 + this.seed) * 0.05
     this.gem.rotation.y = t * 1.8
     if (this.demonLight) this.demonLight.intensity = 3.5 + Math.sin(t * 9 + this.seed) * 0.8
+    if (this.demonSigil) this.demonSigil.rotation.z = t * 0.35
   }
 
   // Indoors: shrink away through the door instead of popping.
