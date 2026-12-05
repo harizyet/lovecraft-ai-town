@@ -625,10 +625,10 @@ export class ScheduleSystem {
 
       const active = this.state.activeBlocks.get(agent.state.id)
       if (active && ['sleep', 'flee', 'attack'].includes(active.action.action)) continue
-      // Sleep and food take priority over a trip to the apothecary; once
-      // those needs are satisfied this re-fires on a later tick and sends
-      // them to heal.
-      if (agent.state.needs.energy < 90 || agent.state.needs.hunger > 40) continue
+      // Only complete exhaustion takes priority over a trip to the apothecary. Hunger no
+      // longer does: a starving villager is exactly the one who needs treatment, and the
+      // apothecary's care is how they recover while they find food.
+      if (agent.state.needs.energy < 20) continue
 
       const apothecary = this.deps.findBuildingOfType(agent, 'apothecary')
       if (!apothecary) continue
