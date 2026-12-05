@@ -386,7 +386,10 @@ function carveRoads(world: HeightWorld, data: Float32Array, cw: number, W: numbe
   }
   pts.forEach((p, i) => (p.p = smooth[i]))
   // 3. pull the ground within reach of each lane toward its profile
-  const R = 2.3
+  pullToProfile(data, cw, W, H, pts, 2.3, 0.85)
+}
+
+function pullToProfile(data: Float32Array, cw: number, W: number, H: number, pts: { x: number; z: number; p: number }[], R: number, inner: number): void {
   const next = data.slice()
   for (let cy = 0; cy <= H; cy++) {
     for (let cx = 0; cx <= W; cx++) {
@@ -396,7 +399,7 @@ function carveRoads(world: HeightWorld, data: Float32Array, cw: number, W: numbe
       for (const p of pts) {
         if (Math.abs(p.x - cx) > R || Math.abs(p.z - cy) > R) continue
         const d = Math.hypot(p.x - cx, p.z - cy)
-        const w = 1 - smoothstep(0.85, R, d)
+        const w = 1 - smoothstep(inner, R, d)
         if (w <= 0) continue
         wmax = Math.max(wmax, w)
         sw += w
@@ -410,6 +413,103 @@ function carveRoads(world: HeightWorld, data: Float32Array, cw: number, W: numbe
   }
   data.set(next)
 }
+
+// Brooks. Each one rises on a hill and runs downhill (steepest descent on a smoothed copy of
+// the ground) until it reaches a lake, the map edge or the village. The ground along it is
+// levelled into a shallow channel at a steadily falling height, so it really does flow.
+let STREAMS: { x: number; z: number }[][] = []
+export function getStreams(): { x: number; z: number }[][] {
+  return STREAMS
+}
+
+function traceStreams(world: HeightWorld, data: Float32Array, cw: number, W: number, H: number, waterD: Float32Array): void {
+  STREAMS = []
+  const sm = data.slice()
+  for (let pass = 0; pass < 3; pass++) {
+    const src = sm.slice()
+    for (let cy = 1; cy < H; cy++) {
+      for (let cx = 1; cx < W; cx++) {
+        let sum = 0
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) sum += src[(cy + dy) * cw + cx + dx]
+        sm[cy * cw + cx] = sum / 9
+      }
+    }
+  }
+  const nearBuilding = (x: number, z: number): boolean => {
+    for (const b of world.buildings.values()) {
+      if (x > b.position.x - 1.6 && x < b.position.x + b.size.x + 1.6 && z > b.position.y - 1.6 && z < b.position.y + b.size.y + 1.6) return true
+    }
+    return false
+  }
+  const cands: { x: number; y: number; h: number }[] = []
+  for (let cy = 4; cy < H - 3; cy++) {
+    for (let cx = 4; cx < W - 3; cx++) {
+      const h = sm[cy * cw + cx]
+      if (h > 0.8 && waterD[cy * cw + cx] > 1.5 && !nearBuilding(cx, cy)) cands.push({ x: cx, y: cy, h })
+    }
+  }
+  cands.sort((a, b) => b.h - a.h)
+  const sources: { x: number; y: number }[] = []
+  for (const c of cands) {
+    if (sources.length >= 3) break
+    if (sources.every((s) => Math.hypot(s.x - c.x, s.y - c.y) > 16)) sources.push(c)
+  }
+  for (const src of sources) {
+    let cx = src.x
+    let cy = src.y
+    const path: { x: number; z: number }[] = [{ x: cx, z: cy }]
+    const seen = new Set<number>([cy * cw + cx])
+    for (let step = 0; step < 110; step++) {
+      let best = -1
+      let bestScore = Infinity
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue
+          const nx = cx + dx
+          const ny = cy + dy
+          if (nx < 1 || ny < 1 || nx >= W || ny >= H) continue
+          const ni = ny * cw + nx
+          if (seen.has(ni)) continue
+          // lowest neighbour, with a little noise so brooks wander instead of ruling straight lines
+          const score = sm[ni] + (hash2(nx * 3 + step, ny * 7) - 0.5) * 0.12 + (dx && dy ? 0.015 : 0)
+          if (score < bestScore) {
+            bestScore = score
+            best = ni
+          }
+        }
+      }
+      if (best < 0 || sm[best] > sm[cy * cw + cx] + 0.02) break
+      cx = best % cw
+      cy = (best / cw) | 0
+      seen.add(best)
+      if (nearBuilding(cx, cy)) break
+      path.push({ x: cx, z: cy })
+      if ((waterD[best] < 1.2 && path.length >= 14) || cx <= 1 || cy <= 1 || cx >= W - 1 || cy >= H - 1) break
+    }
+    if (path.length < 7) continue
+    // round the corners (chaikin) so the course curves
+    let line = path
+    for (let it = 0; it < 3; it++) {
+      const out: { x: number; z: number }[] = [line[0]]
+      for (let i = 0; i < line.length - 1; i++) {
+        const a = line[i]
+        const b = line[i + 1]
+        out.push({ x: a.x * 0.75 + b.x * 0.25, z: a.z * 0.75 + b.z * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, z: a.z * 0.25 + b.z * 0.75 })
+      }
+      out.push(line[line.length - 1])
+      line = out
+    }
+    STREAMS.push(line)
+    // profile: the smoothed ground along the course, never rising, a hair below the banks
+    let level = Infinity
+    const prof = line.map((q) => {
+      level = Math.min(level, groundHeightOn(sm, cw, W, H, q.x, q.z))
+      return { x: q.x, z: q.z, p: Math.max(0.02, level - 0.08) }
+    })
+    pullToProfile(data, cw, W, H, prof, 1.7, 0.6)
+  }
+}
+
 
 // Bilinear-ish lookup used before the field is published (same triangle split).
 function groundHeightOn(data: Float32Array, cw: number, W: number, H: number, x: number, z: number): number {
@@ -475,6 +575,7 @@ export function setHeightField(world: HeightWorld): void {
       data[cy * cw + cx] = Math.max(waterD[cy * cw + cx] < 1 ? 0 : -0.05, h)
     }
   }
+  traceStreams(world, data, cw, W, H, waterD)
   // Roads: cut a corridor along the (warped) lane at a smooth, gently graded height, so
   // a road climbs a hill the way a real one does instead of following every bump.
   carveRoads(world, data, cw, W, H)
