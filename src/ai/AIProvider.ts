@@ -49,6 +49,27 @@ function voteSchema(choices: string[]): object {
 const COURT_VOTE_SCHEMA = voteSchema(['absolve', 'exile', 'execute'])
 const POLICY_VOTE_SCHEMA = voteSchema(['support', 'oppose'])
 
+export interface NarrativeText {
+  title: string
+  description: string
+  question: string
+  passed: string
+  rejected: string
+}
+
+const NARRATIVE_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string' },
+    description: { type: 'string' },
+    question: { type: 'string' },
+    passed: { type: 'string' },
+    rejected: { type: 'string' },
+  },
+  required: ['title', 'description', 'question', 'passed', 'rejected'],
+  additionalProperties: false,
+}
+
 // Blocks are positional tuples ["HH:MM", durationMinutes, action, target, emotionalState]:
 // repeating six JSON keys and a reasoning sentence per block made a schedule ~680 output
 // tokens; the tuple form is ~410 for a full day (~12s on the local vLLM host).
@@ -141,6 +162,7 @@ export interface AIProvider {
   respondToDeity(agentName: string, prompt: string): Promise<string>
   voteOnPolicy(agentName: string, prompt: string): Promise<Omit<PolicyVote, 'agentId'>>
   generatePoliticalEventText(prompt: string): Promise<{ question: string; description: string }>
+  generateNarrativeText(prompt: string): Promise<NarrativeText>
   commentOnCourtOutcome(agentName: string, prompt: string): Promise<string>
   interpretDivineRevelation(agentName: string, prompt: string): Promise<PropheticInterpretation>
   generateDailyPropheticClaim(agentName: string, prompt: string): Promise<string>
@@ -1059,6 +1081,43 @@ Return ONLY valid JSON: {"forbidden": true|false, "severity": 0-100, "category":
       choice: rawChoice,
       statement: String(parsed.statement || 'I have nothing further to add.').slice(0, 400),
       reasoning: String(parsed.reasoning || 'Based on my own interests and the village\'s needs.').slice(0, 400),
+    }
+  }
+
+  // Writes the text of a world event or a faction plot. The mechanics are fixed by the game; the
+  // model supplies the story around them.
+  public async generateNarrativeText(prompt: string): Promise<NarrativeText> {
+    if (!this.available) throw new Error('LLM not available')
+    this.queryStats.made++
+    const response = await this.postStructured(
+      {
+        model: this.config.model,
+        messages: [
+          {
+            role: 'system',
+            content: `You are the chronicler of a small New England hill village in the 1920s, in the shadow of something old and wrong. You write the story around events whose mechanics are already decided. Return ONLY valid JSON: {"title":"a short evocative title","description":"two or three grounded sentences describing what is happening","question":"a single yes/no question the village assembly will vote on, or an empty string if no vote","passed":"one sentence: what the village does if the vote passes","rejected":"one sentence: what happens if it is voted down"}. Use only the facts and names you are given; invent no new people.`,
+          },
+          { role: 'user', content: prompt },
+        ],
+        temperature: this.config.dialogueTemperature,
+        stream: false,
+      },
+      'narrative_text',
+      NARRATIVE_SCHEMA
+    )
+    if (!response.ok) throw new Error(`LLM error: ${response.status}`)
+    const data = await response.json()
+    const parsed = this.parseJSONObject(String(data.choices?.[0]?.message?.content ?? '{}'))
+    const title = String(parsed.title ?? '').trim().slice(0, 80)
+    const description = String(parsed.description ?? '').trim().slice(0, 500)
+    if (!title || !description) throw new Error('[AI] Narrative text incomplete')
+    this.queryStats.successful++
+    return {
+      title,
+      description,
+      question: String(parsed.question ?? '').trim().slice(0, 200),
+      passed: String(parsed.passed ?? '').trim().slice(0, 300),
+      rejected: String(parsed.rejected ?? '').trim().slice(0, 300),
     }
   }
 

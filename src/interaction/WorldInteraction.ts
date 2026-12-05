@@ -1,3 +1,4 @@
+import { worldConditions } from '@/agent/WorldConditions'
 import { Agent } from '@/agent/Agent'
 import { World } from '@/world/World'
 import { ActionType, BuildingType, SimulationEvent, TileType } from '@/types'
@@ -240,7 +241,7 @@ export class WorldInteraction {
       case BuildingType.RESTAURANT:
       case BuildingType.TAVERN:
         return () => {
-          agent.state.needs.hunger = Math.max(0, agent.state.needs.hunger - 25)
+          agent.state.needs.hunger = Math.max(0, agent.state.needs.hunger - 25 * worldConditions.foodRelief)
           agent.state.needs.social = Math.min(100, agent.state.needs.social + 15)
         }
 
@@ -274,7 +275,7 @@ export class WorldInteraction {
       case BuildingType.MARKET:
       case BuildingType.FARM:
         return () => {
-          agent.state.needs.hunger = Math.max(0, agent.state.needs.hunger - 15)
+          agent.state.needs.hunger = Math.max(0, agent.state.needs.hunger - 15 * worldConditions.foodRelief)
         }
 
       default:

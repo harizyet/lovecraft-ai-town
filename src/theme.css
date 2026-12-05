@@ -395,3 +395,14 @@ html.mobile #world-hud {
   font-style: italic;
   color: #d98a9a !important;
 }
+
+#world-hud .hud-crisis {
+  margin: -2px 0 8px;
+  padding: 4px 8px;
+  text-align: center;
+  font-size: 13px;
+  font-style: italic;
+  color: #f0c27a;
+  background: rgba(140, 70, 20, 0.25);
+  border: 1px solid rgba(184, 120, 58, 0.5);
+}

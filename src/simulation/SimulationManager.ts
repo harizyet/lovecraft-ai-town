@@ -777,6 +777,7 @@ export class SimulationManager {
         llmQueries,
         llmLoad: this.agentManager?.getLLMLoad() ?? null,
         loadThrottle: this.loadThrottle,
+        crisis: this.agentManager?.getNarrativeStatus() ?? '',
       })
 
       this.debugUpdateTimer += delta

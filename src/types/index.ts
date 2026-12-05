@@ -451,7 +451,10 @@ export interface PolicyVote {
   reasoning: string
 }
 
-export type PolicyEffect = 'wealth' | 'outlaw_cult' | 'outlaw_investigator' | 'outlaw_examiner' | 'propose_alderman'
+export type PolicyEffect = 'wealth' | 'outlaw_cult' | 'outlaw_investigator' | 'outlaw_examiner' | 'propose_alderman' | 'narrative'
+
+// How each political camp is expected to lean on a world-event vote.
+export type CampStance = 'support' | 'oppose' | 'split'
 
 export interface PolicyProposal {
   id: string
@@ -467,6 +470,9 @@ export interface PolicyProposal {
   targetOutsiderName?: string
   targetLeaderAgentId?: string
   targetLeaderName?: string
+  // World events (famine, drought...): see NarrativeSystem.
+  narrativeEventId?: string
+  narrativeStances?: { gentry: CampStance; commons: CampStance }
 }
 
 export interface PolicySession {
@@ -497,6 +503,8 @@ export interface PolicySession {
   resolution?: string
   beneficiaryAgentIds?: string[]
   outlawedAgentIds?: string[]
+  narrativeEventId?: string
+  narrativeStances?: { gentry: CampStance; commons: CampStance }
 }
 
 export type ForbiddenKnowledgeCategory =
@@ -576,7 +584,7 @@ export interface Rumour {
   timelineSummary?: string
 }
 
-export type StoryMomentKind = 'cult_formed' | 'prophet_appointed' | 'demon_created' | 'priest_corrupted' | 'cult_leader_corrupted' | 'church_corrupted' | 'flock_corrupted' | 'first_cultist_recruited' | 'believer_poached' | 'deity_ability_first_used' | 'land_corrupted' | 'eldritch_blight' | 'forbidden_relic_created' | 'deity_relic_created' | 'alderman_named' | 'investigator_called' | 'examiner_called' | 'investigator_killed' | 'examiner_killed' | 'only_cultists_survive' | 'cult_leader_sole_survivor' | 'cults_extinguished' | 'cult_scheme_relic_planted' | 'cult_scheme_influence_spread'
+export type StoryMomentKind = 'cult_formed' | 'prophet_appointed' | 'demon_created' | 'priest_corrupted' | 'cult_leader_corrupted' | 'church_corrupted' | 'flock_corrupted' | 'first_cultist_recruited' | 'believer_poached' | 'deity_ability_first_used' | 'land_corrupted' | 'eldritch_blight' | 'forbidden_relic_created' | 'deity_relic_created' | 'alderman_named' | 'investigator_called' | 'examiner_called' | 'investigator_killed' | 'examiner_killed' | 'only_cultists_survive' | 'cult_leader_sole_survivor' | 'cults_extinguished' | 'cult_scheme_relic_planted' | 'cult_scheme_influence_spread' | 'world_event' | 'faction_plot'
 
 export interface StoryMoment {
   id: string
