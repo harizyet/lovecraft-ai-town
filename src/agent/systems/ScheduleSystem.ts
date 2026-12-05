@@ -52,9 +52,10 @@ export class ScheduleSystem {
   }
 
   ensureDailyPlans(): void {
-    if (!this.deps.aiProvider?.isAvailable() || this.deps.isLLMRequestInFlight() || this.deps.story.hasPendingNarrations()) return
+    if (!this.deps.aiProvider?.isAvailable() || !this.deps.canStartSharedLLMRequest() || this.deps.story.hasPendingNarrations()) return
 
     for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive && !candidate.state.demon)) {
+      if (!this.deps.canStartSharedLLMRequest()) return
       const isKnight = agent.state.currentJob === 'Knight' || agent.state.outsider?.kind === 'knight'
       if (isKnight) continue
       if (this.state.dailySchedules.has(agent.state.id) || this.deps.pendingDecisions.has(agent.state.id)) continue
@@ -91,7 +92,7 @@ export class ScheduleSystem {
         console.log(`[AgentManager] Planned ${repairedBlocks.length} blocks for ${agent.state.name} on day ${plannedDay}`)
       })()
 
-      this.deps.setLLMRequestInFlight(true)
+      this.deps.beginSharedLLMRequest()
       this.state.pendingActivityLabels.set(agent.state.id, 'planning the day')
       this.deps.pendingDecisions.set(agent.state.id, promise)
       promise
@@ -101,9 +102,8 @@ export class ScheduleSystem {
         .finally(() => {
           this.deps.pendingDecisions.delete(agent.state.id)
           this.state.pendingActivityLabels.delete(agent.state.id)
-          this.deps.setLLMRequestInFlight(false)
+          this.deps.endSharedLLMRequest()
         })
-      return
     }
   }
 
