@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TileType } from '@/types'
 import { World } from '@/world/World'
+import { cobbleTextures, dirtTextures, vergeTexture } from './PathTextures'
 import { hash2, valueNoise, mulberry, hashString, tileType, roadWarp, setWarpClearance, setHeightField, groundHeight, heightAtCorner, forestDensity, getStreams, BRIDGE_LIFT } from './util'
 
 // Ground, water, trees and the creeping-corruption layer. Palette is deliberately
@@ -187,6 +188,9 @@ export class Terrain {
   corruptionMesh: THREE.Mesh
   private normalMap: THREE.Texture
   private grain: THREE.Texture
+  private cobbleTex = cobbleTextures()
+  private dirtTex = dirtTextures()
+  private vergeTex = vergeTexture()
   private corruptionGeo!: THREE.PlaneGeometry
   private fogGeo!: THREE.PlaneGeometry
   version = 0 // bumped whenever the ground is rebuilt, so things standing on it can re-seat
@@ -435,47 +439,81 @@ export class Terrain {
     land.receiveShadow = true
     this.dynamic.add(land)
 
-    // --- roads and paths: crisp raised quads with a darker curb ---
-    const roadPos: number[] = []
-    const roadCol: number[] = []
-    const curbPos: number[] = []
-    // Road quads are subdivided and every corner is pushed through roadWarp, so the
-    // carriageway bends and its edges are a little ragged instead of ruler-straight.
-    const warped = (arr: number[], x: number, z: number, y: number): void => {
+    // --- roads (cobbles) and paths (packed earth): textured quads on a worn verge ---
+    // Every corner is pushed through roadWarp so the carriageway bends and its edges are a
+    // little ragged. The texture is mapped in world space, so stones run on across tiles.
+    type Surf = { pos: number[]; uv: number[]; col: number[] }
+    const cobble: Surf = { pos: [], uv: [], col: [] }
+    const earth: Surf = { pos: [], uv: [], col: [] }
+    const vergePos: number[] = []
+    const vergeUv: number[] = []
+    const TEX = 3 // tiles per texture repeat
+    const corner = (x: number, z: number, y: number): [number, number, number, number, number] => {
       const w = roadWarp(x, z)
-      arr.push(x + w.dx, groundHeight(x + w.dx, z + w.dz) + y, z + w.dz)
+      const wx = x + w.dx
+      const wz = z + w.dz
+      return [wx, groundHeight(wx, wz) + y, wz, wx, wz]
     }
-    const quad = (arr: number[], x: number, z: number, y: number, s: number, ox = 0, oz = 0): void => {
-      const x0 = x + ox
-      const z0 = z + oz
-      warped(arr, x0, z0, y)
-      warped(arr, x0, z0 + s, y)
-      warped(arr, x0 + s, z0, y)
-      warped(arr, x0 + s, z0, y)
-      warped(arr, x0, z0 + s, y)
-      warped(arr, x0 + s, z0 + s, y)
+    const quadInto = (surf: Surf, x0: number, z0: number, s: number, y: number, tex: boolean): void => {
+      const c = [corner(x0, z0, y), corner(x0, z0 + s, y), corner(x0 + s, z0, y), corner(x0 + s, z0 + s, y)]
+      for (const i of [0, 1, 2, 2, 1, 3]) {
+        surf.pos.push(c[i][0], c[i][1], c[i][2])
+        if (tex) surf.uv.push(c[i][3] / TEX, c[i][4] / TEX)
+      }
     }
-    const plainQuad = (arr: number[], x: number, z: number, y: number, s: number): void => {
-      arr.push(x, y, z, x, y, z + s, x + s, y, z, x + s, y, z, x, y, z + s, x + s, y, z + s)
+    const vergeQuad = (x0: number, z0: number, s: number, y: number): void => {
+      const c = [corner(x0, z0, y), corner(x0, z0 + s, y), corner(x0 + s, z0, y), corner(x0 + s, z0 + s, y)]
+      const uvs = [[0, 0], [0, 1], [1, 0], [1, 1]]
+      for (const i of [0, 1, 2, 2, 1, 3]) {
+        vergePos.push(c[i][0], c[i][1], c[i][2])
+        vergeUv.push(uvs[i][0], uvs[i][1])
+      }
     }
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const t = type(x, y)
         if (t !== TileType.ROAD && t !== TileType.PATH) continue
         const lift = this.world.tiles[y][x].bridge ? BRIDGE_LIFT : 0
+        const surf = t === TileType.ROAD ? cobble : earth
         for (let sy = 0; sy < 2; sy++) {
           for (let sx = 0; sx < 2; sx++) {
-            quad(curbPos, x - 0.05 + sx * 0.5, y - 0.05 + sy * 0.5, 0.02 + lift, 0.6)
-            quad(roadPos, x, y, 0.045 + lift, 0.5, sx * 0.5, sy * 0.5)
+            if (!lift) vergeQuad(x - 0.25 + sx * 0.5, y - 0.25 + sy * 0.5, 1.0, 0.02)
+            quadInto(surf, x + sx * 0.5, y + sy * 0.5, 0.5, 0.045 + lift, true)
             const j = hash2(x * 2 + sx, y * 2 + sy)
-            if (t === TileType.ROAD) tmp.copy(ROAD).lerp(ROAD_DARK, j * 0.9)
-            else tmp.copy(PATH).multiplyScalar(0.85 + j * 0.3)
-            for (let k = 0; k < 6; k++) roadCol.push(tmp.r, tmp.g, tmp.b)
+            const shade = 0.86 + j * 0.2 // a little patchiness from tile to tile
+            for (let k = 0; k < 6; k++) surf.col.push(shade, shade, shade)
           }
         }
       }
     }
-    void plainQuad
+    const mkSurface = (surf: Surf, textures: { map: THREE.Texture; bump: THREE.Texture }, rough: number, bump: number): THREE.Mesh | null => {
+      if (!surf.pos.length) return null
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.Float32BufferAttribute(surf.pos, 3))
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(surf.uv, 2))
+      g.setAttribute('color', new THREE.Float32BufferAttribute(surf.col, 3))
+      g.computeVertexNormals()
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: textures.map, bumpMap: textures.bump, bumpScale: bump, vertexColors: true, roughness: rough }))
+      m.receiveShadow = true
+      return m
+    }
+    const cobbleMesh = mkSurface(cobble, this.cobbleTex, 0.85, 2.2)
+    const earthMesh = mkSurface(earth, this.dirtTex, 0.95, 1.4)
+    if (cobbleMesh) this.dynamic.add(cobbleMesh)
+    if (earthMesh) this.dynamic.add(earthMesh)
+    if (vergePos.length) {
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.Float32BufferAttribute(vergePos, 3))
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(vergeUv, 2))
+      g.computeVertexNormals()
+      const vm = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: this.vergeTex, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }))
+      vm.receiveShadow = true
+      vm.renderOrder = 0.5
+      this.dynamic.add(vm)
+    }
+    const plainQuad = (arr: number[], x: number, z: number, y: number, s: number): void => {
+      arr.push(x, y, z, x, y, z + s, x + s, y, z, x + s, y, z, x, y, z + s, x + s, y, z + s)
+    }
     const mkMesh = (pos: number[], col: number[] | null, color: number): THREE.Mesh => {
       const g = new THREE.BufferGeometry()
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
@@ -485,8 +523,6 @@ export class Terrain {
       m.receiveShadow = true
       return m
     }
-    if (curbPos.length) this.dynamic.add(mkMesh(curbPos, null, 0x2f2e2c))
-    if (roadPos.length) this.dynamic.add(mkMesh(roadPos, roadCol, 0xffffff))
 
     // Bridges: a low stone parapet along each side of the deck, and a fat post at each end.
     const rails: THREE.BufferGeometry[] = []
