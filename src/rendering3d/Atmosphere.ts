@@ -73,7 +73,7 @@ export class Atmosphere {
     scene.environmentIntensity = 0.3
     pm.dispose()
     this.rainN = lowPower ? 1400 : 3200
-    this.shadowSize = lowPower ? 1024 : 2048
+    this.shadowSize = lowPower ? 512 : 2048
 
     this.fog = new THREE.FogExp2(0x8d9ba3, 0.01)
     scene.fog = this.fog
@@ -157,7 +157,7 @@ export class Atmosphere {
     this.beams.visible = false
     scene.add(this.beams)
 
-    this.lampLightCount = lowPower ? 3 : 6
+    this.lampLightCount = lowPower ? 2 : 6
     scene.add(this.lampGroup)
   }
 
