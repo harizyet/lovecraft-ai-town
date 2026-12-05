@@ -21,7 +21,9 @@ const SHEETS: SheetSpec[] = [
   { id: 'conversation-panel', label: 'Log' },
 ]
 
-const MOBILE_QUERY = '(max-width: 820px), (max-height: 480px) and (pointer: coarse)'
+// Phones, and the larger touch screens too (a foldable opened out is about 880 CSS px wide, far too
+// narrow for the desktop layout's side panels).
+const MOBILE_QUERY = '(max-width: 820px), (max-width: 1100px) and (pointer: coarse), (max-height: 480px) and (pointer: coarse)'
 
 export function initMobileLayout(): void {
   const query = window.matchMedia(MOBILE_QUERY)

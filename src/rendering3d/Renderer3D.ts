@@ -10,6 +10,7 @@ import { AgentsLayer, DoorState } from './Agents'
 import { groundHeight } from './util'
 import { EventVisuals, WorldEventKind } from './EventVisuals'
 import { Wetness } from './Wetness'
+import { showRendererNotice } from '@/rendering/RendererNotice'
 import { Labels } from './Labels'
 import { glowTexture } from './util'
 
@@ -54,17 +55,34 @@ export class Renderer3D implements GameRenderer {
 
   constructor(container: HTMLElement, private world: World, private camera: Camera, config: SimulationConfig) {
     this.tile = config.tileSize
-    this.lowPower = window.matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).get('lowpower') === '1'
-    const shadows = new URLSearchParams(location.search).get('shadows') !== '0'
+    // `plain` is the retry after the full renderer failed to start: the simplest settings there are.
+    const plain = !!(window as unknown as { __r3dPlain?: boolean }).__r3dPlain
+    this.lowPower = plain || window.matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).get('lowpower') === '1'
+    const shadows = !plain && new URLSearchParams(location.search).get('shadows') !== '0'
 
-    this.gl = new THREE.WebGLRenderer({ antialias: !this.lowPower, powerPreference: 'high-performance', preserveDrawingBuffer: new URLSearchParams(location.search).get('capture') === '1' })
+    this.gl = new THREE.WebGLRenderer({ antialias: !this.lowPower, powerPreference: plain ? 'default' : 'high-performance', preserveDrawingBuffer: new URLSearchParams(location.search).get('capture') === '1' })
+    // A shader that fails to compile draws nothing, silently. Tell the player and remember it, so
+    // the next visit goes straight to the 2D map instead of a black screen.
+    this.gl.debug.onShaderError = (gl, program, vertexShader, fragmentShader) => {
+      const log = (gl.getShaderInfoLog(fragmentShader) || gl.getShaderInfoLog(vertexShader) || gl.getProgramInfoLog(program) || '').split('\n')[0]
+      try {
+        sessionStorage.setItem('r3dFailed', '1')
+      } catch {
+        // ignore
+      }
+      showRendererNotice(`The 3D view hit a graphics error on this device (${log.slice(0, 140)}). Reload to use the 2D map.`)
+    }
+    this.canvas = this.gl.domElement
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault()
+      showRendererNotice('The graphics context was lost (the device ran out of graphics memory). Reload the page to continue.')
+    })
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.lowPower ? 1.5 : 2))
     this.gl.shadowMap.enabled = shadows
     this.gl.shadowMap.type = THREE.PCFSoftShadowMap
     this.gl.toneMapping = THREE.ACESFilmicToneMapping
     this.gl.toneMappingExposure = 1.02
     this.gl.outputColorSpace = THREE.SRGBColorSpace
-    this.canvas = this.gl.domElement
     this.canvas.id = 'gameCanvas'
     container.appendChild(this.canvas)
 
