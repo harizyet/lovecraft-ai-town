@@ -7,22 +7,28 @@ import { RawSchemeProposal } from '@/agent/systems/SchemeValidator'
 const ACTION_VALUES = ['move', 'talk', 'work', 'investigate', 'interrogate', 'call_inquisitor', 'rest', 'sleep', 'attack', 'steal', 'destroy', 'help', 'flee', 'gather', 'eat', 'cry', 'idle', 'pray', 'conjure', 'summon', 'resurrect', 'heal', 'bless', 'curse', 'ritual', 'preach', 'invite_cult', 'build_shrine']
 const EMOTION_VALUES = ['happy', 'neutral', 'sad', 'angry', 'afraid', 'excited', 'tired', 'hungry', 'panicked', 'grieving', 'ambivalent', 'determined']
 
-const DECISION_SCHEMA = {
-  type: 'object',
-  properties: {
-    action: { type: 'string', enum: ACTION_VALUES },
-    target: { type: ['string', 'null'] },
-    // Length caps are enforced by the decoder, so they bound generation time (the dominant
-    // cost: a 9B model decodes ~1 token per 25ms) instead of relying on the prompt's "brief".
-    reasoning: { type: 'string', maxLength: 220 },
-    dialogue: { type: 'string', maxLength: 240 },
-    emotionalState: { type: 'string', enum: EMOTION_VALUES },
-    durationMinutes: { type: 'integer', minimum: 5, maximum: 240 },
-    justiceResponse: { type: 'string', enum: ['gossip', 'court', 'vigilante'] },
-  },
-  required: ['action', 'target', 'reasoning', 'dialogue', 'emotionalState'],
-  additionalProperties: false,
+// Decisions are ~80% of all LLM calls, so every output token counts. The decoder enforces the
+// length cap on reasoning (the prompt's "brief" averaged 158 characters), and justiceResponse
+// is only part of the schema for rumour prompts -- it is the only place DecisionEngine reads
+// it, yet the model wrote it on 109 of 117 calls.
+function decisionSchema(withJusticeResponse: boolean): object {
+  return {
+    type: 'object',
+    properties: {
+      action: { type: 'string', enum: ACTION_VALUES },
+      target: { type: ['string', 'null'] },
+      reasoning: { type: 'string', maxLength: 100 },
+      dialogue: { type: 'string', maxLength: 240 },
+      emotionalState: { type: 'string', enum: EMOTION_VALUES },
+      durationMinutes: { type: 'integer', minimum: 5, maximum: 240 },
+      ...(withJusticeResponse ? { justiceResponse: { type: 'string', enum: ['gossip', 'court', 'vigilante'] } } : {}),
+    },
+    required: ['action', 'target', 'reasoning', 'dialogue', 'emotionalState'],
+    additionalProperties: false,
+  }
 }
+const DECISION_SCHEMA = decisionSchema(false)
+const RUMOUR_DECISION_SCHEMA = decisionSchema(true)
 
 // Blocks are positional tuples ["HH:MM", durationMinutes, action, target, emotionalState]:
 // repeating six JSON keys and a reasoning sentence per block made a schedule ~680 output
@@ -346,7 +352,7 @@ export class LMStudioProvider implements AIProvider {
         stream: false,
       },
       'villager_decision',
-      DECISION_SCHEMA
+      prompt.includes('RUMOUR RESPONSE') ? RUMOUR_DECISION_SCHEMA : DECISION_SCHEMA
     )
 
     if (!response.ok) {
@@ -1373,7 +1379,7 @@ Your response must follow this exact format:
 {
   "action": "EXACTLY ONE of these values: move, talk, work, investigate, interrogate, call_inquisitor, rest, sleep, attack, steal, destroy, help, flee, gather, eat, cry, idle, pray, conjure, summon, resurrect, heal, bless, curse, ritual, preach, invite_cult, build_shrine",
   "target": "agent_name or building name or null. For 'move', specify a building name or person to walk toward. If null, you'll wander randomly.",
-  "reasoning": "brief explanation of why you chose this action",
+  "reasoning": "one short sentence (under 20 words) on why you chose this action",
   "dialogue": "what you say out loud (empty string if silent)",
   "emotionalState": "EXACTLY ONE of these values: happy, neutral, sad, angry, afraid, excited, tired, hungry, panicked, grieving, ambivalent, determined",
   "durationMinutes": "optional simulated duration from 5 to 240"
