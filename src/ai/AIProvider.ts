@@ -24,28 +24,27 @@ const DECISION_SCHEMA = {
   additionalProperties: false,
 }
 
+// Blocks are positional tuples [startMinute, durationMinutes, action, target, emotionalState]:
+// repeating six JSON keys and a reasoning sentence per block made a schedule ~680 output
+// tokens; the tuple form is ~230 for the same blocks (24s -> 10s on the local vLLM host).
 const SCHEDULE_SCHEMA = {
   type: 'object',
   properties: {
     blocks: {
       type: 'array',
       minItems: 1,
-      // ~80 output tokens per block at ~28ms each: block count is what a schedule costs.
       maxItems: 10,
       items: {
-        type: 'object',
-        properties: {
-          startMinute: { type: 'integer', minimum: 0, maximum: 1439 },
-          durationMinutes: { type: 'integer', minimum: 5, maximum: 480 },
-          action: { type: 'string', enum: ACTION_VALUES },
-          target: { type: ['string', 'null'] },
-          reasoning: { type: 'string', maxLength: 60 },
-          // No dialogue: a planned block has nothing to say yet; the decision made when
-          // the block starts writes the words.
-          emotionalState: { type: 'string', enum: EMOTION_VALUES },
-        },
-        required: ['startMinute', 'durationMinutes', 'action', 'target', 'reasoning', 'emotionalState'],
-        additionalProperties: false,
+        type: 'array',
+        prefixItems: [
+          { type: 'integer', minimum: 0, maximum: 1439 },
+          { type: 'integer', minimum: 5, maximum: 480 },
+          { type: 'string', enum: ACTION_VALUES },
+          { type: ['string', 'null'] },
+          { type: 'string', enum: EMOTION_VALUES },
+        ],
+        minItems: 5,
+        maxItems: 5,
       },
     },
   },
@@ -1413,9 +1412,13 @@ Your name is ${agentName}. Decide as ${agentName}.`
 
   private buildScheduleSystemPrompt(agentName: string): string {
     return `You are a villager planning one day in a small medieval village.
-Return ONLY valid JSON in this form: {"blocks":[...]}. Each block must contain:
-{"startMinute": 360, "durationMinutes": 60, "action": "move|talk|work|investigate|interrogate|call_inquisitor|rest|sleep|attack|steal|destroy|help|flee|gather|eat|cry|idle|pray|conjure|summon|resurrect|heal|bless|curse|ritual|preach|invite_cult|build_shrine", "target": "exact person/building name or null", "reasoning": "brief reason", "emotionalState": "happy|neutral|sad|angry|afraid|excited|tired|hungry|panicked|grieving|ambivalent|determined"}.
-Use at most 10 blocks and keep every "reasoning" under 10 words. startMinute is the minute after midnight (0-1439). Make a chronological, non-overlapping schedule covering the remainder of the day. Prefer meaningful blocks of 30-240 minutes so the simulation does not need constant decisions. Use only targets listed in the prompt. If your planning covers the night (20:00 to 06:00), you MUST schedule a continuous sleep block of at least 5-6 hours (300-360 minutes) at your home building.
+Return ONLY valid JSON in this form: {"blocks":[[360,60,"work","Smithy","neutral"],[420,30,"eat","Tavern","happy"]]}.
+Each block is [startMinute, durationMinutes, action, target, emotionalState]:
+- startMinute is the minute after midnight (0-1439); durationMinutes is 5-480.
+- action is one of: ${ACTION_VALUES.join(', ')}.
+- target is an exact person or building name from the prompt, or null.
+- emotionalState is one of: ${EMOTION_VALUES.join(', ')}.
+Use at most 10 blocks. Make a chronological, non-overlapping schedule covering the remainder of the day. Prefer meaningful blocks of 30-240 minutes so the simulation does not need constant decisions. Use only targets listed in the prompt. If your planning covers the night (20:00 to 06:00), you MUST schedule a continuous sleep block of at least 5-6 hours (300-360 minutes) at your home building.
 
 Your name is ${agentName}. Plan the day as ${agentName}.`
   }
@@ -1449,16 +1452,22 @@ Your name is ${agentName}. Plan the day as ${agentName}.`
     }
 
     const normalized = rawBlocks
-      .map((block, index): ScheduleBlock => ({
-        id: `block_${index}`,
-        startMinute: Math.max(0, Math.min(1439, Math.round(Number(block.startMinute) || 0))),
-        durationMinutes: this.normalizeDuration(block.durationMinutes),
-        action: this.normalizeAction(block.action || 'idle'),
-        target: block.target || null,
-        reasoning: block.reasoning || 'following the daily plan',
-        dialogue: block.dialogue || '',
-        emotionalState: this.normalizeEmotion(block.emotionalState || 'neutral'),
-      }))
+      .map((raw, index): ScheduleBlock => {
+        // Tuples are the prompted format; objects are accepted from servers or models that ignore it.
+        const block: Record<string, any> = Array.isArray(raw)
+          ? { startMinute: raw[0], durationMinutes: raw[1], action: raw[2], target: raw[3], emotionalState: raw[4] }
+          : raw
+        return {
+          id: `block_${index}`,
+          startMinute: Math.max(0, Math.min(1439, Math.round(Number(block.startMinute) || 0))),
+          durationMinutes: this.normalizeDuration(block.durationMinutes),
+          action: this.normalizeAction(String(block.action || 'idle')),
+          target: block.target || null,
+          reasoning: block.reasoning || 'following the daily plan',
+          dialogue: block.dialogue || '',
+          emotionalState: this.normalizeEmotion(String(block.emotionalState || 'neutral')),
+        }
+      })
       .sort((a, b) => a.startMinute - b.startMinute)
 
     let previousEnd = 0

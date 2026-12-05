@@ -375,13 +375,16 @@ export class SimulationManager {
   private updateLoadThrottle(now: number): void {
     if (now - this.loadThrottleCheckedAt < 500) return
     this.loadThrottleCheckedAt = now
-    const waiting = this.autoThrottle ? this.agentManager?.getLLMLoad()?.waiting ?? 0 : 0
+    const load = this.autoThrottle ? this.agentManager?.getLLMLoad() : null
+    const waiting = load?.waiting ?? 0
+    // Thresholds scale with the request pool: a full pool plus a short queue is normal.
+    const capacity = load?.capacity ?? 1
     const current = this.loadThrottle
     let target = current
-    if (waiting >= 10) target = 0.25
-    else if (waiting >= 6) target = Math.min(current, 0.5)
-    else if (waiting >= 3) target = Math.min(current, 0.75)
-    else if (waiting <= 1) target = 1
+    if (waiting >= capacity * 3) target = 0.25
+    else if (waiting >= capacity * 2) target = Math.min(current, 0.5)
+    else if (waiting >= capacity + 2) target = Math.min(current, 0.75)
+    else if (waiting <= capacity) target = 1
     // Slow quickly, recover gradually.
     this.loadThrottle = target < current ? target : Math.min(target, current + 0.05)
   }

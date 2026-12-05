@@ -54,7 +54,13 @@ export class ScheduleSystem {
   ensureDailyPlans(): void {
     if (!this.deps.aiProvider?.isAvailable() || !this.deps.canStartSharedLLMRequest() || this.deps.story.hasPendingNarrations()) return
 
-    for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive && !candidate.state.demon)) {
+    // Villagers who are awake and between blocks need a plan first; a sleeper can wait for
+    // the pool to clear, so a day rollover does not queue everyone behind the same wall.
+    const isSleeping = (id: string) => this.state.activeBlocks.get(id)?.action.action === 'sleep'
+    const planningOrder = this.deps.getAgents()
+      .filter((candidate) => candidate.state.alive && !candidate.state.demon)
+      .sort((a, b) => Number(isSleeping(a.state.id)) - Number(isSleeping(b.state.id)))
+    for (const agent of planningOrder) {
       if (!this.deps.canStartSharedLLMRequest()) return
       const isKnight = agent.state.currentJob === 'Knight' || agent.state.outsider?.kind === 'knight'
       if (isKnight) continue
