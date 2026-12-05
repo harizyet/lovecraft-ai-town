@@ -335,6 +335,97 @@ type HeightWorld = {
   buildings: Map<string, { position: { x: number; y: number }; size: { x: number; y: number } }>
 }
 
+
+const MAX_GRADE = 0.2 // rise per tile along a road (about 11 degrees)
+
+function carveRoads(world: HeightWorld, data: Float32Array, cw: number, W: number, H: number): void {
+  const pts: { x: number; z: number; tx: number; ty: number; p: number }[] = []
+  const at = new Map<string, number>()
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const ty = world.tiles[y]?.[x]?.type
+      if (ty !== 'road' && ty !== 'path') continue
+      const cx = x + 0.5
+      const cz = y + 0.5
+      const w = roadWarp(cx, cz)
+      const wx = Math.max(0.5, Math.min(W - 0.5, cx + w.dx))
+      const wz = Math.max(0.5, Math.min(H - 0.5, cz + w.dz))
+      at.set(`${x},${y}`, pts.length)
+      pts.push({ x: wx, z: wz, tx: x, ty: y, p: groundHeightOn(data, cw, W, H, wx, wz) })
+    }
+  }
+  if (!pts.length) return
+  // 1. smooth the profile along the roads (gaussian over nearby road tiles)
+  const smooth = pts.map((a) => {
+    let sw = 0
+    let sh = 0
+    for (const b of pts) {
+      const d2 = (a.tx - b.tx) ** 2 + (a.ty - b.ty) ** 2
+      if (d2 > 100) continue
+      const w = Math.exp(-d2 / 18)
+      sw += w
+      sh += w * b.p
+    }
+    return sh / sw
+  })
+  // 2. cap the gradient between neighbouring road tiles
+  for (let pass = 0; pass < 24; pass++) {
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i]
+      for (const [dx, dy] of [[1, 0], [0, 1]]) {
+        const j = at.get(`${a.tx + dx},${a.ty + dy}`)
+        if (j === undefined) continue
+        const diff = smooth[j] - smooth[i]
+        if (Math.abs(diff) > MAX_GRADE) {
+          const fix = (Math.abs(diff) - MAX_GRADE) / 2
+          smooth[i] += Math.sign(diff) * fix
+          smooth[j] -= Math.sign(diff) * fix
+        }
+      }
+    }
+  }
+  pts.forEach((p, i) => (p.p = smooth[i]))
+  // 3. pull the ground within reach of each lane toward its profile
+  const R = 2.3
+  const next = data.slice()
+  for (let cy = 0; cy <= H; cy++) {
+    for (let cx = 0; cx <= W; cx++) {
+      let wmax = 0
+      let sw = 0
+      let sp = 0
+      for (const p of pts) {
+        if (Math.abs(p.x - cx) > R || Math.abs(p.z - cy) > R) continue
+        const d = Math.hypot(p.x - cx, p.z - cy)
+        const w = 1 - smoothstep(0.85, R, d)
+        if (w <= 0) continue
+        wmax = Math.max(wmax, w)
+        sw += w
+        sp += w * p.p
+      }
+      if (wmax > 0) {
+        const i = cy * cw + cx
+        next[i] = data[i] + (sp / sw - data[i]) * wmax
+      }
+    }
+  }
+  data.set(next)
+}
+
+// Bilinear-ish lookup used before the field is published (same triangle split).
+function groundHeightOn(data: Float32Array, cw: number, W: number, H: number, x: number, z: number): number {
+  const fx = Math.max(0, Math.min(W - 0.0001, x))
+  const fz = Math.max(0, Math.min(H - 0.0001, z))
+  const x0 = Math.floor(fx)
+  const z0 = Math.floor(fz)
+  const u = fx - x0
+  const v = fz - z0
+  const a = data[z0 * cw + x0]
+  const b = data[z0 * cw + x0 + 1]
+  const c = data[(z0 + 1) * cw + x0]
+  const d = data[(z0 + 1) * cw + x0 + 1]
+  return u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v)
+}
+
 export const MAX_HILL = 3.4
 
 export function setHeightField(world: HeightWorld): void {
@@ -373,12 +464,15 @@ export function setHeightField(world: HeightWorld): void {
       const roll = (fbm(cx * 0.11 + 50, cy * 0.11 + 20) - 0.5) * 0.7
       let h = hills + roll + 0.35
       h *= smoothstep(0.5, 2, waterD[cy * cw + cx]) // lakes sit in flat ground
-      h *= 0.1 + 0.9 * smoothstep(0.6, 4.5, roadD[cy * cw + cx]) // roads keep to level ground, hills rise away from them
+      h *= 0.35 + 0.65 * smoothstep(0.6, 4.5, roadD[cy * cw + cx]) // hills ease off near roads, which are then graded below
       const edge = Math.min(cx, cy, W - cx, H - cy)
       h *= smoothstep(0, 5, edge) // fades into the moor at the border
       data[cy * cw + cx] = Math.max(waterD[cy * cw + cx] < 1 ? 0 : -0.05, h)
     }
   }
+  // Roads: cut a corridor along the (warped) lane at a smooth, gently graded height, so
+  // a road climbs a hill the way a real one does instead of following every bump.
+  carveRoads(world, data, cw, W, H)
   // Level a pad under every building, blended into the slope around it.
   for (const b of world.buildings.values()) {
     const x0 = b.position.x
