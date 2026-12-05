@@ -4,6 +4,7 @@ import { SimulationManager } from '@/simulation/SimulationManager'
 import { initMobileLayout } from '@/mobile/MobileLayout'
 import './theme.css'
 import { runDiag } from './diag'
+import { AStarPathfinder, doorOf, isClosedBuilding } from '@/utils/AStarPathfinder'
 
 // The browser calls the LLM directly, so the endpoint must be one the browser can
 // reach. The Proxmox deployment serves this app and proxies /v1/ to the MS-01's
@@ -32,7 +33,7 @@ if (new URLSearchParams(window.location.search).get('diag') === '1') {
 } else {
   const simulation = new SimulationManager(config)
   simulation.start()
-  if (new URLSearchParams(window.location.search).get('capture') === '1') Object.assign(window, { __sim: simulation })
+  if (new URLSearchParams(window.location.search).get('capture') === '1') Object.assign(window, { __sim: simulation, __nav: { doorOf, isClosedBuilding, AStarPathfinder } })
   initMobileLayout()
 
   console.log('AI Town Simulation started')
