@@ -331,7 +331,7 @@ function fbm(x: number, z: number): number {
 type HeightWorld = {
   width: number
   height: number
-  tiles: { type: string }[][]
+  tiles: { type: string; bridge?: boolean }[][]
   buildings: Map<string, { position: { x: number; y: number }; size: { x: number; y: number } }>
 }
 
@@ -344,7 +344,7 @@ function carveRoads(world: HeightWorld, data: Float32Array, cw: number, W: numbe
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const ty = world.tiles[y]?.[x]?.type
-      if (ty !== 'road' && ty !== 'path') continue
+      if ((ty !== 'road' && ty !== 'path') || world.tiles[y][x].bridge) continue
       const cx = x + 0.5
       const cz = y + 0.5
       const w = roadWarp(cx, cz)
@@ -536,6 +536,8 @@ export const MAX_HILL = 3.4
 export function setHeightField(world: HeightWorld): void {
   const W = world.width
   const H = world.height
+  BRIDGES.clear()
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (world.tiles[y]?.[x]?.bridge) BRIDGES.add(y * W + x)
   const cw = W + 1
   const ch = H + 1
   const t = (x: number, y: number): string | undefined => (x < 0 || y < 0 || x >= W || y >= H ? undefined : world.tiles[y]?.[x]?.type)
@@ -552,7 +554,7 @@ export function setHeightField(world: HeightWorld): void {
           const ty = t(cx + dx, cy + dy)
           if (!ty) continue
           const dist = Math.max(Math.abs(dx + 0.5), Math.abs(dy + 0.5)) - 0.5
-          if ((ty === 'water' || ty === 'brackish_water') && dist < wd) wd = dist
+          if ((ty === 'water' || ty === 'brackish_water' || world.tiles[cy + dy]?.[cx + dx]?.bridge) && dist < wd) wd = dist
           if ((ty === 'road' || ty === 'path') && dist < rd) rd = dist
         }
       }
@@ -611,6 +613,15 @@ export function setHeightField(world: HeightWorld): void {
   HF = data
   hfW = W
   hfH = H
+}
+
+const BRIDGES = new Set<number>()
+export const BRIDGE_LIFT = 0.14
+
+// Where a villager's feet go: the ground, or the deck of a bridge.
+export function standHeight(x: number, z: number): number {
+  const g = groundHeight(x, z)
+  return BRIDGES.has(Math.floor(z) * hfW + Math.floor(x)) ? g + BRIDGE_LIFT + 0.045 : g
 }
 
 // Height of the ground at a world position (tile units). Uses the same triangle split

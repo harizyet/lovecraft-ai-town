@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TileType } from '@/types'
 import { World } from '@/world/World'
-import { hash2, valueNoise, mulberry, hashString, tileType, roadWarp, setWarpClearance, setHeightField, groundHeight, heightAtCorner, forestDensity, getStreams } from './util'
+import { hash2, valueNoise, mulberry, hashString, tileType, roadWarp, setWarpClearance, setHeightField, groundHeight, heightAtCorner, forestDensity, getStreams, BRIDGE_LIFT } from './util'
 
 // Ground, water, trees and the creeping-corruption layer. Palette is deliberately
 // cold and damp: a New England hill town in late autumn, not a storybook meadow.
@@ -295,6 +295,12 @@ export class Terrain {
     return t === TileType.WATER || t === TileType.BRACKISH_WATER
   }
 
+  // Water, or a road laid across it (a bridge): both have the lake bed beneath.
+  private wetAt(x: number, y: number): boolean {
+    const tile = this.world.tiles[y]?.[x]
+    return !!tile && (this.isWater(tile.type) || !!tile.bridge)
+  }
+
   // Rebuilt only when the map's tile types change (permanent blight, brackish water).
   private rebuild(): void {
     this.dynamic.traverse((o) => {
@@ -359,7 +365,7 @@ export class Terrain {
     const indices: number[] = []
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
-        if (this.isWater(type(x, y))) continue
+        if (this.wetAt(x, y)) continue
         const a = y * cw + x
         indices.push(a, a + cw, a + 1, a + 1, a + cw, a + cw + 1)
       }
@@ -401,10 +407,11 @@ export class Terrain {
       for (let x = 0; x < W; x++) {
         const t = type(x, y)
         if (t !== TileType.ROAD && t !== TileType.PATH) continue
+        const lift = this.world.tiles[y][x].bridge ? BRIDGE_LIFT : 0
         for (let sy = 0; sy < 2; sy++) {
           for (let sx = 0; sx < 2; sx++) {
-            quad(curbPos, x - 0.05 + sx * 0.5, y - 0.05 + sy * 0.5, 0.02, 0.6)
-            quad(roadPos, x, y, 0.045, 0.5, sx * 0.5, sy * 0.5)
+            quad(curbPos, x - 0.05 + sx * 0.5, y - 0.05 + sy * 0.5, 0.02 + lift, 0.6)
+            quad(roadPos, x, y, 0.045 + lift, 0.5, sx * 0.5, sy * 0.5)
             const j = hash2(x * 2 + sx, y * 2 + sy)
             if (t === TileType.ROAD) tmp.copy(ROAD).lerp(ROAD_DARK, j * 0.9)
             else tmp.copy(PATH).multiplyScalar(0.85 + j * 0.3)
@@ -426,6 +433,32 @@ export class Terrain {
     if (curbPos.length) this.dynamic.add(mkMesh(curbPos, null, 0x2f2e2c))
     if (roadPos.length) this.dynamic.add(mkMesh(roadPos, roadCol, 0xffffff))
 
+    // Bridges: a low stone parapet along each side of the deck, and a fat post at each end.
+    const rails: THREE.BufferGeometry[] = []
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const tile = this.world.tiles[y][x]
+        if (!tile.bridge) continue
+        const alongX = this.world.tiles[y][x - 1]?.type === TileType.ROAD || this.world.tiles[y][x + 1]?.type === TileType.ROAD
+        const top = BRIDGE_LIFT + 0.05
+        for (const side of [0.07, 0.93]) {
+          const g = new THREE.BoxGeometry(alongX ? 1.02 : 0.1, 0.26, alongX ? 0.1 : 1.02)
+          g.translate(alongX ? x + 0.5 : x + side, top + 0.13, alongX ? y + side : y + 0.5)
+          rails.push(colored(g, 0x77736a))
+        }
+        // darker underside so the deck reads as a structure over the water
+        const under = new THREE.BoxGeometry(1, BRIDGE_LIFT + 0.2, 1)
+        under.translate(x + 0.5, (BRIDGE_LIFT - 0.2) / 2, y + 0.5)
+        rails.push(colored(under, 0x4a463e))
+      }
+    }
+    if (rails.length) {
+      const m = new THREE.Mesh(mergeGeometries(rails)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }))
+      m.castShadow = true
+      m.receiveShadow = true
+      this.dynamic.add(m)
+    }
+
     // --- water: sunken bed, earthen banks, translucent surface ---
     const bedPos: number[] = []
     const wallPos: number[] = []
@@ -435,7 +468,7 @@ export class Terrain {
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const t = type(x, y)
-        if (!this.isWater(t)) continue
+        if (!this.wetAt(x, y)) continue
         plainQuad(bedPos, x, y, -depth, 1)
         plainQuad(t === TileType.BRACKISH_WATER ? brackPos : surfPos, x, y, -0.07, 1)
         const sides: [number, number, number[]][] = [
@@ -444,7 +477,7 @@ export class Terrain {
           [0, -1, [x + 1, 0, y, x, 0, y, x + 1, -depth, y, x + 1, -depth, y, x, 0, y, x, -depth, y]],
           [0, 1, [x, 0, y + 1, x + 1, 0, y + 1, x, -depth, y + 1, x, -depth, y + 1, x + 1, 0, y + 1, x + 1, -depth, y + 1]],
         ]
-        for (const [dx, dy, verts] of sides) if (!this.isWater(type(x + dx, y + dy))) wallPos.push(...verts)
+        for (const [dx, dy, verts] of sides) if (!this.wetAt(x + dx, y + dy)) wallPos.push(...verts)
       }
     }
     if (bedPos.length) this.dynamic.add(mkMesh(bedPos, null, BED.getHex()))
