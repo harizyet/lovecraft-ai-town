@@ -175,7 +175,7 @@ export class Renderer3D implements GameRenderer {
       this.atmosphere.setCorruption(Math.min(1, corrupt / 250))
       void count
       this.atmosphere.update(dt, t, this.focus, visibleTiles * 0.62, snap.dayNight, snap.weather.condition)
-      const { anchors, dead } = this.agentsLayer.update(snap.agents, dt, t, this.selectedId)
+      const { anchors, dead } = this.agentsLayer.update(snap.agents, dt, t, this.selectedId, snap.weather.condition)
       for (const a of anchors) a.view.root.userData.agentId = a.agent.id
       for (const b of this.buildings.values()) b.tick?.(t, this.atmosphere.darkness)
       this.syncRelics(t)
