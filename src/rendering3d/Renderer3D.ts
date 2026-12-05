@@ -187,6 +187,13 @@ export class Renderer3D implements GameRenderer {
       let count = 0
       for (const row of this.world.tiles) for (const tile of row) if (tile.corruption) { corrupt += tile.corruption; count++ }
       this.atmosphere.setCorruption(Math.min(1, corrupt / 250))
+      // Collapse is about how much of the whole world has fallen, not a hot spot: it needs
+      // the average tile to be well over a third corrupted before it begins.
+      const meanCorruption = corrupt / Math.max(1, this.world.width * this.world.height)
+      const collapse = Math.max(0, Math.min(1, (meanCorruption - 0.3) / 0.6))
+      this.atmosphere.setCollapse(collapse * collapse * (3 - 2 * collapse))
+      this.terrain?.setCollapse(this.atmosphere.collapse)
+      this.applyCollapseLook(this.atmosphere.collapse)
       void count
       this.atmosphere.update(dt, t, this.focus, visibleTiles * 0.62, snap.dayNight, snap.weather.condition)
       const { anchors, dead } = this.agentsLayer.update(snap.agents, dt, t, this.selectedId, snap.weather.condition, this.doorStates())
@@ -235,6 +242,15 @@ export class Renderer3D implements GameRenderer {
   }
 
   // Buildings can be raised (cult shrines) or torn down during play.
+  private lastLook = -1
+  // The screen itself degrades: colour drains, the edges close in, blood-violet at the rim.
+  private applyCollapseLook(cl: number): void {
+    if (Math.abs(cl - this.lastLook) < 0.005) return
+    this.lastLook = cl
+    this.canvas.style.filter = cl > 0.01 ? `saturate(${(1 - cl * 0.45).toFixed(2)}) contrast(${(1 + cl * 0.12).toFixed(2)})` : ''
+    this.labels.root.style.setProperty('--collapse', cl.toFixed(3))
+  }
+
   private doorStates(): Map<string, DoorState> {
     const out = new Map<string, DoorState>()
     for (const [id, b] of this.buildings) out.set(id, b.door)

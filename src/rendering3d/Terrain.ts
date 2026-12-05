@@ -152,6 +152,8 @@ function reeds(): THREE.BufferGeometry {
   return mergeGeometries(parts)!
 }
 
+const CORR_PX = 8 // texture pixels per tile for the corruption overlay
+
 export interface TerrainUniforms {
   time: { value: number }
 }
@@ -161,9 +163,18 @@ export class Terrain {
   readonly waterMaterial: THREE.MeshStandardMaterial
   private dynamic = new THREE.Group()
   private baked: TileType[][] | null = null
-  private corruptionTex: THREE.DataTexture
+  private corruptionTex: THREE.CanvasTexture
+  private corruptionCanvas: HTMLCanvasElement
+  private corrVals: Float32Array
+  private corrWater: Uint8Array
+  private corrDirty = false
+  private lastPaint = -9
+  private collapse = 0
+  private appliedCollapse = -1
+  private landMat: THREE.MeshStandardMaterial | null = null
+  private liveMats: THREE.MeshStandardMaterial[] = []
+  private waterMats: THREE.MeshStandardMaterial[] = []
   private fogTex: THREE.DataTexture
-  private corruptionData: Uint8Array
   private fogData: Uint8Array
   private corruptionSig = ''
   fogMesh: THREE.Mesh
@@ -238,9 +249,17 @@ export class Terrain {
 
     const w = world.width
     const h = world.height
-    this.corruptionData = new Uint8Array(w * h * 4)
+    this.corrVals = new Float32Array(w * h)
+    this.corrWater = new Uint8Array(w * h)
+    this.corruptionCanvas = document.createElement('canvas')
+    this.corruptionCanvas.width = w * CORR_PX
+    this.corruptionCanvas.height = h * CORR_PX
     this.fogData = new Uint8Array(w * h * 4)
-    this.corruptionTex = this.makeDataTexture(this.corruptionData, w, h)
+    this.corruptionTex = new THREE.CanvasTexture(this.corruptionCanvas)
+    this.corruptionTex.colorSpace = THREE.SRGBColorSpace
+    this.corruptionTex.magFilter = THREE.LinearFilter
+    this.corruptionTex.minFilter = THREE.LinearFilter
+    this.corruptionTex.generateMipmaps = false
     this.fogTex = this.makeDataTexture(this.fogData, w, h)
     // These overlays follow the ground (one vertex per tile corner), so hills don't hide them.
     const drape = (): THREE.PlaneGeometry => {
@@ -376,7 +395,11 @@ export class Terrain {
     landGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((positions.length / 3) * 2).map((_, i) => (i % 2 === 0 ? positions[(i >> 1) * 3] / W : positions[(i >> 1) * 3 + 2] / H)), 2))
     landGeo.setIndex(indices)
     landGeo.computeVertexNormals()
-    const land = new THREE.Mesh(landGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: this.grain }))
+    this.landMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: this.grain })
+    this.liveMats = []
+    this.waterMats = []
+    this.appliedCollapse = -1
+    const land = new THREE.Mesh(landGeo, this.landMat)
     land.receiveShadow = true
     this.dynamic.add(land)
 
@@ -490,6 +513,8 @@ export class Terrain {
       g.computeVertexNormals()
       const m = new THREE.Mesh(g, this.waterMaterial.clone())
       ;(m.material as THREE.MeshStandardMaterial).color.setHex(color)
+      ;(m.material as THREE.MeshStandardMaterial).userData.base = color
+      this.waterMats.push(m.material as THREE.MeshStandardMaterial)
       ;(m.material as THREE.MeshStandardMaterial).normalMap = this.normalMap
       m.userData.water = true
       m.receiveShadow = true
@@ -514,7 +539,9 @@ export class Terrain {
       geos.forEach((geo, gi) => {
         const mine = placements.filter((p) => p.v % geos.length === gi)
         if (!mine.length) return
-        const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), mine.length)
+        const im = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true })
+        this.liveMats.push(im)
+        const mesh = new THREE.InstancedMesh(geo, im, mine.length)
         mine.forEach((p, i) => {
           dummy.position.set(p.x, groundHeight(p.x, p.z) - 0.02, p.z)
           dummy.rotation.set(0, p.r, 0)
@@ -681,6 +708,8 @@ export class Terrain {
         g.computeVertexNormals()
         const m = new THREE.Mesh(g, this.waterMaterial.clone())
         ;(m.material as THREE.MeshStandardMaterial).color.setHex(0x356c70)
+        ;(m.material as THREE.MeshStandardMaterial).userData.base = 0x356c70
+        this.waterMats.push(m.material as THREE.MeshStandardMaterial)
         ;(m.material as THREE.MeshStandardMaterial).normalMap = this.normalMap
         m.receiveShadow = true
         m.userData.stream = true
@@ -690,6 +719,90 @@ export class Terrain {
 
     this.baked = this.world.tiles.map((row) => row.map((t) => t.type))
     this.corruptionSig = ''
+  }
+
+  setCollapse(level: number): void {
+    this.collapse = level
+  }
+
+  // Ash-grey ground, ruptured by cracks that glow violet and then ember-red as the
+  // corruption deepens. The glow is unlit, so it stands out most at night.
+  private paintCorruption(): void {
+    const W = this.world.width
+    const H = this.world.height
+    const ctx = this.corruptionCanvas.getContext('2d')!
+    const cw = this.corruptionCanvas.width
+    const ch = this.corruptionCanvas.height
+    const img = ctx.createImageData(cw, ch)
+    const d = img.data
+    const val = (tx: number, ty: number): number => this.corrVals[Math.max(0, Math.min(H - 1, ty)) * W + Math.max(0, Math.min(W - 1, tx))]
+    const smoothstep = (a: number, b: number, x: number): number => {
+      const t = Math.max(0, Math.min(1, (x - a) / (b - a)))
+      return t * t * (3 - 2 * t)
+    }
+    for (let py = 0; py < ch; py++) {
+      const v = (py + 0.5) / CORR_PX
+      const ty = Math.floor(v - 0.5)
+      const fy = v - 0.5 - ty
+      for (let px = 0; px < cw; px++) {
+        const u = (px + 0.5) / CORR_PX
+        const tx = Math.floor(u - 0.5)
+        const fx = u - 0.5 - tx
+        const c = (val(tx, ty) * (1 - fx) + val(tx + 1, ty) * fx) * (1 - fy) + (val(tx, ty + 1) * (1 - fx) + val(tx + 1, ty + 1) * fx) * fy
+        const o = (py * cw + px) * 4
+        if (c < 0.02) {
+          d[o] = 30
+          d[o + 1] = 20
+          d[o + 2] = 38
+          d[o + 3] = 0
+          continue
+        }
+        const water = this.corrWater[Math.max(0, Math.min(H - 1, Math.floor(v))) * W + Math.max(0, Math.min(W - 1, Math.floor(u)))] === 1
+        let r = water ? 18 : 74
+        let g = water ? 10 : 58
+        let b = water ? 32 : 78
+        let a = (water ? Math.min(0.9, c * 1.4) : smoothstep(0.04, 0.9, c) * 0.58)
+        if (c > 0.26) {
+          // two sets of fissures; the second only opens up once things are truly bad
+          const n1 = valueNoise(u * 0.5 + 11.3, v * 0.5 + 4.7) * 0.62 + valueNoise(u * 1.3 + 3.1, v * 1.3 + 9.9) * 0.38
+          const n2 = valueNoise(u * 0.85 + 70.2, v * 0.85 + 31.4) * 0.7 + valueNoise(u * 2.1 + 8.8, v * 2.1 + 40.1) * 0.3
+          const w1 = 0.004 + 0.017 * Math.pow(c, 1.4)
+          const w2 = c > 0.55 ? 0.003 + 0.012 * Math.pow((c - 0.55) / 0.45, 1.2) : 0
+          const r1 = Math.abs(n1 - 0.5)
+          const r2 = w2 ? Math.abs(n2 - 0.5) : 9
+          const ridge = Math.min(r1 / w1, w2 ? r2 / w2 : 9)
+          if (ridge < 2.6) {
+            const hot = valueNoise(u * 0.3 + 90, v * 0.3 + 12)
+            const glowR = 150 + hot * 105
+            const glowG = 50 + hot * 40
+            const glowB = 255 - hot * 190
+            const k = ridge < 1 ? 1 : (1 - (ridge - 1) / 1.6) * 0.5
+            r = r + (glowR - r) * k
+            g = g + (glowG - g) * k
+            b = b + (glowB - b) * k
+            a = Math.max(a, k * (ridge < 1 ? 1 : 0.7) * Math.min(1, c * 1.6))
+          }
+        }
+        d[o] = r
+        d[o + 1] = g
+        d[o + 2] = b
+        d[o + 3] = Math.round(a * 255)
+      }
+    }
+    ctx.putImageData(img, 0, 0)
+    this.corruptionTex.needsUpdate = true
+  }
+
+  private applyCollapse(): void {
+    const cl = (this.appliedCollapse = this.collapse)
+    this.landMat?.color.setRGB(1 - cl * 0.22, 1 - cl * 0.3, 1 - cl * 0.2)
+    for (const m of this.liveMats) m.color.setRGB(1 - cl * 0.62, 1 - cl * 0.66, 1 - cl * 0.6)
+    const ink = new THREE.Color(0x150a1e)
+    for (const m of this.waterMats) {
+      m.color.setHex((m.userData.base as number) ?? 0x2c5a60).lerp(ink, cl * 0.92)
+      m.emissive.setHex(0x6a22a0)
+      m.emissiveIntensity = cl * 0.8
+    }
   }
 
   update(elapsedSec: number, darkness: number, storm: number): void {
@@ -730,29 +843,31 @@ export class Terrain {
     const key = `${count}:${sig.toFixed(4)}`
     if (key !== this.corruptionSig) {
       this.corruptionSig = key
-      this.corruptionData.fill(0)
       this.fogData.fill(0)
       for (let y = 0; y < this.world.height; y++) {
         for (let x = 0; x < W; x++) {
           const tile = this.world.tiles[y][x]
           const i = (y * W + x) * 4
-          const water = this.isWater(tile.type)
-          // Empty tiles carry the tint colour too, so linear filtering never fringes dark.
-          this.corruptionData[i] = water ? 0x58 : 0x7a
-          this.corruptionData[i + 1] = water ? 0x62 : 0x3a
-          this.corruptionData[i + 2] = water ? 0x2c : 0x8a
-          this.fogData[i] = 0xb4
-          this.fogData[i + 1] = 0xc4
+          this.corrVals[y * W + x] = tile.corruption ?? 0
+          this.corrWater[y * W + x] = this.isWater(tile.type) || tile.bridge ? 1 : 0
+          this.fogData[i] = 0xa8
+          this.fogData[i + 1] = 0x90
           this.fogData[i + 2] = 0xb8
           const c = tile.corruption
-          if (!c) continue
-          const alpha = Math.min(0.85, 0.15 + c * 0.7) * (water ? 1 : 0.75)
-          this.corruptionData[i + 3] = Math.round(alpha * 255)
-          if (c >= 0.5) this.fogData[i + 3] = Math.round((c - 0.5) * 0.7 * 255)
+          if (c && c >= 0.5) this.fogData[i + 3] = Math.round((c - 0.5) * 0.7 * 255)
         }
       }
-      this.corruptionTex.needsUpdate = true
       this.fogTex.needsUpdate = true
+      this.corrDirty = true
     }
+    // Painting the cracked, glowing overlay is the costly bit: at most about once a second.
+    if (this.corrDirty && elapsedSec - this.lastPaint > 1) {
+      this.corrDirty = false
+      this.lastPaint = elapsedSec
+      this.paintCorruption()
+    }
+
+    // The collapse look is applied to the shared materials only when it has moved.
+    if (Math.abs(this.collapse - this.appliedCollapse) > 0.004) this.applyCollapse()
   }
 }
