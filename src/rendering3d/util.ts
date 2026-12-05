@@ -426,6 +426,11 @@ function groundHeightOn(data: Float32Array, cw: number, W: number, H: number, x:
   return u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v)
 }
 
+// 0..1: how wooded a spot is. Woods form irregular stands, thicker towards their middle.
+export function forestDensity(x: number, z: number): number {
+  return smoothstep(0.45, 0.62, fbm(x * 0.07 + 21, z * 0.07 + 57))
+}
+
 export const MAX_HILL = 3.4
 
 export function setHeightField(world: HeightWorld): void {
