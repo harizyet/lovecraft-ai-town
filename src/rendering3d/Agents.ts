@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { AgentState, EmotionalState } from '@/types'
+import { AgentState, EmotionalState, WeatherCondition } from '@/types'
 import { World } from '@/world/World'
 import { box, cyl, cone, sphere, mat, hashString, tint, roadWarp } from './util'
 import { TileType } from '@/types'
@@ -102,10 +102,25 @@ export class AgentView {
   x = 0
   z = 0
   initialised = false
+  private wet = 0 // 0..1, eases toward the current rain
+  private stormy = 0
+  private brolly = 0 // 0..1, umbrella up
+  private umbrella: THREE.Group
 
   constructor(readonly id: string, seed: number) {
     this.seed = seed
     this.root.add(this.body)
+    // Umbrellas hang off the root so they survive a change of outfit.
+    const umbrellaCols = [0x1b1b20, 0x23304a, 0x3a2a2a, 0x2c3a2c]
+    const uc = mat(umbrellaCols[seed % umbrellaCols.length], { rough: 0.9 })
+    this.umbrella = new THREE.Group()
+    const canopy = cone(0.62, 0.3, uc, 0, 0, 0, 8)
+    canopy.castShadow = false
+    const shaft = cyl(0.015, 0.015, 0.6, mat(0x3a2e22), 0, -0.3, 0, 4)
+    shaft.castShadow = false
+    this.umbrella.add(canopy, shaft)
+    this.umbrella.visible = false
+    this.root.add(this.umbrella)
     this.gem = new THREE.Mesh(sharedGeo.gem, this.gemMat)
     this.ring = new THREE.Mesh(sharedGeo.ring, new THREE.MeshBasicMaterial({ color: 0xffd700, transparent: true, opacity: 0.9, side: THREE.DoubleSide }))
     this.ring.rotation.x = -Math.PI / 2
@@ -363,6 +378,24 @@ export class AgentView {
     this.arrow.position.y = this.height + 1.0
   }
 
+  // Weather response: `rain` 0..1 is how hard it is falling, `storm` is gale-force.
+  // Villagers hunch against it; most raise an umbrella in rain, few dare in a gale.
+  setWeather(rain: number, storm: number, dt: number): void {
+    const k = Math.min(1, dt * 1.5)
+    this.wet += (rain - this.wet) * k
+    this.stormy += (storm - this.stormy) * k
+    const demon = this.kind.startsWith('D')
+    const carries = !demon && (storm > 0.5 ? this.seed % 4 === 0 : this.seed % 5 < 3)
+    this.brolly += ((carries && rain > 0.3 ? 1 : 0) - this.brolly) * Math.min(1, dt * 2.5)
+    this.umbrella.visible = this.brolly > 0.05
+    if (this.umbrella.visible) {
+      const sway = Math.sin(performance.now() / 1000 * 3 + this.seed) * 0.04 * (1 + this.stormy * 3)
+      this.umbrella.position.set(0.12, this.height + 0.12 + 0.05 * (1 - this.brolly), 0.05)
+      this.umbrella.scale.setScalar(Math.max(0.01, this.brolly))
+      this.umbrella.rotation.set(sway + this.stormy * 0.25, 0, sway * 0.7)
+    }
+  }
+
   setEmotion(e: EmotionalState): void {
     this.gemMat.color.setHex(EMOTION_COLORS[e] ?? 0x999999)
   }
@@ -413,6 +446,12 @@ export class AgentView {
     this.armR.rotation.x = swing * 0.9
     const bob = demon ? Math.sin(t * 1.4 + this.seed) * 0.06 : Math.abs(Math.sin(this.phase)) * 0.05 * m + Math.sin(t * 2.2 + this.seed) * 0.012 * (1 - m)
     this.body.position.y = bob
+    // Against the weather: lean into it, raise a hand to the umbrella handle.
+    if (!demon) {
+      this.body.rotation.x = this.wet * (0.1 + this.stormy * 0.12) * (1 - this.brolly * 0.5)
+      this.armR.rotation.x += (-1.05 - this.armR.rotation.x) * this.brolly
+      this.armR.rotation.z = -0.15 * this.brolly
+    } else this.body.rotation.x = 0
     this.gem.position.y = this.height + 0.28 + Math.sin(t * 2.5 + this.seed) * 0.05
     this.gem.rotation.y = t * 1.8
     if (this.demonLight) this.demonLight.intensity = 3.5 + Math.sin(t * 9 + this.seed) * 0.8
@@ -469,7 +508,7 @@ export class AgentsLayer {
     return out
   }
 
-  update(agents: AgentState[], dt: number, t: number, selectedId: string | undefined): { anchors: AgentAnchor[]; dead: AgentState[] } {
+  update(agents: AgentState[], dt: number, t: number, selectedId: string | undefined, weather: WeatherCondition = 'clear'): { anchors: AgentAnchor[]; dead: AgentState[] } {
     const sep = this.separation(agents)
     const anchors: AgentAnchor[] = []
     const dead: AgentState[] = []
@@ -492,6 +531,7 @@ export class AgentsLayer {
         this.group.add(view.root)
       }
       view.setLook(agent, agent.currentJob)
+      view.setWeather(weather === 'rain' ? 0.7 : weather === 'storm' ? 1 : 0, weather === 'storm' ? 1 : 0, dt)
       view.setEmotion(agent.emotionalState)
       const off = sep.get(agent.id)
       let px = agent.position.x + 0.5 + (off?.dx ?? 0)
