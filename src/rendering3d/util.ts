@@ -263,6 +263,13 @@ export function setWarpClearance(world: { width: number; height: number; tiles: 
       }
     }
   }
+  // The map's own edge is an obstacle too: a road must not bend off the map.
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const edge = Math.min(x, y, W - 1 - x, H - 1 - y) + 1
+      if (edge < d[y * W + x]) d[y * W + x] = edge
+    }
+  }
   clearance = d
   clearW = W
   clearH = H
@@ -292,5 +299,12 @@ export function roadWarp(x: number, z: number): { dx: number; dz: number } {
   const rag = (a: number, b: number): number => valueNoise(x * 1.7 + a, z * 1.7 + b) - 0.5
   const bx = Math.tanh(2.6 * long(11.3, 3.1) + 1.2 * mid(7.7, 19.1))
   const bz = Math.tanh(2.6 * long(71.7, 29.4) + 1.2 * mid(53.2, 2.8))
-  return { dx: bx * amp + rag(5.5, 9.9) * 0.12, dz: bz * amp + rag(41.5, 17.2) * 0.12 }
+  let dx = bx * amp + rag(5.5, 9.9) * 0.12
+  let dz = bz * amp + rag(41.5, 17.2) * 0.12
+  // Safety net: never leave the map.
+  if (clearance) {
+    dx = Math.max(0.25 - x, Math.min(clearW - 0.25 - x, dx))
+    dz = Math.max(0.25 - z, Math.min(clearH - 0.25 - z, dz))
+  }
+  return { dx, dz }
 }
