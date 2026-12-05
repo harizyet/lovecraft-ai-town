@@ -4,6 +4,21 @@ import { World } from '@/world/World'
 import { ActionType, BuildingType, SimulationEvent, TileType } from '@/types'
 import { EventBus } from '@/interaction/EventBus'
 
+const JOB_BUILDING_TYPES: Record<string, string> = {
+  Blacksmith: 'smithy',
+  Carpenter: 'carpenter_workshop',
+  Merchant: 'market',
+  'Town Guard': 'guardhouse',
+  Healer: 'apothecary',
+  Steward: 'manor',
+  Innkeeper: 'tavern',
+  Farmer: 'farm',
+  Priest: 'church',
+  Prophet: 'church',
+  Investigator: 'guardhouse',
+  Examiner: 'church',
+}
+
 export class WorldInteraction {
   private world: World
   private eventBus: EventBus
@@ -72,10 +87,15 @@ export class WorldInteraction {
     allAgents: Agent[]
   ): void {
     const building = this.getCurrentBuilding(agent)
-    if (!building) {
+    // Work belongs at the villager's own workplace. Standing in some other building (the town
+    // square after an assembly, a friend's house) is not the same as being at work; without
+    // this check they "worked" wherever they stood and never went anywhere.
+    const jobBuilding = this.jobBuildingFor(agent)
+    if (!building || (jobBuilding && building.id !== jobBuilding.id)) {
       this.moveToJobBuilding(agent)
-      return
+      if (!building || jobBuilding) return
     }
+    if (!building) return
 
     const workEffects = this.getWorkEffects(building, agent)
     workEffects(agent)
@@ -180,24 +200,19 @@ export class WorldInteraction {
     return this.world.getBuildingAt(bx, by)
   }
 
+  private jobBuildingFor(agent: Agent): import('@/types').Building | null {
+    const job = agent.state.currentJob
+    const type = job ? JOB_BUILDING_TYPES[job] : undefined
+    if (!type) return null
+    for (const building of this.world.buildings.values()) if (building.type === type) return building
+    return null
+  }
+
   private moveToJobBuilding(agent: Agent): void {
     const job = agent.state.currentJob
     if (!job) return
 
-    const buildingTypes: Record<string, string> = {
-      Blacksmith: 'smithy',
-      Carpenter: 'carpenter_workshop',
-      Merchant: 'market',
-      'Town Guard': 'guardhouse',
-      Healer: 'apothecary',
-      Steward: 'manor',
-      Innkeeper: 'tavern',
-      Farmer: 'farm',
-      Priest: 'church',
-      Prophet: 'church',
-      Investigator: 'guardhouse',
-      Examiner: 'church',
-    }
+    const buildingTypes = JOB_BUILDING_TYPES
 
     const type = buildingTypes[job]
     if (!type) return

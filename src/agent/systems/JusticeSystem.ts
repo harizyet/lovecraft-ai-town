@@ -814,7 +814,14 @@ export class JusticeSystem {
     resolutionEvent: SimulationEvent
   ): void {
     const survivors = this.deps.getAgents().filter((agent) => agent.state.alive)
-    for (const agent of survivors) {
+    // Only a few villagers pick up the post-court talk: the accused, and the two nearest to them. If
+    // every one of them asked the model for a conversation at once, it would be swamped.
+    const accused = survivors.find((a) => a.state.id === court.accusedAgentId)
+    const talkers = new Set<string>(accused ? [accused.state.id] : [])
+    const others = survivors.filter((a) => a.state.id !== court.accusedAgentId)
+    others.sort((a, b) => (accused ? a.distanceTo(accused.state) - b.distanceTo(accused.state) : 0))
+    for (const a of others.slice(0, 2)) talkers.add(a.state.id)
+    for (const agent of survivors.filter((a) => talkers.has(a.state.id))) {
       const nearbyNames = survivors
         .filter((candidate) => candidate.state.id !== agent.state.id && agent.distanceTo(candidate.state) <= 8)
         .map((candidate) => candidate.state.name)
@@ -836,6 +843,8 @@ The court has ended. Seek a nearby villager and discuss the outcome now. Express
 
   public resumeSchedulesAfterCourt(participantIds: string[]): void {
     const minuteOfDay = this.deps.getMinuteOfDay()
+    // everyone has been standing together; let them walk away before they start talking again
+    this.deps.suppressEncounters(Array.from(new Set(participantIds)), 45)
     for (const agentId of new Set(participantIds)) {
       const agent = this.deps.getAgents().find(
         (candidate) => candidate.state.id === agentId && candidate.state.alive

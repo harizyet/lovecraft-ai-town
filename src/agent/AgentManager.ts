@@ -294,6 +294,11 @@ export class AgentManager {
       setCurrentDay: (day) => { this.currentDay = day },
       logAction: (agent, actionType, targetId, description, causationIds) =>
         this.logAction(agent, actionType, targetId, description, causationIds),
+      isLLMSaturated: () => {
+        const load = this.getLLMLoad()
+        return !!load && load.waiting >= Math.max(3, load.capacity)
+      },
+      suppressEncounters: (ids, minutes) => this.socialSystem.suppressEncounters(ids, minutes),
       afflictMadness: (agent, demon, how, causationIds) => { this.madnessSystem.afflict(agent, demon, how, causationIds) },
       madnessAttackTarget: (agent) => this.madnessSystem.overrideAction(agent)?.target ?? null,
     }
@@ -566,6 +571,18 @@ export class AgentManager {
   public update(deltaMs: number, simTime: number): void {
     for (const agent of this.agents) {
       agent.update(deltaMs, simTime)
+      // A villager who has been sent somewhere (a work or travel block with a route) stops chatting and
+      // goes: an open conversation otherwise holds them in place, and it can last a very long time
+      // when the model is slow.
+      if (agent.isConversationActive() && agent.state.path.length > agent.state.pathIndex) {
+        const block = this.scheduleSystem.state.activeBlocks.get(agent.state.id)
+        if (block && block.action.action !== 'talk') {
+          const partnerId = agent.getConversationPartnerId()
+          const partner = partnerId ? this.agents.find((c) => c.state.id === partnerId) : undefined
+          if (partner) this.conversationManager.closeConversation(agent, partner)
+          else agent.closeActiveConversation()
+        }
+      }
       this.madnessSystem.tick(agent)
       if (agent.isInsane()) {
         agent.state.emotionalState = EmotionalState.PANICKED

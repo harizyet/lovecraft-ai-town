@@ -120,6 +120,10 @@ export interface SystemDeps {
 
   // Break a villager who has seen the Entity: sanity to zero plus a d10 roll on the madness table.
   afflictMadness(agent: Agent, demon: Agent | undefined, how: string, causationIds?: string[]): void
+  // True while the model is already backed up with villagers waiting on it: no new chats then.
+  isLLMSaturated(): boolean
+  // Villagers who have just left an assembly or court should walk away, not start chatting where they stand.
+  suppressEncounters(agentIds: string[], minutes: number): void
   // A homicidal villager's victim, if anyone is close.
   madnessAttackTarget(agent: Agent): string | null
 
