@@ -1,0 +1,308 @@
+/* 1920s New England look for the HUD and panels.
+   The panels are built in TypeScript with inline styles, so this sheet themes them from the
+   outside: containers, type and the main controls are set here (with !important), and a warm
+   sepia filter pulls the leftover inline purples and teals toward the same palette. */
+
+:root {
+  --ink: #17120d;
+  --walnut: #211a12;
+  --walnut-2: #2c2217;
+  --brass: #b8934a;
+  --brass-hi: #e0bd6c;
+  --brass-dim: #7a6236;
+  --paper: #e9dcbd;
+  --paper-dim: #b3a483;
+  --oxblood: #8a2c26;
+  --verdigris: #4f8a78;
+  --serif: 'Crimson Pro', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  --display: 'IM Fell English SC', 'Iowan Old Style', Georgia, serif;
+}
+
+body {
+  font-family: var(--serif);
+  background: var(--ink);
+}
+
+/* ---- panel chrome ------------------------------------------------------------------ */
+:is(
+  #world-hud,
+  #debug-overlay,
+  #rumour-belief-tracker,
+  #cult-group-tracker,
+  #conversation-panel,
+  #story-log-panel,
+  #story-narration-panel,
+  #court-session-panel,
+  #policy-vote-panel,
+  #deity-chat-panel,
+  #relic-info-panel,
+  #llm-error-panel,
+  #god-ability-confirm-panel,
+  #post-verdict-statements-panel,
+  #sim-controls-panel > section,
+  #agent-details-popup > *,
+  #cult-details-popup > *,
+  #faction-details-popup > *
+) {
+  background:
+    linear-gradient(180deg, rgba(255, 235, 190, 0.04), rgba(0, 0, 0, 0.12)),
+    rgba(26, 20, 14, 0.94) !important;
+  border: 1px solid var(--brass-dim) !important;
+  border-radius: 3px !important;
+  box-shadow:
+    inset 0 0 0 3px rgba(23, 18, 13, 0.9),
+    inset 0 0 0 4px rgba(184, 147, 74, 0.35),
+    0 6px 18px rgba(0, 0, 0, 0.45) !important;
+  color: var(--paper) !important;
+  font-family: var(--serif) !important;
+  font-size: 14px !important;
+  line-height: 1.35;
+  filter: sepia(0.38) saturate(0.82);
+}
+
+/* Everything inside inherits the serif; the sepia filter above retints stray colours. */
+:is(
+  #world-hud,
+  #debug-overlay,
+  #rumour-belief-tracker,
+  #cult-group-tracker,
+  #conversation-panel,
+  #story-log-panel,
+  #story-narration-panel,
+  #court-session-panel,
+  #policy-vote-panel,
+  #deity-chat-panel,
+  #relic-info-panel,
+  #llm-error-panel,
+  #god-ability-confirm-panel,
+  #post-verdict-statements-panel,
+  #sim-controls-panel,
+  #agent-details-popup,
+  #cult-details-popup,
+  #faction-details-popup
+) :is(div, span, p, li, strong, b, h1, h2, h3, h4, label, button, input, select, textarea, section, small, summary) {
+  font-family: var(--serif) !important;
+}
+
+:is(#debug-overlay, #rumour-belief-tracker, #cult-group-tracker, #conversation-panel, #sim-controls-panel) :is(h1, h2, h3, h4) {
+  font-family: var(--display) !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.04em;
+  color: var(--brass-hi) !important;
+}
+
+/* The agents sidebar: a leather-bound register instead of a black slab. */
+#debug-overlay {
+  border-width: 0 0 0 2px !important;
+  border-radius: 0 !important;
+  border-left: 2px solid var(--brass-dim) !important;
+  font-size: 13.5px !important;
+}
+
+/* Form controls */
+:is(#debug-overlay, #rumour-belief-tracker, #cult-group-tracker, #sim-controls-panel, #conversation-panel, #deity-chat-panel, #policy-vote-panel, #court-session-panel)
+  :is(input, select, textarea) {
+  background: #120e09 !important;
+  color: var(--paper) !important;
+  border: 1px solid var(--brass-dim) !important;
+  border-radius: 2px !important;
+}
+
+:is(#debug-overlay, #rumour-belief-tracker, #cult-group-tracker, #sim-controls-panel, #conversation-panel) button {
+  font-size: 13px !important;
+  letter-spacing: 0.02em;
+  border-radius: 2px !important;
+  transition: filter 0.12s;
+}
+:is(#debug-overlay, #rumour-belief-tracker, #cult-group-tracker, #sim-controls-panel, #conversation-panel) button:hover:not(:disabled) {
+  filter: brightness(1.18);
+}
+:is(#debug-overlay, #rumour-belief-tracker, #cult-group-tracker, #sim-controls-panel, #conversation-panel) button:focus-visible,
+:is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--brass-hi);
+  outline-offset: 1px;
+}
+
+/* ---- the four main controls, by role ---------------------------------------------- */
+#sim-controls-panel button#debug-pause {
+  background: var(--verdigris) !important;
+  color: #0e1a16 !important;
+  font-weight: 600;
+}
+#sim-controls-panel button#debug-speed {
+  background: #4a3d2a !important;
+  color: var(--paper) !important;
+  border: 1px solid var(--brass-dim) !important;
+}
+#sim-controls-panel button#debug-refresh-agents {
+  background: #3c4a58 !important;
+  color: var(--paper) !important;
+}
+#sim-controls-panel button#debug-reset-village {
+  background: var(--oxblood) !important;
+  color: #f4e3d6 !important;
+}
+#sim-controls-panel button#debug-story-log {
+  background: var(--brass-dim) !important;
+  color: #fff3d2 !important;
+}
+
+/* Controls strip sits between the two side panels instead of on top of them. */
+@media (min-width: 1101px) {
+  #sim-controls-panel {
+    left: 322px !important;
+    right: 414px !important;
+    transform: none !important;
+    width: auto !important;
+    grid-template-columns: minmax(160px, auto) minmax(260px, 1fr) minmax(160px, auto) !important;
+  }
+}
+
+/* ---- the World HUD: a ledger card -------------------------------------------------- */
+#world-hud {
+  position: fixed;
+  pointer-events: none;
+  z-index: 10;
+  width: 292px !important;
+  padding: 12px 14px 10px !important;
+  top: 14px !important;
+  left: 14px !important;
+  font-size: 14px !important;
+}
+#world-hud .hud-masthead {
+  text-align: center;
+  border-bottom: 1px solid var(--brass-dim);
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+}
+#world-hud .hud-title {
+  font-family: var(--display) !important;
+  font-size: 19px;
+  letter-spacing: 0.06em;
+  color: var(--brass-hi);
+  line-height: 1.1;
+}
+#world-hud .hud-sub {
+  margin-top: 3px;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+}
+#world-hud .hud-weather {
+  text-align: center;
+  font-size: 17px;
+  font-style: italic;
+  margin-bottom: 8px;
+}
+#world-hud .hud-weather.hud-hazard {
+  color: #e58a7e;
+}
+#world-hud .hud-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 14px;
+}
+#world-hud .hud-grid > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  border-bottom: 1px dotted rgba(184, 147, 74, 0.35);
+  padding-bottom: 1px;
+}
+#world-hud .hud-grid span {
+  color: var(--paper-dim);
+  font-size: 13px;
+}
+#world-hud .hud-grid b {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--paper);
+}
+#world-hud .hud-rule {
+  height: 1px;
+  margin: 8px 0 6px;
+  background: linear-gradient(90deg, transparent, var(--brass-dim), transparent);
+}
+#world-hud .hud-row {
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+#world-hud .hud-dim {
+  color: var(--paper-dim);
+  font-size: 12.5px;
+}
+#world-hud [data-state='running'] { color: #8fc4a0; }
+#world-hud [data-state='paused'] { color: #e0b060; }
+#world-hud [data-state='warn'] { color: #e0b060; }
+#world-hud [data-state='taint'] { color: #b79ad0; }
+#world-hud [data-state='relic'] { color: #b8a5d6; }
+#world-hud [data-state='forbidden'] { color: #e8786a; }
+
+/* ---- dialogs: a little more air, and consistent scrollbars -------------------------- */
+:is(#court-session-panel, #policy-vote-panel, #story-narration-panel, #deity-chat-panel, #relic-info-panel, #llm-error-panel) {
+  border-radius: 4px !important;
+}
+
+#debug-overlay,
+#conversation-panel,
+#rumour-belief-tracker,
+#cult-group-tracker {
+  scrollbar-width: thin;
+  scrollbar-color: var(--brass-dim) transparent;
+}
+
+/* ---- mobile nav bar ----------------------------------------------------------------- */
+html.mobile #mobile-nav {
+  background: rgba(23, 18, 13, 0.97) !important;
+  border-top: 1px solid var(--brass-dim) !important;
+  box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.4);
+}
+html.mobile #mobile-nav button {
+  font-family: var(--display) !important;
+  font-weight: 400 !important;
+  font-size: 12px !important;
+  letter-spacing: 0;
+  color: var(--paper-dim) !important;
+}
+html.mobile #mobile-nav button[aria-pressed='true'] {
+  color: var(--brass-hi) !important;
+  background: rgba(184, 147, 74, 0.16) !important;
+  box-shadow: inset 0 2px 0 var(--brass) !important;
+}
+html.mobile #world-hud {
+  width: auto !important;
+}
+
+/* ---- retint the purple/pink/blue accents of the trackers ----------------------------- */
+:is(#rumour-belief-tracker, #cult-group-tracker) > div:first-child {
+  background: linear-gradient(180deg, rgba(92, 68, 34, 0.55), rgba(48, 36, 20, 0.6)) !important;
+  border-bottom: 1px solid var(--brass-dim) !important;
+}
+:is(#rumour-belief-tracker, #cult-group-tracker) > div:first-child :is(span, strong) {
+  color: var(--brass-hi) !important;
+  font-family: var(--display) !important;
+  font-weight: 400 !important;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+:is(#rumour-belief-tracker, #cult-group-tracker) > div:first-child div {
+  color: var(--paper-dim) !important;
+  font-size: 11.5px !important;
+}
+:is(#rumour-belief-tracker, #cult-group-tracker, #conversation-panel) button[style*='#6a4b86'],
+:is(#rumour-belief-tracker, #cult-group-tracker, #conversation-panel) button[style*='#7e57c2'],
+:is(#rumour-belief-tracker, #cult-group-tracker, #conversation-panel) button[style*='#1565c0'][data-tab] {
+  background: var(--brass-dim) !important;
+  color: #fff3d2 !important;
+  box-shadow: inset 0 -2px 0 var(--brass-hi);
+}
+:is(#rumour-belief-tracker, #cult-group-tracker, #conversation-panel) button[style*='#31263f'],
+:is(#rumour-belief-tracker, #cult-group-tracker, #conversation-panel) button[style*='#55263e'] {
+  background: #33291b !important;
+  color: var(--paper-dim) !important;
+}
+#debug-whisper-send {
+  background: var(--brass-dim) !important;
+  color: #fff3d2 !important;
+}
