@@ -30,6 +30,25 @@ function decisionSchema(withJusticeResponse: boolean): object {
 const DECISION_SCHEMA = decisionSchema(false)
 const RUMOUR_DECISION_SCHEMA = decisionSchema(true)
 
+// Court and assembly votes are one call per voter, run one after another while every other
+// request waits, so each voter's tokens are paid by the whole village. Guided decoding also
+// removes two silent failure modes: an unreadable court choice used to become "absolve", and an
+// unreadable policy choice threw and burned a retry.
+function voteSchema(choices: string[]): object {
+  return {
+    type: 'object',
+    properties: {
+      statement: { type: 'string', maxLength: 240 },
+      choice: { type: 'string', enum: choices },
+      reasoning: { type: 'string', maxLength: 120 },
+    },
+    required: ['statement', 'choice', 'reasoning'],
+    additionalProperties: false,
+  }
+}
+const COURT_VOTE_SCHEMA = voteSchema(['absolve', 'exile', 'execute'])
+const POLICY_VOTE_SCHEMA = voteSchema(['support', 'oppose'])
+
 // Blocks are positional tuples ["HH:MM", durationMinutes, action, target, emotionalState]:
 // repeating six JSON keys and a reasoning sentence per block made a schedule ~680 output
 // tokens; the tuple form is ~410 for a full day (~12s on the local vLLM host).
@@ -970,25 +989,23 @@ Return ONLY valid JSON: {"forbidden": true|false, "severity": 0-100, "category":
     prompt: string
   ): Promise<Omit<CourtVote, 'agentId'>> {
     if (!this.available) throw new Error('LLM not available')
-
     this.queryStats.made++
-    const response = await this.fetchWithTracking(`${this.config.endpoint}/v1/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    const response = await this.postStructured(
+      {
         model: this.config.model,
         messages: [
           {
             role: 'system',
-            content: `You are ${agentName}, speaking at a village resolution court. Return ONLY valid JSON: {"statement":"one natural sentence said to the village","choice":"absolve|exile|execute","reasoning":"brief private reason"}. Base the vote on your beliefs, evidence, personality, and the seriousness of the accusation. Execution is irreversible and should require an exceptionally grave, credible threat.`,
+            content: `You are a villager speaking at a village resolution court. Return ONLY valid JSON: {"statement":"one natural sentence said to the village","choice":"absolve|exile|execute","reasoning":"brief private reason"}. Base the vote on your beliefs, evidence, personality, and the seriousness of the accusation. Execution is irreversible and should require an exceptionally grave, credible threat.\n\nYour name is ${agentName}.`,
           },
           { role: 'user', content: prompt },
         ],
         temperature: this.config.decisionTemperature,
         stream: false,
-      }),
-      signal: AbortSignal.timeout(this.config.timeout),
-    })
+      },
+      'court_vote',
+      COURT_VOTE_SCHEMA
+    )
     if (!response.ok) throw new Error(`LLM error: ${response.status}`)
 
     const data = await response.json()
@@ -1011,25 +1028,23 @@ Return ONLY valid JSON: {"forbidden": true|false, "severity": 0-100, "category":
     prompt: string
   ): Promise<Omit<PolicyVote, 'agentId'>> {
     if (!this.available) throw new Error('LLM not available')
-
     this.queryStats.made++
-    const response = await this.fetchWithTracking(`${this.config.endpoint}/v1/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    const response = await this.postStructured(
+      {
         model: this.config.model,
         messages: [
           {
             role: 'system',
-            content: `You are ${agentName}, speaking at a village policy assembly. Return ONLY valid JSON: {"statement":"one natural sentence said to the village","choice":"support|oppose","reasoning":"brief private reason"}. Base your vote on your political camp, job, wealth, personality, and how the proposal would affect you and the village.`,
+            content: `You are a villager speaking at a village policy assembly. Return ONLY valid JSON: {"statement":"one natural sentence said to the village","choice":"support|oppose","reasoning":"brief private reason"}. Base your vote on your political camp, job, wealth, personality, and how the proposal would affect you and the village.\n\nYour name is ${agentName}.`,
           },
           { role: 'user', content: prompt },
         ],
         temperature: this.config.decisionTemperature,
         stream: false,
-      }),
-      signal: AbortSignal.timeout(this.config.timeout),
-    })
+      },
+      'policy_vote',
+      POLICY_VOTE_SCHEMA
+    )
     if (!response.ok) throw new Error(`LLM error: ${response.status}`)
 
     const data = await response.json()
