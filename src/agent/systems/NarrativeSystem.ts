@@ -221,6 +221,14 @@ export class NarrativeSystem {
     return `${e.title} — ${Math.min(total, total - left + 1)}/${total} days · ${stage}`
   }
 
+  // What the 3D view should dress the world as: the event in force and how strongly.
+  public getVisualState(): { kind: NarrativeKind; level: number } | null {
+    const e = this.getActiveEvents()[0]
+    if (!e) return null
+    const eased = e.status === 'active' && e.outcome === 'passed' && e.kind !== 'bountiful_harvest' ? 0.6 : 1
+    return { kind: e.kind, level: eased }
+  }
+
   // The camp members' agreed line for the next assembly vote, if a plot has set one.
   public getVoteBias(camp: string | undefined): 'support' | 'oppose' | null {
     const b = this.state.voteBias

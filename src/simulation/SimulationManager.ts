@@ -768,6 +768,7 @@ export class SimulationManager {
         inventedRumourProbability: this.config.inventedRumourProbability,
         rumourExtremeBeliefProbability: this.config.rumourExtremeBeliefProbability,
         relicPlacementPreview: this.relicPlacementState ? (this.hoverTile ?? undefined) : undefined,
+        worldEvent: this.agentManager?.getWorldEventVisual() ?? null,
       })
       this.hudPanel.update(agentsArray, this.dayNight, this.weather, {
         paused: this.paused,

@@ -555,6 +555,10 @@ export class AgentManager {
     return this.narrativeSystem.getStatus()
   }
 
+  public getWorldEventVisual(): { kind: string; level: number } | null {
+    return this.narrativeSystem.getVisualState()
+  }
+
   public getNarrativeSystem(): NarrativeSystem {
     return this.narrativeSystem
   }
