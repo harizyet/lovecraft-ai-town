@@ -147,14 +147,29 @@ body {
   color: #fff3d2 !important;
 }
 
-/* Controls strip sits between the two side panels instead of on top of them. */
+/* Controls strip: a compact, centred row between the side panels (not stretched across them). */
 @media (min-width: 1101px) {
   #sim-controls-panel {
-    left: 322px !important;
-    right: 414px !important;
-    transform: none !important;
-    width: auto !important;
-    grid-template-columns: minmax(160px, auto) minmax(260px, 1fr) minmax(160px, auto) !important;
+    left: calc(50% - 47px) !important; /* centred between the HUD (left) and the agent list (right) */
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    width: max-content !important;
+    max-width: calc(100vw - 760px) !important;
+    grid-template-columns: auto auto auto !important;
+    align-items: start !important;
+    gap: 8px !important;
+  }
+  #sim-controls-panel > section {
+    min-width: 0;
+  }
+}
+
+/* Mid widths: not enough room between the side panels for three across, so stack them. */
+@media (min-width: 1101px) and (max-width: 1499px) {
+  #sim-controls-panel {
+    grid-template-columns: 1fr !important;
+    width: min(460px, calc(100vw - 740px)) !important;
+    max-width: none !important;
   }
 }
 
