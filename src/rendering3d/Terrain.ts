@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TileType } from '@/types'
 import { World } from '@/world/World'
-import { hash2, valueNoise, mulberry, hashString, tileType, roadWarp } from './util'
+import { hash2, valueNoise, mulberry, hashString, tileType, roadWarp, setWarpClearance } from './util'
 
 // Ground, water, trees and the creeping-corruption layer. Palette is deliberately
 // cold and damp: a New England hill town in late autumn, not a storybook meadow.
@@ -235,6 +235,7 @@ export class Terrain {
     this.dynamic.clear()
 
     const { width: W, height: H } = this.world
+    setWarpClearance(this.world)
     const type = (x: number, y: number): TileType | undefined => tileType(this.world, x, y) as TileType | undefined
 
     // --- smooth land layer: shared corner vertices so meadow colour blends softly ---
