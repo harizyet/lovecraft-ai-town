@@ -1,3 +1,4 @@
+import { audio } from '@/audio/AudioManager'
 import {
   SimulationConfig,
   DayNightCycle,
@@ -770,6 +771,7 @@ export class SimulationManager {
         relicPlacementPreview: this.relicPlacementState ? (this.hoverTile ?? undefined) : undefined,
         worldEvent: this.agentManager?.getWorldEventVisual() ?? null,
       })
+      this.feedAudio(agentsArray)
       this.hudPanel.update(agentsArray, this.dayNight, this.weather, {
         paused: this.paused,
         speedMultiplier: this.speedMultiplier,
@@ -789,6 +791,41 @@ export class SimulationManager {
     }
 
     requestAnimationFrame(this.gameLoop)
+  }
+
+  private audioCorruption = 0
+  private audioCorruptionAt = 0
+
+  private feedAudio(agents: AgentState[]): void {
+    const now = performance.now()
+    if (now - this.audioCorruptionAt > 2500) {
+      this.audioCorruptionAt = now
+      let max = 0
+      for (const row of this.world.tiles) for (const tile of row) if (tile.corruption && tile.corruption > max) max = tile.corruption
+      this.audioCorruption = max
+    }
+    let alive = 0
+    let mad = 0
+    let demon = false
+    for (const a of agents) {
+      if (!a.alive) continue
+      alive++
+      if (a.madness) mad++
+      if (a.demon) demon = true
+    }
+    const moments = this.agentManager?.getStoryMoments() ?? []
+    audio.update({
+      hour: this.dayNight.hour,
+      paused: this.paused,
+      weather: this.weather.condition,
+      corruption: this.audioCorruption,
+      crisis: !!this.agentManager?.getNarrativeStatus(),
+      demon,
+      alive,
+      madCount: mad,
+      storyReady: moments.filter((m) => m.status === 'ready').length,
+      policyCount: this.agentManager?.getPolicySessions().length ?? 0,
+    })
   }
 
   private updateDebugOverlay(): void {
