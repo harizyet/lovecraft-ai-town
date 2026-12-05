@@ -1,5 +1,5 @@
 import { Agent } from '@/agent/Agent'
-import { ActionType, AgentAction, DecisionTrigger, EmotionalState, LLMRequestStatus, SimulationEvent } from '@/types'
+import { ActionType, AgentAction, DailySchedule, DecisionTrigger, EmotionalState, LLMRequestStatus, SimulationEvent } from '@/types'
 import { LLMQueryStats, PropheticInterpretation } from '@/ai/AIProvider'
 import { RumourSystem } from './RumourSystem'
 import { CultSystem } from './CultSystem'
@@ -70,6 +70,8 @@ export interface DecisionEngineState {
   // Plan and decision requests running side by side (each is for a different villager).
   // llmRequestInFlight stays the exclusive flag held by one-off requests such as story narration.
   sharedLLMRequests: number
+  // Decisions answered by the rule-based post-conversation autopilot instead of the model.
+  autopilotDecisions: number
   maxSharedLLMRequests: number
   queryEpoch: number
   llmQueryStats: LLMQueryStats
@@ -83,6 +85,7 @@ export function createDecisionEngineState(): DecisionEngineState {
     llmRequestStatuses: new Map(),
     llmRequestInFlight: false,
     sharedLLMRequests: 0,
+    autopilotDecisions: 0,
     // vLLM batches concurrent sequences, so a few requests in flight cost far less than
     // the same requests one after another (measured on the local vLLM host: 7.7 schedules/min at 3 in
     // flight, 18/min at 8). Browsers allow 6 connections per host over HTTP/1.1, so 6 is the
@@ -138,6 +141,115 @@ export class DecisionEngine {
       if (session?.participantIds.includes(agentId)) return true
     }
     return false
+  }
+
+  // After a conversation ends the model chose "go somewhere" 62% of the time and "rest" 25%
+  // (233 logged decisions; 33% of all decisions were this case), almost always to the next
+  // planned stop, home, or the workplace, and almost always at home when it rested. A weighted
+  // pick over the same options reproduces that without a request. Everything else (what to do
+  // after moving, working, resting -- the choices that lead to a conversation and so need the
+  // model's dialogue) still goes to the model, as do cultists, the unwell, anyone with a
+  // reply to give and a random 15% of these so a chat can still continue.
+  // ?autopilot=0 turns it off.
+  private buildPostConversationDecision(agent: Agent, trigger: DecisionTrigger, mustRespondToPartner: boolean): AgentAction | null {
+    if (trigger.type !== 'task_complete' || trigger.completedAction !== 'talk') return null
+    if (new URLSearchParams(window.location.search).get('autopilot') === '0') return null
+    const s = agent.state
+    // The talk block usually ends while the conversation is still open (61 of 76 logged cases); the
+    // model then chose move or rest 85% of the time. Only a partner waiting for a reply blocks this.
+    if (mustRespondToPartner || agent.isInsane()) return null
+    // The seeded Christian congregation is ordinary village life; every other cult, hidden
+    // prophets and anti-cult organisers act on state the model reasons about.
+    const inCovertCult = Boolean(s.cult && !s.cult.id.startsWith('cult_christian_'))
+    if (inCovertCult || s.secretProphet || s.antiCultGroup || s.demon || s.currentJob === 'Prophet') return null
+    if (s.health < 50) return null
+    if (Math.random() < 0.15) return null
+
+    const world = this.deps.world
+    const here = world.getBuildingAt(Math.round(s.position.x), Math.round(s.position.y))?.name
+    const home = this.deps.findBuildingOfType(agent, 'home')
+    const work = this.deps.findJobBuilding(agent)
+    const clock = this.deps.simManager.getDayNight()
+    const minute = clock.hour * 60 + clock.minute
+    const evening = minute >= 17 * 60 || minute < 6 * 60
+
+    if (home && here === home.name && Math.random() < 0.75) {
+      return {
+        action: 'rest',
+        target: null,
+        reasoning: 'Finished talking; resting at home for a while.',
+        dialogue: '',
+        emotionalState: s.emotionalState,
+        durationMinutes: 30 + Math.floor(Math.random() * 31),
+      }
+    }
+
+    const options: { name: string; weight: number }[] = []
+    const add = (name: string | null | undefined, weight: number) => {
+      if (!name || name === here || weight <= 0 || options.some((option) => option.name === name)) return
+      options.push({ name, weight })
+    }
+    const plannedStop = this.deps.getRemainingSchedule(agent.state.id)?.blocks.find((block) => block.target && block.target !== here)
+    add(plannedStop?.target, 4)
+    add(home?.name, evening ? 3 : 1)
+    add(work?.name, evening ? 0 : 2)
+    const others = world.getBuildings().filter((building) => building.name !== here)
+    if (others.length > 0) add(others[Math.floor(Math.random() * others.length)].name, 1)
+    const total = options.reduce((sum, option) => sum + option.weight, 0)
+    if (total === 0) return null
+    let roll = Math.random() * total
+    const chosen = options.find((option) => (roll -= option.weight) < 0) ?? options[0]
+    return {
+      action: 'move',
+      target: chosen.name,
+      reasoning: `Finished talking; heading to ${chosen.name}.`,
+      dialogue: '',
+      emotionalState: s.emotionalState,
+      durationMinutes: 15 + Math.floor(Math.random() * 21),
+    }
+  }
+
+  // Dev aid (?logDecisions=1): records what the model chose alongside the villager's full state,
+  // so rule-based replacements for routine decisions can be scored against it offline.
+  // Read it with `JSON.stringify(window.__decisionLog)`. Does nothing unless the flag is set.
+  private recordDecisionForAnalysis(
+    agent: Agent,
+    trigger: DecisionTrigger,
+    schedule: DailySchedule | undefined,
+    decision: AgentAction,
+    source: 'model' | 'autopilot' = 'model'
+  ): void {
+    if (new URLSearchParams(window.location.search).get('logDecisions') !== '1') return
+    const state = agent.state
+    const here = this.deps.world.getBuildingAt(Math.round(state.position.x), Math.round(state.position.y))
+    const clock = this.deps.simManager.getDayNight()
+    const log = ((window as unknown as { __decisionLog?: unknown[] }).__decisionLog ??= [])
+    log.push({
+      agent: state.name,
+      source,
+      trigger: trigger.type,
+      completed: trigger.completedAction ?? null,
+      triggerText: trigger.description.slice(0, 160),
+      job: state.currentJob ?? null,
+      home: this.deps.findBuildingOfType(agent, 'home')?.name ?? null,
+      jobBuilding: this.deps.findJobBuilding(agent)?.name ?? null,
+      at: here ? { name: here.name, type: here.type } : null,
+      day: clock.day,
+      minute: clock.hour * 60 + clock.minute,
+      hunger: Math.round(state.needs.hunger),
+      energy: Math.round(state.needs.energy),
+      social: Math.round(state.needs.social),
+      wealth: Math.round(state.wealth),
+      health: Math.round(state.health),
+      mood: state.emotionalState,
+      personality: state.personality,
+      nearby: agent.getNearbyAgents(this.deps.getAgents()).map((other) => other.state.name),
+      inConversation: agent.isConversationActive(),
+      cult: Boolean(state.cult),
+      insane: agent.isInsane(),
+      plan: schedule?.blocks.slice(0, 2).map((block) => ({ start: block.startMinute, action: block.action, target: block.target })) ?? [],
+      decision: { action: decision.action, target: decision.target, dialogue: Boolean(decision.dialogue), duration: decision.durationMinutes, mood: decision.emotionalState },
+    })
   }
 
   enqueueDecision(agentId: string, trigger: DecisionTrigger): void {
@@ -313,7 +425,15 @@ export class DecisionEngine {
           lastExchange.speakerId !== agentId
         const schedule = this.deps.getRemainingSchedule(agentId)
         let decision: AgentAction
-        if (trigger.type === 'prophetic_task' && trigger.propheticTask) {
+        const autopilot = selectedTriggers.length === 1
+          ? this.buildPostConversationDecision(agent, trigger, mustRespondToPartner)
+          : null
+        if (autopilot) {
+          decision = autopilot
+          this.state.autopilotDecisions++
+          this.recordDecisionForAnalysis(agent, trigger, schedule, decision, 'autopilot')
+          this.state.llmRequestStatuses.set(agentId, 'idle')
+        } else if (trigger.type === 'prophetic_task' && trigger.propheticTask) {
           decision = this.systems.religionSystem.buildPropheticTaskDecision(agent, trigger.propheticTask)
         } else if (trigger.type === 'seek_cult_leader') {
           decision = this.systems.cultSystem.buildSeekCultLeaderDecision(agent)
@@ -358,6 +478,7 @@ export class DecisionEngine {
             `${agent.state.name} ${trigger.type} decision`,
             () => this.deps.aiProvider!.decide(agent.state.name, prompt)
           )
+          this.recordDecisionForAnalysis(agent, trigger, schedule, decision)
         }
         if (
           trigger.type !== 'world_event' && trigger.type !== 'prophecy' &&

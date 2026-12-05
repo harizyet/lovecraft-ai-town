@@ -8,7 +8,7 @@ interface HUDSimulationState {
   eventCount: number
   rumourCount: number
   llmQueries: { made: number; successful: number }
-  llmLoad?: { waiting: number; capacity: number; performance: LLMPerformanceStats } | null
+  llmLoad?: { waiting: number; capacity: number; autopilot?: number; performance: LLMPerformanceStats } | null
   loadThrottle?: number
 }
 
@@ -102,7 +102,7 @@ export class HUDPanel {
       const seconds = (ms: number) => (ms / 1000).toFixed(1)
       const cached = p.promptTokens > 0 ? Math.round((p.cachedPromptTokens / p.promptTokens) * 100) : 0
       this.lineElements.llmLoad.textContent =
-        `LLM load: ${load.waiting} waiting  |  ${p.inFlight} in flight  |  avg ${seconds(p.averageLatencyMs)}s  |  cache ${cached}%`
+        `LLM load: ${load.waiting} waiting  |  ${p.inFlight} in flight  |  avg ${seconds(p.averageLatencyMs)}s  |  cache ${cached}%  |  autopilot ${load.autopilot ?? 0}`
       // Amber when villagers are queueing behind a slow model, so a "frozen" one is explained.
       this.lineElements.llmLoad.style.color = load.waiting >= load.capacity * 2 || p.averageLatencyMs > 15000 ? '#ffb74d' : ''
     }
