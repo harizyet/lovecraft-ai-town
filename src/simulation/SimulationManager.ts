@@ -10,7 +10,7 @@ import {
 } from '@/types'
 import { World } from '@/world/World'
 import { Camera } from '@/rendering/Camera'
-import { Renderer } from '@/rendering/Renderer'
+import { createRenderer, GameRenderer } from '@/rendering/Renderer'
 import { AgentManager } from '@/agent/AgentManager'
 import { LMStudioProvider, LMStudioConfig } from '@/ai/AIProvider'
 import { DebugOverlay } from '@/rendering/DebugOverlay'
@@ -40,7 +40,7 @@ export class SimulationManager {
   private static readonly BOTTOM_GUI_INSET_PX = 245
   private world: World
   private camera: Camera
-  private renderer: Renderer
+  private renderer: GameRenderer
   private agentManager: AgentManager | null
   private debugOverlay: DebugOverlay
   private hudPanel: HUDPanel
@@ -87,7 +87,7 @@ export class SimulationManager {
     this.config = config
     this.world = new World(config.mapWidth, config.mapHeight)
     this.camera = new Camera()
-    this.renderer = new Renderer(
+    this.renderer = createRenderer(
       document.getElementById('game-root') as HTMLElement,
       this.world,
       this.camera,
@@ -110,8 +110,9 @@ export class SimulationManager {
     this.selectedAgentId = undefined
     this.keys = new Map()
 
+    const startHour = Number(new URLSearchParams(window.location.search).get('hour'))
     this.dayNight = {
-      hour: 6,
+      hour: Number.isFinite(startHour) && startHour > 0 && startHour < 24 ? Math.floor(startHour) : 6,
       minute: 0,
       day: 1,
       isDaytime: true,
@@ -634,6 +635,12 @@ export class SimulationManager {
       }
     }
 
+    const picked = this.renderer.pickAgentId?.(e.clientX, e.clientY)
+    if (picked) {
+      this.selectAgent(picked)
+      return
+    }
+
     for (const agent of this.agentManager.getAgents()) {
       const agentTileX = Math.round(agent.state.position.x)
       const agentTileY = Math.round(agent.state.position.y)
@@ -648,11 +655,11 @@ export class SimulationManager {
   }
 
   private canvasWidth(): number {
-    return this.renderer.canvas.width
+    return this.renderer.canvas.clientWidth
   }
 
   private canvasHeight(): number {
-    return this.renderer.canvas.height
+    return this.renderer.canvas.clientHeight
   }
 
   public selectAgent(agentId: string | undefined): void {
