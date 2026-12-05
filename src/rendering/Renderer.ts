@@ -21,7 +21,10 @@ export interface GameRenderer {
 function webglAvailable(): boolean {
   try {
     const c = document.createElement('canvas')
-    return !!c.getContext('webgl2') // Three.js 0.180 needs WebGL 2 (iOS 15+)
+    const gl = c.getContext('webgl2') // Three.js 0.180 needs WebGL 2 (iOS 15+)
+    // give the probe's context back, so it does not count against the real one
+    gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    return !!gl
   } catch {
     return false
   }
@@ -40,7 +43,7 @@ export function createRenderer(container: HTMLElement, world: World, camera: Cam
   }
   if (want === '2d') reason = ''
   else if (failedBefore && want !== '3d') reason = 'The 3D view could not draw on this device last time, so the 2D map is shown. Add ?renderer=3d to the address to try 3D again.'
-  else if (!webglAvailable()) reason = 'This browser has no WebGL 2, so the 3D view is unavailable and the 2D map is shown.'
+  else if (!webglAvailable()) reason = 'This browser would not give the page WebGL 2, so the 2D map is shown. In Chrome this often follows a graphics crash: close Chrome completely (swipe it away in the app switcher), reopen, and load the page again. Firefox works too.'
   else {
     // first try the full-quality renderer, then a plainer one before giving up on 3D
     for (const plain of [false, true]) {

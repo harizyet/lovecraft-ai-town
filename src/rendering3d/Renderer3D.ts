@@ -58,7 +58,9 @@ export class Renderer3D implements GameRenderer {
     // `plain` is the retry after the full renderer failed to start: the simplest settings there are.
     const plain = !!(window as unknown as { __r3dPlain?: boolean }).__r3dPlain
     this.lowPower = plain || window.matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).get('lowpower') === '1'
-    const shadows = !plain && new URLSearchParams(location.search).get('shadows') !== '0'
+    // Shadows cost the most graphics memory and time; phones draw without them unless asked (?shadows=1).
+    const shadowParam = new URLSearchParams(location.search).get('shadows')
+    const shadows = !plain && (shadowParam === '1' || (shadowParam !== '0' && !this.lowPower))
 
     this.gl = new THREE.WebGLRenderer({ antialias: !this.lowPower, powerPreference: plain ? 'default' : 'high-performance', preserveDrawingBuffer: new URLSearchParams(location.search).get('capture') === '1' })
     // A shader that fails to compile draws nothing, silently. Tell the player and remember it, so
@@ -77,7 +79,7 @@ export class Renderer3D implements GameRenderer {
       e.preventDefault()
       showRendererNotice('The graphics context was lost (the device ran out of graphics memory). Reload the page to continue.')
     })
-    this.gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.lowPower ? 1.5 : 2))
+    this.gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.lowPower ? 1.25 : 2))
     this.gl.shadowMap.enabled = shadows
     this.gl.shadowMap.type = THREE.PCFSoftShadowMap
     this.gl.toneMapping = THREE.ACESFilmicToneMapping

@@ -667,7 +667,7 @@ export class AgentsLayer {
   constructor(private world: World, lowPower = false) {
     // A few real point lights are shared among the lanterns nearest the camera; the rest are
     // glow only.
-    for (let i = 0; i < (lowPower ? 3 : 5); i++) {
+    for (let i = 0; i < (lowPower ? 2 : 5); i++) {
       const l = new THREE.PointLight(0xffb050, 0, 6.5, 2)
       l.castShadow = false
       this.lights.push(l)
