@@ -1,0 +1,565 @@
+import * as THREE from 'three'
+import { AgentState, EmotionalState } from '@/types'
+import { World } from '@/world/World'
+import { box, cyl, cone, sphere, mat, hashString, tint, roadWarp } from './util'
+import { TileType } from '@/types'
+import { isOpenAir } from './Buildings'
+
+// Villagers as small low-poly figures in 1920s dress. One shared pose rig (legs and
+// arms swing when they walk, breathe when they stand), with hats, coats and props
+// chosen from the villager's job.
+
+const COAT_COLORS = [0x6b3a3a, 0x3a5a5a, 0x3a4f6b, 0x4f5f43, 0x8a7440, 0x6b4a5a, 0x3f4f7a, 0x4a3a6b]
+const SKIN = [0xe0b894, 0xd1a07a, 0xb98760, 0x8d5f3f, 0xf0cfb0]
+const HAIR = [0x1d1612, 0x3a2a1c, 0x5a4026, 0x8a6a3a, 0x7a7a78, 0x2a1d14]
+
+const EMOTION_COLORS: Record<EmotionalState, number> = {
+  [EmotionalState.HAPPY]: 0x4caf50,
+  [EmotionalState.NEUTRAL]: 0x999999,
+  [EmotionalState.SAD]: 0x2196f3,
+  [EmotionalState.ANGRY]: 0xf44336,
+  [EmotionalState.AFRAID]: 0x9c27b0,
+  [EmotionalState.EXCITED]: 0xff9800,
+  [EmotionalState.TIRED]: 0x607d8b,
+  [EmotionalState.HUNGRY]: 0x795548,
+  [EmotionalState.PANICKED]: 0xe040fb,
+  [EmotionalState.GRIEVING]: 0x3949ab,
+  [EmotionalState.AMBIVALENT]: 0x9e9e9e,
+  [EmotionalState.DETERMINED]: 0x00bfa5,
+}
+
+type Hat = 'none' | 'fedora' | 'bowler' | 'flatcap' | 'cloche' | 'straw' | 'constable' | 'hood' | 'broad' | 'helm' | 'kerchief'
+type Prop = 'none' | 'hammer' | 'saw' | 'baton' | 'bag' | 'pitchfork' | 'book' | 'staff' | 'sword' | 'tankard' | 'ledger' | 'lantern'
+
+interface Outfit {
+  coat?: number
+  hat: Hat
+  hatColor?: number
+  prop: Prop
+  apron?: number
+  longCoat?: boolean
+  scale?: number
+  glowEyes?: boolean
+  collar?: boolean
+}
+
+const JOB_OUTFITS: Record<string, Outfit> = {
+  Blacksmith: { coat: 0x4a4038, hat: 'flatcap', hatColor: 0x2a2a2a, prop: 'hammer', apron: 0x2a1f18 },
+  Carpenter: { coat: 0x7a6a4a, hat: 'flatcap', hatColor: 0x5a4a32, prop: 'saw', apron: 0x8a7a58 },
+  Merchant: { coat: 0x3a3048, hat: 'bowler', hatColor: 0x1d1a1f, prop: 'bag' },
+  'Town Guard': { coat: 0x1f2a46, hat: 'constable', prop: 'baton', longCoat: true },
+  Healer: { coat: 0xd8d6cc, hat: 'none', prop: 'bag', longCoat: true },
+  Steward: { coat: 0x2c2c34, hat: 'bowler', hatColor: 0x14141a, prop: 'ledger', longCoat: true },
+  Innkeeper: { coat: 0x6b4a3a, hat: 'none', prop: 'tankard', apron: 0xd6d2c2 },
+  Farmer: { coat: 0x4f5f43, hat: 'straw', prop: 'pitchfork' },
+  Priest: { coat: 0x141416, hat: 'none', prop: 'book', longCoat: true, collar: true },
+  Prophet: { coat: 0x2a1a3e, hat: 'hood', hatColor: 0x2a1a3e, prop: 'staff', longCoat: true, glowEyes: true, scale: 1.08 },
+  Knight: { coat: 0x8a8d92, hat: 'helm', hatColor: 0x9a9da2, prop: 'sword', longCoat: true, scale: 1.1 },
+  Inquisitor: { coat: 0x15110f, hat: 'broad', hatColor: 0x0f0c0a, prop: 'lantern', longCoat: true, scale: 1.08 },
+}
+
+const sharedGeo = {
+  head: new THREE.IcosahedronGeometry(0.115, 1),
+  limb: new THREE.BoxGeometry(0.075, 0.28, 0.075),
+  leg: new THREE.BoxGeometry(0.095, 0.3, 0.1),
+  eye: new THREE.BoxGeometry(0.025, 0.025, 0.02),
+  gem: new THREE.OctahedronGeometry(0.06, 0),
+  ring: new THREE.RingGeometry(0.42, 0.52, 28),
+  arrow: new THREE.ConeGeometry(0.1, 0.22, 4),
+}
+
+function coatGeometry(long: boolean): THREE.LatheGeometry {
+  const pts = long
+    ? [[0.0, 0.1], [0.24, 0.1], [0.22, 0.3], [0.17, 0.52], [0.15, 0.66], [0.0, 0.68]]
+    : [[0.0, 0.26], [0.2, 0.26], [0.18, 0.4], [0.16, 0.58], [0.14, 0.66], [0.0, 0.68]]
+  return new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), 8)
+}
+const coatShort = coatGeometry(false)
+const coatLong = coatGeometry(true)
+
+export class AgentView {
+  readonly root = new THREE.Group()
+  readonly body = new THREE.Group()
+  private legL!: THREE.Object3D
+  private legR!: THREE.Object3D
+  private armL!: THREE.Object3D
+  private armR!: THREE.Object3D
+  private gem: THREE.Mesh
+  private ring: THREE.Mesh
+  private arrow: THREE.Mesh
+  private gemMat = new THREE.MeshBasicMaterial({ color: 0x999999 })
+  private demonLight?: THREE.PointLight
+  private kind = ''
+  private lastX = 0
+  private lastZ = 0
+  private phase = Math.random() * 6
+  private yaw = 0
+  private moveAmount = 0
+  private seed: number
+  height = 1.1
+  inside = 0 // 0 = visible, 1 = indoors
+  warpBlend = 0 // 1 while on a road, so they follow its bends
+  x = 0
+  z = 0
+  initialised = false
+
+  constructor(readonly id: string, seed: number) {
+    this.seed = seed
+    this.root.add(this.body)
+    this.gem = new THREE.Mesh(sharedGeo.gem, this.gemMat)
+    this.ring = new THREE.Mesh(sharedGeo.ring, new THREE.MeshBasicMaterial({ color: 0xffd700, transparent: true, opacity: 0.9, side: THREE.DoubleSide }))
+    this.ring.rotation.x = -Math.PI / 2
+    this.ring.position.y = 0.06
+    this.ring.visible = false
+    this.arrow = new THREE.Mesh(sharedGeo.arrow, new THREE.MeshBasicMaterial({ color: 0xffd700 }))
+    this.arrow.rotation.x = Math.PI
+    this.arrow.visible = false
+    this.root.add(this.gem, this.ring, this.arrow)
+    // An invisible, generous hit volume so a villager is easy to click or tap.
+    const proxy = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.5, 6), new THREE.MeshBasicMaterial({ visible: false }))
+    proxy.position.y = 0.75
+    this.root.add(proxy)
+  }
+
+  // (Re)build the figure when its look-defining state changes.
+  setLook(agent: AgentState, job: string | undefined): void {
+    const kind = `${agent.demon ? 'D' : agent.alive ? 'A' : 'X'}|${job ?? ''}|${agent.outsider?.kind ?? ''}`
+    if (kind === this.kind) return
+    this.kind = kind
+    this.body.clear()
+    if (this.demonLight) {
+      this.root.remove(this.demonLight)
+      this.demonLight = undefined
+    }
+    if (agent.demon) this.buildDemon()
+    else this.buildPerson(agent, job)
+  }
+
+  private buildPerson(agent: AgentState, job: string | undefined): void {
+    const h = hashString(agent.name)
+    const outsiderJob = agent.outsider?.kind === 'knight' ? 'Knight' : agent.outsider?.kind === 'inquisitor' ? 'Inquisitor' : undefined
+    const outfit: Outfit = (job && JOB_OUTFITS[job]) || (outsiderJob && JOB_OUTFITS[outsiderJob]) || this.civilian(h)
+    const coatColor = outfit.coat ?? COAT_COLORS[h % COAT_COLORS.length]
+    const skin = mat(SKIN[(h >>> 3) % SKIN.length])
+    const trouser = mat(tint(coatColor, 0.55))
+    const s = outfit.scale ?? 1
+    this.body.scale.setScalar(1.45 * s)
+    this.height = 1.0 * 1.45 * s
+
+    const legs = new THREE.Group()
+    const mkLeg = (x: number): THREE.Object3D => {
+      const p = new THREE.Group()
+      p.position.set(x, 0.3, 0)
+      const l = new THREE.Mesh(sharedGeo.leg, trouser)
+      l.position.y = -0.15
+      l.castShadow = true
+      p.add(l)
+      const shoe = box(0.1, 0.06, 0.16, mat(0x1d1612), 0, -0.3, 0.03)
+      p.add(shoe)
+      return p
+    }
+    this.legL = mkLeg(-0.07)
+    this.legR = mkLeg(0.07)
+    legs.add(this.legL, this.legR)
+    this.body.add(legs)
+
+    const coat = new THREE.Mesh(outfit.longCoat ? coatLong : coatShort, mat(coatColor))
+    coat.castShadow = true
+    this.body.add(coat)
+    if (outfit.apron) this.body.add(box(0.26, 0.4, 0.05, mat(outfit.apron), 0, 0.22, 0.17))
+    if (outfit.collar) this.body.add(box(0.12, 0.05, 0.1, mat(0xf0eee6), 0, 0.66, 0.1))
+
+    const mkArm = (x: number): THREE.Object3D => {
+      const p = new THREE.Group()
+      p.position.set(x, 0.62, 0)
+      const a = new THREE.Mesh(sharedGeo.limb, mat(coatColor))
+      a.position.y = -0.13
+      a.castShadow = true
+      p.add(a)
+      const hand = sphere(0.04, skin, 0, -0.29, 0, 0)
+      p.add(hand)
+      return p
+    }
+    this.armL = mkArm(-0.2)
+    this.armR = mkArm(0.2)
+    this.body.add(this.armL, this.armR)
+
+    const head = new THREE.Group()
+    head.position.y = 0.8
+    const skull = new THREE.Mesh(sharedGeo.head, skin)
+    skull.castShadow = true
+    head.add(skull)
+    const eyeMat = outfit.glowEyes ? new THREE.MeshBasicMaterial({ color: 0xb6ff8a }) : mat(0x141414)
+    for (const ex of [-0.04, 0.04]) {
+      const e = new THREE.Mesh(sharedGeo.eye, eyeMat)
+      e.position.set(ex, 0.01, 0.105)
+      head.add(e)
+    }
+    // hair under the hat
+    if (outfit.hat !== 'helm' && outfit.hat !== 'hood') {
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.125, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(HAIR[(h >>> 5) % HAIR.length]))
+      hair.position.set(0, 0.01, -0.012)
+      head.add(hair)
+    }
+    this.addHat(head, outfit)
+    this.body.add(head)
+    this.addProp(outfit.prop)
+    this.gem.position.y = this.height + 0.28
+    this.arrow.position.y = this.height + 0.95
+  }
+
+  private civilian(h: number): Outfit {
+    const hats: Hat[] = ['fedora', 'flatcap', 'cloche', 'bowler', 'kerchief', 'none']
+    return { hat: hats[h % hats.length], hatColor: [0x3a352f, 0x4a4036, 0x2d3a4a, 0x5a3a3a, 0x3d4a3a][(h >>> 4) % 5], prop: 'none', longCoat: (h >>> 7) % 3 === 0 }
+  }
+
+  private addHat(head: THREE.Group, o: Outfit): void {
+    const c = mat(o.hatColor ?? 0x2a2a2a)
+    switch (o.hat) {
+      case 'fedora':
+        head.add(cyl(0.2, 0.2, 0.025, c, 0, 0.07, 0, 10), cyl(0.1, 0.12, 0.11, c, 0, 0.08, 0, 8))
+        break
+      case 'bowler':
+      {
+        const dome = sphere(0.11, c, 0, 0.1, 0, 1)
+        dome.scale.set(1, 0.8, 1)
+        head.add(cyl(0.16, 0.16, 0.02, c, 0, 0.075, 0, 10), dome)
+        break
+      }
+      case 'flatcap': {
+        head.add(cyl(0.13, 0.14, 0.05, c, 0, 0.08, 0, 8), box(0.18, 0.02, 0.1, c, 0, 0.09, 0.12))
+        break
+      }
+      case 'cloche':
+        head.add(sphere(0.135, c, 0, 0.02, 0, 1))
+        head.add(cyl(0.16, 0.16, 0.015, c, 0, 0.03, 0, 10))
+        break
+      case 'kerchief':
+        head.add(sphere(0.125, c, 0, 0.025, -0.01, 1))
+        break
+      case 'straw':
+        head.add(cyl(0.25, 0.25, 0.015, mat(0xb59a54), 0, 0.075, 0, 10), cyl(0.1, 0.11, 0.09, mat(0xb59a54), 0, 0.08, 0, 8))
+        break
+      case 'constable':
+        head.add(cyl(0.1, 0.13, 0.2, mat(0x14181f), 0, 0.07, 0, 8), sphere(0.045, mat(0xc9b36a, { metal: 0.6 }), 0, 0.3, 0, 0), box(0.12, 0.05, 0.02, mat(0xc9b36a, { metal: 0.6 }), 0, 0.14, 0.12))
+        break
+      case 'hood':
+        head.add(cone(0.19, 0.4, c, 0, 0.0, -0.02, 6), sphere(0.15, c, 0, 0.02, -0.04, 1))
+        break
+      case 'broad':
+        head.add(cyl(0.3, 0.3, 0.015, c, 0, 0.075, 0, 12), cyl(0.1, 0.12, 0.2, c, 0, 0.08, 0, 8))
+        break
+      case 'helm':
+        head.add(cyl(0.135, 0.14, 0.26, mat(o.hatColor ?? 0x9a9da2, { metal: 0.7, rough: 0.4 }), 0, -0.06, 0, 8), sphere(0.135, mat(o.hatColor ?? 0x9a9da2, { metal: 0.7, rough: 0.4 }), 0, 0.2, 0, 1), box(0.14, 0.015, 0.02, mat(0x111111), 0, 0.03, 0.14))
+        break
+      default:
+        break
+    }
+  }
+
+  private addProp(prop: Prop): void {
+    const hand = this.armR
+    const add = (m: THREE.Object3D, x = 0, y = -0.29, z = 0.04): void => {
+      m.position.set(x, y, z)
+      hand.add(m)
+    }
+    const wood = mat(0x5a432b)
+    const iron = mat(0x2a2a2c, { metal: 0.7, rough: 0.4 })
+    switch (prop) {
+      case 'hammer':
+        add(cyl(0.015, 0.015, 0.32, wood, 0, 0, 0, 5))
+        add(box(0.16, 0.08, 0.08, iron), 0, 0.02)
+        break
+      case 'saw':
+        add(box(0.02, 0.1, 0.34, mat(0x9a9a98, { metal: 0.6 })), 0, -0.05, 0.1)
+        break
+      case 'baton':
+        add(cyl(0.02, 0.02, 0.32, mat(0x14110e), 0, 0, 0, 5), 0, -0.2)
+        break
+      case 'bag':
+        add(box(0.2, 0.14, 0.08, mat(0x1d140e), 0, 0, 0), 0, -0.4, 0.0)
+        break
+      case 'pitchfork':
+        add(cyl(0.015, 0.015, 1.0, wood, 0, 0, 0, 5), 0, -0.4)
+        for (const px of [-0.05, 0, 0.05]) add(box(0.012, 0.14, 0.012, iron), px, 0.62)
+        break
+      case 'book':
+        add(box(0.12, 0.03, 0.16, mat(0x14110e), 0, 0, 0), 0, -0.3, 0.1)
+        break
+      case 'staff':
+        add(cyl(0.02, 0.02, 1.15, mat(0x2a1f18), 0, 0, 0, 5), 0, -0.45)
+        add(sphere(0.07, new THREE.MeshBasicMaterial({ color: 0xb6ff8a }), 0, 0, 0, 1), 0, 0.7)
+        break
+      case 'sword':
+        add(box(0.03, 0.5, 0.012, mat(0xc9ccd0, { metal: 0.9, rough: 0.3 })), 0, -0.1)
+        add(box(0.14, 0.025, 0.03, iron), 0, -0.34)
+        break
+      case 'tankard':
+        add(cyl(0.05, 0.045, 0.1, mat(0x8a8a86, { metal: 0.6 }), 0, 0, 0, 8), 0, -0.34, 0.08)
+        break
+      case 'ledger':
+        add(box(0.12, 0.16, 0.025, mat(0x3a2418), 0, 0, 0), 0, -0.34, 0.1)
+        break
+      case 'lantern':
+        add(box(0.1, 0.12, 0.1, new THREE.MeshBasicMaterial({ color: 0xffc766 })), 0, -0.52, 0.06)
+        add(box(0.01, 0.2, 0.01, iron), 0, -0.36, 0.06)
+        break
+      default:
+        break
+    }
+  }
+
+  private buildDemon(): void {
+    this.body.scale.setScalar(1.0)
+    this.height = 2.5
+    const skin = new THREE.MeshStandardMaterial({ color: 0x6b0f0f, roughness: 0.6, emissive: 0x330000, flatShading: true })
+    const dark = new THREE.MeshStandardMaterial({ color: 0x140606, roughness: 0.7, flatShading: true })
+    const torso = new THREE.Mesh(new THREE.LatheGeometry([[0, 0.5], [0.55, 0.5], [0.5, 1.0], [0.42, 1.55], [0.3, 1.9], [0, 1.95]].map(([x, y]) => new THREE.Vector2(x, y)), 8), skin)
+    torso.castShadow = true
+    this.body.add(torso)
+    const mkLeg = (x: number): THREE.Object3D => {
+      const p = new THREE.Group()
+      p.position.set(x, 0.55, 0)
+      const l = box(0.28, 0.55, 0.28, dark, 0, -0.55, 0)
+      p.add(l)
+      return p
+    }
+    this.legL = mkLeg(-0.22)
+    this.legR = mkLeg(0.22)
+    this.body.add(this.legL, this.legR)
+    const mkArm = (x: number): THREE.Object3D => {
+      const p = new THREE.Group()
+      p.position.set(x, 1.7, 0)
+      p.add(box(0.2, 0.9, 0.2, skin, 0, -0.85, 0))
+      p.add(cone(0.1, 0.3, dark, 0, -1.15, 0))
+      return p
+    }
+    this.armL = mkArm(-0.62)
+    this.armR = mkArm(0.62)
+    this.body.add(this.armL, this.armR)
+    const head = new THREE.Group()
+    head.position.y = 2.15
+    head.add(sphere(0.3, skin, 0, 0, 0, 1))
+    for (const sx of [-1, 1]) {
+      const horn = cone(0.07, 0.55, dark, sx * 0.2, 0.18, 0, 5)
+      horn.rotation.z = -sx * 0.5
+      head.add(horn)
+      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 0.04), new THREE.MeshBasicMaterial({ color: 0xffd600 }))
+      eye.position.set(sx * 0.12, 0.04, 0.27)
+      head.add(eye)
+    }
+    this.body.add(head)
+    // bat wings
+    for (const sx of [-1, 1]) {
+      const w = new THREE.Mesh(new THREE.ConeGeometry(0.7, 1.4, 3), dark)
+      w.position.set(sx * 0.8, 1.6, -0.3)
+      w.rotation.set(0, 0, sx * 1.1)
+      this.body.add(w)
+    }
+    this.demonLight = new THREE.PointLight(0xff3a10, 4, 7, 2)
+    this.demonLight.position.y = 1.6
+    this.root.add(this.demonLight)
+    this.gem.position.y = this.height + 0.4
+    this.arrow.position.y = this.height + 1.0
+  }
+
+  setEmotion(e: EmotionalState): void {
+    this.gemMat.color.setHex(EMOTION_COLORS[e] ?? 0x999999)
+  }
+
+  setSelected(sel: boolean, t: number): void {
+    this.ring.visible = sel
+    this.arrow.visible = sel
+    if (sel) {
+      const p = 1 + Math.sin(t * 4) * 0.08
+      this.ring.scale.setScalar(p * (this.kind.startsWith('D') ? 2.2 : 1))
+      this.arrow.position.y = this.height + 0.7 + Math.sin(t * 3) * 0.08
+    }
+  }
+
+  // Move to (x, z) smoothly; drive limb animation from actual speed.
+  animate(tx: number, tz: number, dt: number, t: number, snap: boolean): void {
+    if (!this.initialised || snap) {
+      this.x = tx
+      this.z = tz
+      this.initialised = true
+    } else {
+      const k = 1 - Math.exp(-dt * 14)
+      this.x += (tx - this.x) * k
+      this.z += (tz - this.z) * k
+    }
+    const dx = this.x - this.lastX
+    const dz = this.z - this.lastZ
+    const speed = Math.hypot(dx, dz) / Math.max(dt, 0.001)
+    this.lastX = this.x
+    this.lastZ = this.z
+    this.root.position.set(this.x, 0, this.z)
+    const moving = speed > 0.25
+    this.moveAmount += ((moving ? 1 : 0) - this.moveAmount) * Math.min(1, dt * 10)
+    if (moving) {
+      const targetYaw = Math.atan2(dx, dz)
+      let d = targetYaw - this.yaw
+      d = Math.atan2(Math.sin(d), Math.cos(d))
+      this.yaw += d * Math.min(1, dt * 12)
+      this.phase += Math.min(speed, 8) * dt * 4.2
+    }
+    this.root.rotation.y = this.yaw
+    const m = this.moveAmount
+    const swing = Math.sin(this.phase) * 0.8 * m
+    const demon = this.kind.startsWith('D')
+    this.legL.rotation.x = swing
+    this.legR.rotation.x = -swing
+    this.armL.rotation.x = -swing * 0.9
+    this.armR.rotation.x = swing * 0.9
+    const bob = demon ? Math.sin(t * 1.4 + this.seed) * 0.06 : Math.abs(Math.sin(this.phase)) * 0.05 * m + Math.sin(t * 2.2 + this.seed) * 0.012 * (1 - m)
+    this.body.position.y = bob
+    this.gem.position.y = this.height + 0.28 + Math.sin(t * 2.5 + this.seed) * 0.05
+    this.gem.rotation.y = t * 1.8
+    if (this.demonLight) this.demonLight.intensity = 3.5 + Math.sin(t * 9 + this.seed) * 0.8
+  }
+
+  // Indoors: shrink away through the door instead of popping.
+  setInside(target: number, dt: number): void {
+    this.inside += (target - this.inside) * Math.min(1, dt * 8)
+    const v = 1 - this.inside
+    this.root.visible = v > 0.04
+    this.root.scale.setScalar(Math.max(0.01, v))
+  }
+
+  dispose(): void {
+    this.root.removeFromParent()
+  }
+}
+
+export interface AgentAnchor {
+  agent: AgentState
+  view: AgentView
+  buildingId?: string
+  insideClosed: boolean
+}
+
+export class AgentsLayer {
+  readonly group = new THREE.Group()
+  readonly views = new Map<string, AgentView>()
+  private bodies = new Map<string, THREE.Group>()
+  private bloodMat = new THREE.MeshBasicMaterial({ color: 0x4a1414, transparent: true, opacity: 0.75, depthWrite: false })
+  private bloodGeo = new THREE.CircleGeometry(0.42, 10)
+
+  constructor(private world: World) {}
+
+  // Fan out agents standing on the same spot so they read as a crowd.
+  private separation(agents: AgentState[]): Map<string, { dx: number; dz: number }> {
+    const buckets = new Map<string, AgentState[]>()
+    for (const a of agents) {
+      if (!a.alive) continue
+      const key = `${Math.round(a.position.x / 0.4)},${Math.round(a.position.y / 0.4)}`
+      const g = buckets.get(key)
+      if (g) g.push(a)
+      else buckets.set(key, [a])
+    }
+    const out = new Map<string, { dx: number; dz: number }>()
+    for (const g of buckets.values()) {
+      if (g.length <= 1) continue
+      g.sort((a, b) => a.id.localeCompare(b.id))
+      g.forEach((a, i) => {
+        const ang = (2 * Math.PI * i) / g.length
+        out.set(a.id, { dx: Math.cos(ang) * 0.3, dz: Math.sin(ang) * 0.3 })
+      })
+    }
+    return out
+  }
+
+  update(agents: AgentState[], dt: number, t: number, selectedId: string | undefined): { anchors: AgentAnchor[]; dead: AgentState[] } {
+    const sep = this.separation(agents)
+    const anchors: AgentAnchor[] = []
+    const dead: AgentState[] = []
+    const liveIds = new Set<string>()
+    const buildings = [...this.world.buildings.values()]
+
+    for (const agent of agents) {
+      if (!agent.alive) {
+        if (!agent.exiled) {
+          dead.push(agent)
+          this.showBody(agent)
+        }
+        continue
+      }
+      liveIds.add(agent.id)
+      let view = this.views.get(agent.id)
+      if (!view) {
+        view = new AgentView(agent.id, hashString(agent.id) % 100)
+        this.views.set(agent.id, view)
+        this.group.add(view.root)
+      }
+      view.setLook(agent, agent.currentJob)
+      view.setEmotion(agent.emotionalState)
+      const off = sep.get(agent.id)
+      let px = agent.position.x + 0.5 + (off?.dx ?? 0)
+      let pz = agent.position.y + 0.5 + (off?.dz ?? 0)
+      // On a road they follow its bends (the road is drawn meandering; see roadWarp).
+      const under = this.world.tiles[Math.round(agent.position.y)]?.[Math.round(agent.position.x)]?.type
+      let wx = 0
+      let wz = 0
+      if (under === TileType.ROAD || under === TileType.PATH) {
+        const w = roadWarp(px, pz)
+        wx = w.dx
+        wz = w.dz
+      }
+      view.warpBlend += ((wx || wz ? 1 : 0) - view.warpBlend) * Math.min(1, dt * 6)
+      const wl = roadWarp(px, pz)
+      px += wl.dx * view.warpBlend
+      pz += wl.dz * view.warpBlend
+      view.animate(px, pz, dt, t, false)
+
+      let buildingId: string | undefined
+      let closed = false
+      for (const b of buildings) {
+        if (px >= b.position.x && px <= b.position.x + b.size.x && pz >= b.position.y && pz <= b.position.y + b.size.y) {
+          buildingId = b.id
+          closed = !isOpenAir(b.type)
+          break
+        }
+      }
+      view.setInside(closed ? 1 : 0, dt)
+      view.setSelected(agent.id === selectedId && !closed, t)
+      anchors.push({ agent, view, buildingId, insideClosed: closed })
+    }
+
+    for (const [id, v] of this.views) {
+      if (!liveIds.has(id)) {
+        v.dispose()
+        this.views.delete(id)
+      }
+    }
+    const deadIds = new Set(dead.map((d) => d.id))
+    for (const [id, b] of this.bodies) {
+      if (!deadIds.has(id)) {
+        b.removeFromParent()
+        this.bodies.delete(id)
+      }
+    }
+    return { anchors, dead }
+  }
+
+  private showBody(agent: AgentState): void {
+    let b = this.bodies.get(agent.id)
+    if (!b) {
+      b = new THREE.Group()
+      const h = hashString(agent.name)
+      const corpse = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.55, 3, 6), mat(tint(COAT_COLORS[h % COAT_COLORS.length], 0.6)))
+      corpse.rotation.z = Math.PI / 2
+      corpse.rotation.y = (h % 7) * 0.5
+      corpse.position.y = 0.16
+      corpse.castShadow = true
+      const head = sphere(0.1, mat(SKIN[h % SKIN.length]), 0.38, 0.14, 0, 1)
+      head.rotation.y = corpse.rotation.y
+      const blood = new THREE.Mesh(this.bloodGeo, this.bloodMat)
+      blood.rotation.x = -Math.PI / 2
+      blood.position.y = 0.045
+      b.add(blood, corpse, head)
+      b.position.set(agent.position.x + 0.5, 0, agent.position.y + 0.5)
+      this.group.add(b)
+      this.bodies.set(agent.id, b)
+    }
+  }
+}

@@ -1,0 +1,85 @@
+/* DOM overlay for the 3D view: names, health, speech and building signs.
+   Period lettering: serif, aged paper, ink. */
+#labels3d {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 5;
+  font-family: Georgia, 'Palatino Linotype', 'Book Antiqua', serif;
+}
+#labels3d > div {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+  white-space: nowrap;
+}
+.a3d {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  font-size: 12px;
+  color: #f2ecdc;
+  text-shadow: 0 0 3px #000, 0 1px 2px #000, 0 0 6px rgba(0, 0, 0, 0.8);
+  letter-spacing: 0.02em;
+}
+.a3d.sel .a3d-name { color: #ffd76a; }
+.a3d-row { display: flex; align-items: center; gap: 4px; }
+.a3d-job { font-size: 11px; background: rgba(12, 10, 8, 0.7); border-radius: 50%; width: 17px; height: 17px; display: inline-flex; align-items: center; justify-content: center; text-shadow: none; }
+.a3d-rum { font: 700 10px/16px sans-serif; background: #7b3fa0; color: #fff; border-radius: 50%; min-width: 16px; height: 16px; text-align: center; text-shadow: none; box-shadow: 0 0 6px #7b3fa0; }
+.a3d-hp { width: 34px; height: 3px; background: rgba(0, 0, 0, 0.65); border-radius: 2px; overflow: hidden; }
+.a3d-hp > i { display: block; height: 100%; background: #4caf50; }
+.a3d.small .a3d-job, .a3d.small .a3d-hp { display: none; }
+.a3d.far { font-size: 10px; }
+.rip3d { font-size: 10px; color: #b9b4a4; font-style: italic; text-shadow: 0 0 3px #000, 0 1px 2px #000; }
+.b3d {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 11px;
+  font-variant: small-caps;
+  letter-spacing: 0.06em;
+  color: #e6dcc0;
+  text-shadow: 0 0 3px #000, 0 1px 2px #000;
+}
+.b3d-name { background: rgba(14, 12, 10, 0.55); border: 1px solid rgba(190, 170, 120, 0.35); padding: 1px 7px; border-radius: 2px; }
+.b3d-occ { margin-top: 2px; font-size: 10px; font-variant: normal; font-style: italic; color: #cfc6ac; }
+.b3d-occ b { color: #ffd76a; font-weight: normal; }
+.b3d.cult .b3d-name { border-color: rgba(140, 255, 170, 0.5); color: #b8ffcb; }
+.s3d {
+  max-width: 190px;
+  white-space: normal !important;
+  font-size: 12px;
+  line-height: 1.25;
+  font-style: italic;
+  color: #2a2118;
+  background: #efe6d0;
+  border: 1px solid #4a3a28;
+  border-radius: 6px;
+  padding: 5px 8px;
+  text-align: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+.s3d::after {
+  content: '';
+  position: absolute;
+  left: var(--tail, 50%);
+  bottom: -7px;
+  margin-left: -6px;
+  border: 6px solid transparent;
+  border-top-color: #efe6d0;
+  border-bottom: 0;
+}
+.s3d.notail::after { display: none; }
+
+/* Cold vignette: the town sits in a bowl of mist. */
+#labels3d::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 55%, rgba(0, 0, 0, 0) 52%, rgba(6, 10, 14, 0.5) 100%);
+  z-index: 0;
+}
