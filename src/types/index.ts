@@ -89,7 +89,7 @@ export interface WorldObject {
   expiresAt?: number
 }
 
-// A physical object a Priest/Inquisitor/investigator may leave behind after
+// A physical object a Priest/Examiner/investigator may leave behind after
 // completing an investigation (see RelicSystem): their written findings,
 // possibly laced with forbidden knowledge if the investigation brushed up
 // against something that shouldn't be understood. Visible on the map and
@@ -221,7 +221,7 @@ export enum ActionType {
   IDLE = 'idle',
   INVESTIGATE = 'investigate',
   INTERROGATE = 'interrogate',
-  CALL_INQUISITOR = 'call_inquisitor',
+  CALL_EXAMINER = 'call_examiner',
   CRY = 'cry',
   PRAY = 'pray',
   CONJURE = 'conjure',
@@ -449,7 +449,7 @@ export interface PolicyVote {
   reasoning: string
 }
 
-export type PolicyEffect = 'wealth' | 'outlaw_cult' | 'outlaw_knight' | 'outlaw_inquisitor' | 'propose_alderman'
+export type PolicyEffect = 'wealth' | 'outlaw_cult' | 'outlaw_investigator' | 'outlaw_examiner' | 'propose_alderman'
 
 export interface PolicyProposal {
   id: string
@@ -574,7 +574,7 @@ export interface Rumour {
   timelineSummary?: string
 }
 
-export type StoryMomentKind = 'cult_formed' | 'prophet_appointed' | 'demon_created' | 'priest_corrupted' | 'cult_leader_corrupted' | 'church_corrupted' | 'flock_corrupted' | 'first_cultist_recruited' | 'believer_poached' | 'deity_ability_first_used' | 'land_corrupted' | 'eldritch_blight' | 'forbidden_relic_created' | 'deity_relic_created' | 'alderman_named' | 'knight_called' | 'inquisitor_called' | 'knight_killed' | 'inquisitor_killed' | 'only_cultists_survive' | 'cult_leader_sole_survivor' | 'cults_extinguished' | 'cult_scheme_relic_planted' | 'cult_scheme_influence_spread'
+export type StoryMomentKind = 'cult_formed' | 'prophet_appointed' | 'demon_created' | 'priest_corrupted' | 'cult_leader_corrupted' | 'church_corrupted' | 'flock_corrupted' | 'first_cultist_recruited' | 'believer_poached' | 'deity_ability_first_used' | 'land_corrupted' | 'eldritch_blight' | 'forbidden_relic_created' | 'deity_relic_created' | 'alderman_named' | 'investigator_called' | 'examiner_called' | 'investigator_killed' | 'examiner_killed' | 'only_cultists_survive' | 'cult_leader_sole_survivor' | 'cults_extinguished' | 'cult_scheme_relic_planted' | 'cult_scheme_influence_spread'
 
 export interface StoryMoment {
   id: string
@@ -678,7 +678,7 @@ export interface AgentState {
   currentJob?: string
   homeId?: string
   outsider?: {
-    kind: 'knight' | 'inquisitor'
+    kind: 'investigator' | 'examiner'
     enteredAtMinute: number
     calledByAgentId?: string
   }
@@ -687,7 +687,7 @@ export interface AgentState {
     lastCommand?: string
     commandedAtMinute?: number
   }
-  knightPatrol?: {
+  investigatorPatrol?: {
     currentBuildingId?: string
     visitedBuildingIds: string[]
   }

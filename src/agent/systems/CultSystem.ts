@@ -42,7 +42,7 @@ const ACTION_MAP: Record<string, ActionType> = {
   idle: ActionType.IDLE,
   investigate: ActionType.INVESTIGATE,
   interrogate: ActionType.INTERROGATE,
-  call_inquisitor: ActionType.CALL_INQUISITOR,
+  call_examiner: ActionType.CALL_EXAMINER,
   cry: ActionType.CRY,
   pray: ActionType.PRAY,
   conjure: ActionType.CONJURE,
@@ -2444,7 +2444,7 @@ export class CultSystem {
   // Radius within which a nearby authority figure can notice a preparing
   // scheme -- matches Agent.proximityRadius (the same radius hasNearbyPriest
   // implicitly uses via getNearbyAgents).
-  private static readonly SCHEME_WITNESS_JOBS = ['Priest', 'Town Guard', 'Inquisitor']
+  private static readonly SCHEME_WITNESS_JOBS = ['Priest', 'Town Guard', 'Examiner']
 
   // Begins the leader's travel-then-prepare occupation for a just-proposed
   // scheme: seeds a synthetic activeBlocks entry (bypassing startBlock --

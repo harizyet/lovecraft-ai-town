@@ -1453,10 +1453,10 @@ Your private reaction: ${thoughtEvent.description}`,
     const matches = (terms: string[]) => terms.some((term) => text.includes(term))
 
     if (job === 'Sheriff') return 'town-wide fact finding and public safety'
-    if ((job === 'Priest' || job === 'Inquisitor') && matches([
+    if ((job === 'Priest' || job === 'Examiner') && matches([
       'cult', 'cultist', 'sect', 'ritual', 'forbidden rite', 'hidden shrine', 'hooded', 'heretic',
     ])) return 'religious inquiry into suspected secret worship'
-    if (job === 'Knight' && matches([
+    if (job === 'Investigator' && matches([
       'dead', 'death', 'kill', 'killed', 'murder', 'corpse', 'body', 'blood', 'attack', 'assault', 'slain',
     ])) return 'criminal investigation into the cause of death'
     if ((job === 'Nurse' || job === 'Paramedic') && matches([
@@ -1630,7 +1630,7 @@ Your private reaction: ${thoughtEvent.description}`,
       .find((event) => this.textsDescribeSameEvent(rumour.text, event.description))
     const authoritative = this.getInvestigationAuthority(agent, rumour) !== null
     const controlledWhisperFinding = rumour.origin === 'whisper' && authoritative
-    const cultExistenceInvestigation = ['Priest', 'Inquisitor'].includes(agent.state.currentJob ?? '') &&
+    const cultExistenceInvestigation = ['Priest', 'Examiner'].includes(agent.state.currentJob ?? '') &&
       /cult|cultist|sect|ritual|forbidden rite|hidden shrine|hooded|heretic/i.test(rumour.text)
     const existingCults = cultExistenceInvestigation
       ? Array.from(new Map(this.deps.getAgents()
@@ -2027,7 +2027,7 @@ Your private reaction: ${thoughtEvent.description}`,
     const target = action.target ? this.deps.findAgentByName(action.target, this.deps.getAgents()) : undefined
     if (!target?.state.alive || target.state.id === interrogator.state.id) return
 
-    const seekingCult = ['Priest', 'Inquisitor'].includes(interrogator.state.currentJob ?? '') &&
+    const seekingCult = ['Priest', 'Examiner'].includes(interrogator.state.currentJob ?? '') &&
       (interrogator.state.knownCultGroups?.length ?? 0) > 0
     const seekingAntiCult = Boolean(interrogator.state.cult)
     if (!seekingCult && !seekingAntiCult) return

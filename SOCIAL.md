@@ -102,26 +102,26 @@ vague claim that a cult exists remains an investigation matter because a court
 still requires a named accused villager.
 
 Outsiders may enter in response to escalating village conditions, and both are
-fundamentally investigators rather than monster hunters: a Knight is a
-criminal investigator following the cause of death, and an Inquisitor is a
+fundamentally investigators rather than monster hunters: an Investigator is a
+criminal investigator following the cause of death, and an Examiner is a
 religious investigator following suspected cult activity. Once two non-exile
-deaths exist, one Knight is generated at a walkable map edge, enters the town,
+deaths exist, one Investigator is generated at a walkable map edge, enters the town,
 and heads toward the guardhouse. After a Priest has successfully interrogated
 and privately confirmed at least two distinct cultists, the Priest may choose
-`call_inquisitor`. This creates one Inquisitor at the town edge and routes them
-toward the church. The Inquisitor receives the calling Priest's confirmed cult
+`call_examiner`. This creates one Examiner at the town edge and routes them
+toward the church. The Examiner receives the calling Priest's confirmed cult
 evidence and can continue cult investigations and interrogations. Each
 outsider arrival is logged and announced as an arrival; the one-time arrival
 flags and outsider identity persist in saved games. Each arrival now also
-fires its own Story Narration moment (`knight_called` / `inquisitor_called`),
-and an outsider's death in combat fires a matching `knight_killed` /
-`inquisitor_killed` moment.
+fires its own Story Narration moment (`investigator_called` / `examiner_called`),
+and an outsider's death in combat fires a matching `investigator_killed` /
+`examiner_killed` moment.
 
-A Knight has standing investigative authority over any unresolved rumour whose
+An Investigator has standing investigative authority over any unresolved rumour whose
 text concerns death (killing, murder, a corpse, blood, an attack) the same way
-a Priest or Inquisitor has authority over cult-flavored rumours: with no open
-lead, a Knight patrols town buildings for anomalies; once such a rumour
-exists, the Knight instead interviews witnesses and reaches a verified or
+a Priest or Examiner has authority over cult-flavored rumours: with no open
+lead, an Investigator patrols town buildings for anomalies; once such a rumour
+exists, the Investigator instead interviews witnesses and reaches a verified or
 unsubstantiated finding through the same investigation pipeline ordinary
 villagers use, rather than patrolling aimlessly.
 
@@ -183,8 +183,8 @@ location, or order it to pursue and attack a named living villager.
 In keeping with the setting's Lovecraftian lore, a bound Entity cannot be
 destroyed by combat at all: it ignores every form of damage—instant-kill
 rolls, divine smiting, court execution, and ordinary attacks—regardless of who
-lands the blow, Knight and Inquisitor included. Blocked attacks are logged
-with zero damage and an invulnerability outcome. A Knight or Inquisitor may
+lands the blow, Investigator and Examiner included. Blocked attacks are logged
+with zero damage and an invulnerability outcome. An Investigator or Examiner may
 still engage an Entity on sight and will keep attacking it indefinitely, but the
 fight can never end in the Entity's death; only the summoning cult member's own
 commands govern what an Entity does. Entity charges, created Entities, their last
@@ -429,7 +429,7 @@ A freshly generated village's Priest already founds and leads a small, establish
 
 Succeeding secretly makes the Priest the true Prophet and cult leader while their public `currentJob` deliberately stays `Priest` — the corrupted-Priest twist this represents (worn openly, à la Lovecraft's Innsmouth) is that nothing about their outward station changes. Moments later, the congregation they already founded is quietly refounded under a new, LLM-generated name evoking something ancient, oceanic, and inhuman; every existing member's own cult record updates to the new name too, since cult membership is stored per-agent rather than by reference, and the corrupted Priest's role advances from founder to leader like any other cult founding. The renaming and appointment are both private: visible only in the global event log and the corrupted Priest's own memory, exactly like an ordinary Prophet appointment.
 
-A corrupted Priest keeps performing ordinary Priest duties as cover — services, counsel, investigation of unrelated allegations — and is deliberately excluded from ever earnestly investigating, interrogating, or calling an Inquisitor against their own true cult or its members. They are also exempt from the daily public prophetic-claim habit and from the vocation rule that strips an ordinary Prophet of all secular work, so their schedule continues to read as a normal Priest's. Existing mechanics that treat cult leadership generically — preaching in place of secular work, summoning, shrine construction reusing the existing church building, voting-bloc behavior in court, and suspicion of a member who defects from "their own flock" — continue to apply unchanged, since none of them depend on the public job title.
+A corrupted Priest keeps performing ordinary Priest duties as cover — services, counsel, investigation of unrelated allegations — and is deliberately excluded from ever earnestly investigating, interrogating, or calling an Examiner against their own true cult or its members. They are also exempt from the daily public prophetic-claim habit and from the vocation rule that strips an ordinary Prophet of all secular work, so their schedule continues to read as a normal Priest's. Existing mechanics that treat cult leadership generically — preaching in place of secular work, summoning, shrine construction reusing the existing church building, voting-bloc behavior in court, and suspicion of a member who defects from "their own flock" — continue to apply unchanged, since none of them depend on the public job title.
 
 Corruption cuts everyone's actual belief in Christ heavily, the Priest included — his own confidence in Christ takes the same steep hit as the flock's, since he is the one who first submitted to the whisper. Every member of the congregation (Priest and flock alike) has their named Christ deity confidence dropped by 65 points, floored at 0, while their confidence in the corrupting deity rises. None of this is visible to the congregants themselves or announced publicly: each still consciously believes they worship Christ as devoutly as ever, per the `flock_corrupted` narration — the drop is a private internal fact rather than a witnessed event, exactly like the rest of the corruption twist.
 
@@ -550,7 +550,7 @@ This consistency check now also applies uniformly after any non-cultist voter's 
 ## Social interfaces
 
 - **Rumour & Belief Tracker**: shows claims, origins, credibility, reach, related branches, objective whisper truth controls, agent judgments, individual belief badges, and private thought events.
-- **Role markers**: Agent States rows and the complete agent-details popup mark Prophets with `✦`, Knight outsiders with `🛡`, Inquisitor outsiders with `⚖`, and user-commanded Entities with `☠`; details expand each icon into a labeled badge.
+- **Role markers**: Agent States rows and the complete agent-details popup mark Prophets with `✦`, Investigator outsiders with `🛡`, Examiner outsiders with `⚖`, and user-commanded Entities with `☠`; details expand each icon into a labeled badge.
 - **Court Readiness**: groups cases by accused, shows full-village reach, related statuses, and every living villager's stance for each claim. Belief is informational rather than a readiness gate.
 - **Resolution Court panel**: shows the accused, grouped accusations, defense, statements, votes, progress, and final verdict.
 - **Debug agent panel**: shows current activity, LLM request state, needs, emotion, reputation, relationships, memory, and other internal state.
@@ -614,13 +614,13 @@ questions become eligible independently of the economic catalog, and when
 either is eligible the next assembly has a 60% chance to take up a political
 question instead of an economic one:
 
-- **Outlaw a cult**: eligible once a Priest or Inquisitor investigation has
+- **Outlaw a cult**: eligible once a Priest or Examiner investigation has
   verified a cult-related rumour, the same verification the court system
   relies on to treat a cult as proven rather than merely suspected. If the
   proposal passes, every living member of that cult is immediately stripped
   of membership, exactly as with a voluntary defection, but without the
   resulting enmity toward the former cult.
-- **Outlaw the Knight or Inquisitor**: eligible only while a living member of
+- **Outlaw the Investigator or Examiner**: eligible only while a living member of
   a political camp is also a living cult member, giving a faction a motive to
   remove whichever outsider might expose them. If the proposal passes, that
   outsider is banished from the village using the same removal used for a
@@ -629,7 +629,7 @@ question instead of an economic one:
 Votes on these questions are influenced the same way as economic votes, plus
 an explicit self-interest signal: a cult member is heavily biased toward
 opposing a vote to outlaw their own cult, and any cult member is biased
-toward outlawing a Knight or Inquisitor who could expose them.
+toward outlawing an Investigator or Examiner who could expose them.
 
 When a political question is selected, its mechanical outcome is always
 determined by the deterministic proposal text and effect described above;
@@ -807,7 +807,7 @@ A scheme is not instant. Once the leader decides on one, they physically travel 
 
 There are now two separate ways a scheme can be noticed, corresponding to its two stages:
 
-- **During preparation**: if a Priest, Town Guard, or Inquisitor happens to be nearby while the leader is quietly occupied at their trade, there's a small chance — raised by the witness's own curiosity, lowered by the leader's caution — that they notice something is off. This doesn't interrupt or weaken the scheme; it simply plants an ordinary, unverified rumour naming the leader as having behaved strangely, which then has to make its way through the same propagation, investigation, and court machinery as any other suspicion before it amounts to anything. A leader is never told they were seen.
+- **During preparation**: if a Priest, Town Guard, or Examiner happens to be nearby while the leader is quietly occupied at their trade, there's a small chance — raised by the witness's own curiosity, lowered by the leader's caution — that they notice something is off. This doesn't interrupt or weaken the scheme; it simply plants an ordinary, unverified rumour naming the leader as having behaved strangely, which then has to make its way through the same propagation, investigation, and court machinery as any other suspicion before it amounts to anything. A leader is never told they were seen.
 - **After the fact**: a scheme that plants a relic gets caught the same way any relic does — a villager who wanders close enough reads it, and depending on what it actually contains, that can end in nothing more than a quiet nudge toward the cult, or in the same sanity risk (and eventual investigation trail) that any other forbidden writing poses. Nothing about a scheme-planted relic is hidden from the systems that already watch for this — investigators, priests, and the Sheriff treat it exactly like an ordinary relic once it's found.
 
 ## Village endings

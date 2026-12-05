@@ -45,8 +45,8 @@ export class ScheduleSystem {
     this.state.scheduleCursors.clear()
     this.state.activeBlocks.clear()
     for (const agent of this.deps.getAgents()) {
-      const isKnight = agent.state.currentJob === 'Knight' || agent.state.outsider?.kind === 'knight'
-      this.deps.llmRequestStatuses.set(agent.state.id, agent.state.alive && !agent.state.demon && !isKnight ? 'pending' : 'idle')
+      const isInvestigator = agent.state.currentJob === 'Investigator' || agent.state.outsider?.kind === 'investigator'
+      this.deps.llmRequestStatuses.set(agent.state.id, agent.state.alive && !agent.state.demon && !isInvestigator ? 'pending' : 'idle')
     }
     this.compactMemories()
   }
@@ -62,8 +62,8 @@ export class ScheduleSystem {
       .sort((a, b) => Number(isSleeping(a.state.id)) - Number(isSleeping(b.state.id)))
     for (const agent of planningOrder) {
       if (!this.deps.canStartSharedLLMRequest()) return
-      const isKnight = agent.state.currentJob === 'Knight' || agent.state.outsider?.kind === 'knight'
-      if (isKnight) continue
+      const isInvestigator = agent.state.currentJob === 'Investigator' || agent.state.outsider?.kind === 'investigator'
+      if (isInvestigator) continue
       if (this.state.dailySchedules.has(agent.state.id) || this.deps.pendingDecisions.has(agent.state.id)) continue
       const plannedDay = this.deps.getCurrentDay()
       const promise = (async () => {
@@ -237,7 +237,7 @@ export class ScheduleSystem {
     }
     if (action.action === 'interrogate') {
       const target = action.target ? this.deps.findAgentByName(action.target, this.deps.getAgents()) : undefined
-      const priestHasInquiry = ['Priest', 'Inquisitor'].includes(agent.state.currentJob ?? '') &&
+      const priestHasInquiry = ['Priest', 'Examiner'].includes(agent.state.currentJob ?? '') &&
         (agent.state.knownCultGroups?.length ?? 0) > 0
       const cultistInquiry = Boolean(agent.state.cult)
       if (!target?.state.alive || target.state.id === agent.state.id || (!priestHasInquiry && !cultistInquiry)) {
@@ -249,13 +249,13 @@ export class ScheduleSystem {
           : 'Investigation must establish a cult before a priest can interrogate suspected members'
       }
     }
-    if (action.action === 'call_inquisitor' && !this.deps.canPriestCallInquisitor(agent)) {
+    if (action.action === 'call_examiner' && !this.deps.canPriestCallExaminer(agent)) {
       action.action = 'work'
       action.target = this.deps.findJobBuilding(agent)?.name ?? null
       action.dialogue = ''
-      action.reasoning = this.deps.isInquisitorOutsiderSpawned()
-        ? 'An Inquisitor has already answered the town’s call'
-        : 'A Priest must confirm at least two cultists by interrogation before calling an Inquisitor'
+      action.reasoning = this.deps.isExaminerOutsiderSpawned()
+        ? 'An Examiner has already answered the town’s call'
+        : 'A Priest must confirm at least two cultists by interrogation before calling an Examiner'
     }
     if (agent.state.cult && this.deps.isVisibleCultActivity(action.action) && this.deps.hasNearbyPriest(agent)) {
       action.action = 'rest'
@@ -803,8 +803,8 @@ export class ScheduleSystem {
       position ??= this.deps.findRandomWalkablePosition()
       agent.state.position = position
       agent.state.lastReasoning = 'Schedule, movement, and pending-query state were refreshed by simulation controls.'
-      const isKnight = agent.state.currentJob === 'Knight' || agent.state.outsider?.kind === 'knight'
-      this.deps.llmRequestStatuses.set(agent.state.id, (agent.state.demon || isKnight) ? 'idle' : 'pending')
+      const isInvestigator = agent.state.currentJob === 'Investigator' || agent.state.outsider?.kind === 'investigator'
+      this.deps.llmRequestStatuses.set(agent.state.id, (agent.state.demon || isInvestigator) ? 'idle' : 'pending')
       this.state.idleSinceMinute.set(agent.state.id, this.getAbsoluteMinute())
       relocated++
     }

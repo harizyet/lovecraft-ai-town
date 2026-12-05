@@ -42,15 +42,15 @@ export class PoliticalSystem {
     return this.state.activePolicySessionId ? this.state.policySessions.get(this.state.activePolicySessionId) ?? null : null
   }
 
-  // The assembly can only move to outlaw the Knight or Inquisitor when a
+  // The assembly can only move to outlaw the Investigator or Examiner when a
   // living member of a political camp is also secretly a cult member, giving
   // the faction a motive to remove whoever might expose them.
-  private findOutlawableOutsider(kind: 'knight' | 'inquisitor'): Agent | undefined {
+  private findOutlawableOutsider(kind: 'investigator' | 'examiner'): Agent | undefined {
     const factionCultOverlap = this.deps.getAgents().some(
       (agent) => agent.state.alive && agent.state.politicalCamp && agent.state.cult
     )
     if (!factionCultOverlap) return undefined
-    const role = kind === 'knight' ? 'Knight' : 'Inquisitor'
+    const role = kind === 'investigator' ? 'Investigator' : 'Examiner'
     return this.deps.getAgents().find(
       (agent) => agent.state.alive && agent.state.currentJob === role && agent.state.outsider?.kind === kind
     )
@@ -83,17 +83,17 @@ export class PoliticalSystem {
     if (!courtCenter) return
 
     const provenCult = this.deps.findProvenCult()
-    const outlawableKnight = this.findOutlawableOutsider('knight')
-    const outlawableInquisitor = this.findOutlawableOutsider('inquisitor')
+    const outlawableInvestigator = this.findOutlawableOutsider('investigator')
+    const outlawableExaminer = this.findOutlawableOutsider('examiner')
     const aldermanCandidate = this.findAldermanCandidate()
     const politicalProposals: PolicyProposal[] = []
     if (provenCult) politicalProposals.push(buildOutlawCultProposal(provenCult.id, provenCult.name))
-    if (outlawableKnight) {
-      politicalProposals.push(buildOutlawOutsiderProposal('knight', outlawableKnight.state.id, outlawableKnight.state.name))
+    if (outlawableInvestigator) {
+      politicalProposals.push(buildOutlawOutsiderProposal('investigator', outlawableInvestigator.state.id, outlawableInvestigator.state.name))
     }
-    if (outlawableInquisitor) {
+    if (outlawableExaminer) {
       politicalProposals.push(
-        buildOutlawOutsiderProposal('inquisitor', outlawableInquisitor.state.id, outlawableInquisitor.state.name)
+        buildOutlawOutsiderProposal('examiner', outlawableExaminer.state.id, outlawableExaminer.state.name)
       )
     }
     if (aldermanCandidate?.state.cult) {
@@ -129,7 +129,7 @@ export class PoliticalSystem {
 
     // The target of an outlaw-the-outsider vote does not get to vote on
     // their own banishment, mirroring how the accused cannot vote at court.
-    const excludedVoterId = proposal.effect === 'outlaw_knight' || proposal.effect === 'outlaw_inquisitor'
+    const excludedVoterId = proposal.effect === 'outlaw_investigator' || proposal.effect === 'outlaw_examiner'
       ? proposal.targetOutsiderAgentId
       : undefined
     const participants = excludedVoterId ? living.filter((agent) => agent.state.id !== excludedVoterId) : living
@@ -201,7 +201,7 @@ export class PoliticalSystem {
       ? `Investigators have confirmed that ${session.targetCultName} truly exists in the village. Required outcome: the assembly is being asked to vote on formally outlawing this cult and stripping its members of membership.`
       : session.effect === 'propose_alderman'
         ? `${session.targetLeaderName}, secretly the leader of ${session.targetCultName}, is asking the assembly to grant them the office of Alderman with binding authority over the resolution court and future assembly votes. Required outcome: the assembly is being asked to vote on this grant of office, which only takes effect if every living villager votes to support it.`
-      : `Members of the village's political factions are themselves secretly affiliated with a cult, and fear what the ${session.effect === 'outlaw_knight' ? 'Knight' : 'Inquisitor'} outsider ${session.targetOutsiderName} might uncover about them. Required outcome: the assembly is being asked to vote on banishing ${session.targetOutsiderName} from the village.`
+      : `Members of the village's political factions are themselves secretly affiliated with a cult, and fear what the ${session.effect === 'outlaw_investigator' ? 'Investigator' : 'Examiner'} outsider ${session.targetOutsiderName} might uncover about them. Required outcome: the assembly is being asked to vote on banishing ${session.targetOutsiderName} from the village.`
     const prompt = `${factContext}\nWrite the assembly's question and one or two sentences of context for this vote.`
     this.deps.setLLMRequestInFlight(true)
     try {
@@ -311,8 +311,8 @@ export class PoliticalSystem {
       effectContext = `If passed, ${session.targetCultName} is banned and every living member is stripped of membership.${
         isMember ? ` You are secretly a member of ${session.targetCultName} yourself; voting to outlaw it would strip you of membership and could expose you.` : ''
       }`
-    } else if (effect === 'outlaw_knight' || effect === 'outlaw_inquisitor') {
-      const role = effect === 'outlaw_knight' ? 'Knight' : 'Inquisitor'
+    } else if (effect === 'outlaw_investigator' || effect === 'outlaw_examiner') {
+      const role = effect === 'outlaw_investigator' ? 'Investigator' : 'Examiner'
       effectContext = `If passed, ${session.targetOutsiderName} is banished from the village.${
         voter.state.cult ? ` You are secretly a member of a cult; the ${role} could expose your membership if allowed to remain.` : ''
       }`
@@ -428,7 +428,7 @@ export class PoliticalSystem {
     if (effect === 'propose_alderman') {
       return this.buildAldermanVote(voter, session)
     }
-    if (effect === 'outlaw_knight' || effect === 'outlaw_inquisitor') {
+    if (effect === 'outlaw_investigator' || effect === 'outlaw_examiner') {
       const isCultist = Boolean(voter.state.cult)
       const choice: PolicyVote['choice'] = isCultist
         ? (Math.random() < 0.8 ? 'support' : 'oppose')
@@ -536,7 +536,7 @@ export class PoliticalSystem {
             statement: `I will not hand ${session.targetLeaderName} that kind of power over all of us.`,
           }
     }
-    if (effect === 'outlaw_knight' || effect === 'outlaw_inquisitor') {
+    if (effect === 'outlaw_investigator' || effect === 'outlaw_examiner') {
       return {
         choice: 'support',
         reasoning: `${cultName} is safer with fewer eyes watching`,
@@ -639,8 +639,8 @@ export class PoliticalSystem {
       } else {
         session.resolution = `The village voted down outlawing ${session.targetCultName ?? 'the cult'}.`
       }
-    } else if ((effect === 'outlaw_knight' || effect === 'outlaw_inquisitor') && session.targetOutsiderAgentId) {
-      const role = effect === 'outlaw_knight' ? 'Knight' : 'Inquisitor'
+    } else if ((effect === 'outlaw_investigator' || effect === 'outlaw_examiner') && session.targetOutsiderAgentId) {
+      const role = effect === 'outlaw_investigator' ? 'Investigator' : 'Examiner'
       if (passed) {
         const outsider = this.deps.getAgents().find(
           (agent) => agent.state.id === session.targetOutsiderAgentId && agent.state.alive

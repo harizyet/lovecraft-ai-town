@@ -194,8 +194,8 @@ export class WorldInteraction {
       Farmer: 'farm',
       Priest: 'church',
       Prophet: 'church',
-      Knight: 'guardhouse',
-      Inquisitor: 'church',
+      Investigator: 'guardhouse',
+      Examiner: 'church',
     }
 
     const type = buildingTypes[job]

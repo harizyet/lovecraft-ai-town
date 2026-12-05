@@ -4,7 +4,7 @@ import { RawSchemeProposal } from '@/agent/systems/SchemeValidator'
 // The values the prompts offer. Guided decoding uses these as enums, so a small
 // model cannot invent an action or emotion; normalizeAction/normalizeEmotion
 // stay as the safety net for servers without guided decoding.
-const ACTION_VALUES = ['move', 'talk', 'work', 'investigate', 'interrogate', 'call_inquisitor', 'rest', 'sleep', 'attack', 'steal', 'destroy', 'help', 'flee', 'gather', 'eat', 'cry', 'idle', 'pray', 'conjure', 'summon', 'resurrect', 'heal', 'bless', 'curse', 'ritual', 'preach', 'invite_cult', 'build_shrine']
+const ACTION_VALUES = ['move', 'talk', 'work', 'investigate', 'interrogate', 'call_examiner', 'rest', 'sleep', 'attack', 'steal', 'destroy', 'help', 'flee', 'gather', 'eat', 'cry', 'idle', 'pray', 'conjure', 'summon', 'resurrect', 'heal', 'bless', 'curse', 'ritual', 'preach', 'invite_cult', 'build_shrine']
 const EMOTION_VALUES = ['happy', 'neutral', 'sad', 'angry', 'afraid', 'excited', 'tired', 'hungry', 'panicked', 'grieving', 'ambivalent', 'determined']
 
 // Decisions are ~80% of all LLM calls, so every output token counts. The decoder enforces the
@@ -1392,7 +1392,7 @@ IMPORTANT: You must respond with ONLY a valid JSON object. No markdown, no expla
 
 Your response must follow this exact format:
 {
-  "action": "EXACTLY ONE of these values: move, talk, work, investigate, interrogate, call_inquisitor, rest, sleep, attack, steal, destroy, help, flee, gather, eat, cry, idle, pray, conjure, summon, resurrect, heal, bless, curse, ritual, preach, invite_cult, build_shrine",
+  "action": "EXACTLY ONE of these values: move, talk, work, investigate, interrogate, call_examiner, rest, sleep, attack, steal, destroy, help, flee, gather, eat, cry, idle, pray, conjure, summon, resurrect, heal, bless, curse, ritual, preach, invite_cult, build_shrine",
   "target": "agent_name or building name or null. For 'move', specify a building name or person to walk toward. If null, you'll wander randomly.",
   "reasoning": "one short sentence (under 20 words) on why you chose this action",
   "dialogue": "what you say out loud (empty string if silent)",
@@ -1522,7 +1522,7 @@ Your name is ${agentName}. Plan the day as ${agentName}.`
 
   private normalizeAction(action: string): string {
     const a = action.toLowerCase().trim()
-    const validActions = ['move', 'talk', 'work', 'investigate', 'interrogate', 'call_inquisitor', 'rest', 'sleep', 'attack', 'steal', 'destroy', 'help', 'flee', 'gather', 'eat', 'idle', 'pray', 'conjure', 'summon', 'resurrect', 'heal', 'bless', 'curse', 'ritual', 'preach', 'invite_cult', 'build_shrine']
+    const validActions = ['move', 'talk', 'work', 'investigate', 'interrogate', 'call_examiner', 'rest', 'sleep', 'attack', 'steal', 'destroy', 'help', 'flee', 'gather', 'eat', 'idle', 'pray', 'conjure', 'summon', 'resurrect', 'heal', 'bless', 'curse', 'ritual', 'preach', 'invite_cult', 'build_shrine']
     if (validActions.includes(a)) return a
 
     const aliasMap: Record<string, string> = {
