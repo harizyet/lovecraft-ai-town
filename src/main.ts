@@ -1,7 +1,9 @@
 import { SimulationConfig } from '@/types'
+
 import { SimulationManager } from '@/simulation/SimulationManager'
 import { initMobileLayout } from '@/mobile/MobileLayout'
 import './theme.css'
+import { runDiag } from './diag'
 
 // The browser calls the LLM directly, so the endpoint must be one the browser can
 // reach. The LXC deployment serves this app and proxies /v1/ to the local vLLM host's
@@ -24,12 +26,17 @@ const config: SimulationConfig = {
   memoryBufferSize: 25,
 }
 
-const simulation = new SimulationManager(config)
-simulation.start()
-if (new URLSearchParams(window.location.search).get('capture') === '1') Object.assign(window, { __sim: simulation })
-initMobileLayout()
+// ?diag=1 shows what this browser's WebGL can do, instead of starting the game.
+if (new URLSearchParams(window.location.search).get('diag') === '1') {
+  runDiag()
+} else {
+  const simulation = new SimulationManager(config)
+  simulation.start()
+  if (new URLSearchParams(window.location.search).get('capture') === '1') Object.assign(window, { __sim: simulation })
+  initMobileLayout()
 
-console.log('AI Town Simulation started')
-console.log(`Map: ${config.mapWidth}x${config.mapHeight} tiles`)
-console.log(`Agents: ${config.agentCount}`)
-console.log('Controls: WASD/Arrows=move, +/-=zoom, 1-9=select agent, Space=pause, Click=select agent')
+  console.log('AI Town Simulation started')
+  console.log(`Map: ${config.mapWidth}x${config.mapHeight} tiles`)
+  console.log(`Agents: ${config.agentCount}`)
+  console.log('Controls: WASD/Arrows=move, +/-=zoom, 1-9=select agent, Space=pause, Click=select agent')
+}
