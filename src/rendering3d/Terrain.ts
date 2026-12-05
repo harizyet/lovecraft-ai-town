@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TileType } from '@/types'
 import { World } from '@/world/World'
-import { hash2, valueNoise, mulberry, hashString, tileType, roadWarp, setWarpClearance } from './util'
+import { hash2, valueNoise, mulberry, hashString, tileType, roadWarp, setWarpClearance, setHeightField, groundHeight, heightAtCorner } from './util'
 
 // Ground, water, trees and the creeping-corruption layer. Palette is deliberately
 // cold and damp: a New England hill town in late autumn, not a storybook meadow.
@@ -16,6 +16,8 @@ const ROAD_DARK = new THREE.Color(0x4f4e4c)
 const PATH = new THREE.Color(0x6b5a44)
 const BED = new THREE.Color(0x1f3436)
 const BANK = new THREE.Color(0x3a3228)
+const ROCK = new THREE.Color(0x6d6a5c)
+const CREST = new THREE.Color(0x8a8f5a)
 
 function colored(geometry: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
   const g = geometry.index ? geometry.toNonIndexed() : geometry
@@ -115,6 +117,10 @@ export class Terrain {
   corruptionMesh: THREE.Mesh
   private normalMap: THREE.Texture
   private grain: THREE.Texture
+  private corruptionGeo!: THREE.PlaneGeometry
+  private fogGeo!: THREE.PlaneGeometry
+  version = 0 // bumped whenever the ground is rebuilt, so things standing on it can re-seat
+  private bakedBuildings = ''
 
   constructor(private world: World) {
     this.group.add(this.dynamic)
@@ -183,14 +189,18 @@ export class Terrain {
     this.fogData = new Uint8Array(w * h * 4)
     this.corruptionTex = this.makeDataTexture(this.corruptionData, w, h)
     this.fogTex = this.makeDataTexture(this.fogData, w, h)
-    const planeGeo = new THREE.PlaneGeometry(w, h)
-    planeGeo.rotateX(-Math.PI / 2)
-    planeGeo.translate(w / 2, 0, h / 2)
-    this.corruptionMesh = new THREE.Mesh(planeGeo, new THREE.MeshBasicMaterial({ map: this.corruptionTex, transparent: true, depthWrite: false }))
-    this.corruptionMesh.position.y = 0.04
+    // These overlays follow the ground (one vertex per tile corner), so hills don't hide them.
+    const drape = (): THREE.PlaneGeometry => {
+      const g = new THREE.PlaneGeometry(w, h, w, h)
+      g.rotateX(-Math.PI / 2)
+      g.translate(w / 2, 0, h / 2)
+      return g
+    }
+    this.corruptionGeo = drape()
+    this.fogGeo = drape()
+    this.corruptionMesh = new THREE.Mesh(this.corruptionGeo, new THREE.MeshBasicMaterial({ map: this.corruptionTex, transparent: true, depthWrite: false }))
     this.corruptionMesh.renderOrder = 1
-    this.fogMesh = new THREE.Mesh(planeGeo, new THREE.MeshBasicMaterial({ map: this.fogTex, transparent: true, depthWrite: false }))
-    this.fogMesh.position.y = 0.55
+    this.fogMesh = new THREE.Mesh(this.fogGeo, new THREE.MeshBasicMaterial({ map: this.fogTex, transparent: true, depthWrite: false }))
     this.fogMesh.renderOrder = 3
     this.group.add(this.corruptionMesh, this.fogMesh)
 
@@ -222,6 +232,12 @@ export class Terrain {
     return t
   }
 
+  private buildingSignature(): string {
+    let s = ''
+    for (const b of this.world.buildings.values()) s += `${b.id}@${b.position.x},${b.position.y};`
+    return s
+  }
+
   private isWater(t: TileType | undefined): boolean {
     return t === TileType.WATER || t === TileType.BRACKISH_WATER
   }
@@ -236,6 +252,14 @@ export class Terrain {
 
     const { width: W, height: H } = this.world
     setWarpClearance(this.world)
+    setHeightField(this.world)
+    this.version++
+    this.bakedBuildings = this.buildingSignature()
+    for (const [geo, lift] of [[this.corruptionGeo, 0.05], [this.fogGeo, 0.55]] as const) {
+      const pos = geo.getAttribute('position')
+      for (let i = 0; i < pos.count; i++) pos.setY(i, groundHeight(pos.getX(i), pos.getZ(i)) + lift)
+      pos.needsUpdate = true
+    }
     const type = (x: number, y: number): TileType | undefined => tileType(this.world, x, y) as TileType | undefined
 
     // --- smooth land layer: shared corner vertices so meadow colour blends softly ---
@@ -248,7 +272,7 @@ export class Terrain {
       for (let cx = 0; cx < cw; cx++) {
         const i = cy * cw + cx
         positions[i * 3] = cx
-        positions[i * 3 + 1] = 0
+        positions[i * 3 + 1] = heightAtCorner(cx, cy)
         positions[i * 3 + 2] = cy
         // Average blight / water proximity over the four tiles touching this corner.
         let blight = 0
@@ -261,6 +285,16 @@ export class Terrain {
         const n = valueNoise(cx * 0.22, cy * 0.22) * 0.65 + valueNoise(cx * 0.9 + 40, cy * 0.9) * 0.35
         tmp.copy(GRASS_DARK).lerp(GRASS_LIGHT, n)
         tmp.lerp(GRASS_DEAD, Math.max(0, valueNoise(cx * 0.15 + 90, cy * 0.15) - 0.55) * 1.2)
+        // pale grass on the crests, bare stone where it steepens
+        const hc = heightAtCorner(cx, cy)
+        const slope = Math.max(
+          Math.abs(hc - heightAtCorner(Math.min(W, cx + 1), cy)),
+          Math.abs(hc - heightAtCorner(Math.max(0, cx - 1), cy)),
+          Math.abs(hc - heightAtCorner(cx, Math.min(H, cy + 1))),
+          Math.abs(hc - heightAtCorner(cx, Math.max(0, cy - 1)))
+        )
+        tmp.lerp(CREST, Math.max(0, Math.min(0.55, (hc - 1.2) * 0.25)))
+        tmp.lerp(ROCK, Math.max(0, Math.min(0.75, (slope - 0.38) * 1.6)))
         tmp.lerp(BLIGHT, blight * 0.85)
         tmp.lerp(BANK, wet * 0.7)
         colors[i * 3] = tmp.r
@@ -294,7 +328,7 @@ export class Terrain {
     // carriageway bends and its edges are a little ragged instead of ruler-straight.
     const warped = (arr: number[], x: number, z: number, y: number): void => {
       const w = roadWarp(x, z)
-      arr.push(x + w.dx, y, z + w.dz)
+      arr.push(x + w.dx, groundHeight(x + w.dx, z + w.dz) + y, z + w.dz)
     }
     const quad = (arr: number[], x: number, z: number, y: number, s: number, ox = 0, oz = 0): void => {
       const x0 = x + ox
@@ -315,8 +349,8 @@ export class Terrain {
         if (t !== TileType.ROAD && t !== TileType.PATH) continue
         for (let sy = 0; sy < 2; sy++) {
           for (let sx = 0; sx < 2; sx++) {
-            quad(curbPos, x - 0.05 + sx * 0.5, y - 0.05 + sy * 0.5, 0.012, 0.6)
-            quad(roadPos, x, y, 0.028, 0.5, sx * 0.5, sy * 0.5)
+            quad(curbPos, x - 0.05 + sx * 0.5, y - 0.05 + sy * 0.5, 0.02, 0.6)
+            quad(roadPos, x, y, 0.045, 0.5, sx * 0.5, sy * 0.5)
             const j = hash2(x * 2 + sx, y * 2 + sy)
             if (t === TileType.ROAD) tmp.copy(ROAD).lerp(ROAD_DARK, j * 0.9)
             else tmp.copy(PATH).multiplyScalar(0.85 + j * 0.3)
@@ -395,7 +429,7 @@ export class Terrain {
         if (!mine.length) return
         const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), mine.length)
         mine.forEach((p, i) => {
-          dummy.position.set(p.x, 0, p.z)
+          dummy.position.set(p.x, groundHeight(p.x, p.z) - 0.02, p.z)
           dummy.rotation.set(0, p.r, 0)
           dummy.scale.setScalar(p.s)
           dummy.updateMatrix()
@@ -438,6 +472,7 @@ export class Terrain {
         }
       }
     }
+    if (!dirty && this.buildingSignature() !== this.bakedBuildings) dirty = true
     if (dirty) this.rebuild()
 
     // Water drift.

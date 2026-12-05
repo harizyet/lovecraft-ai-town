@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { Building, BuildingType } from '@/types'
-import { box, cyl, cone, sphere, mat, gableRoof, gambrelRoof, hipRoof, groundGlow, hashString, mulberry, tint } from './util'
+import { box, cyl, cone, sphere, mat, gableRoof, gambrelRoof, hipRoof, groundGlow, hashString, groundHeight, mulberry, tint } from './util'
 
 // Procedural 1920s New England architecture: weathered clapboard, brick, fieldstone,
 // gambrel roofs, a white meetinghouse steeple, gas lanterns -- and, where the cults
@@ -268,7 +268,7 @@ export function buildBuilding(b: Building, ctx: BuildCtx): BuildingView {
   const W = b.size.x
   const D = b.size.y
   const g = new THREE.Group()
-  g.position.set(b.position.x + W / 2, 0, b.position.y + D / 2)
+  g.position.set(b.position.x + W / 2, groundHeight(b.position.x + W / 2, b.position.y + D / 2), b.position.y + D / 2)
   let top = 2.4
   let tick: BuildingView['tick']
 

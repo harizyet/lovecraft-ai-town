@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { DayNightCycle, TileType, WeatherCondition } from '@/types'
 import { World } from '@/world/World'
 import { BuildCtx, createWallTextures } from './Buildings'
-import { glowTexture, mat, tileType, roadWarp } from './util'
+import { glowTexture, mat, tileType, roadWarp, groundHeight } from './util'
 
 // Light, sky, fog, weather and the gas lamps. Everything the day/night cycle and the
 // weather do to the town happens here, driven from the snapshot each frame.
@@ -44,7 +44,7 @@ export class Atmosphere {
   private boltLife = 0
   private nextBolt = 6
   private flash = 0
-  private lamps: { x: number; z: number; glow: THREE.Mesh; lamp: THREE.Mesh }[] = []
+  private lamps: { x: number; z: number; y: number; glow: THREE.Mesh; lamp: THREE.Mesh }[] = []
   private lampLights: THREE.PointLight[] = []
   private lampGroup = new THREE.Group()
   private lampTimer = 0
@@ -162,14 +162,15 @@ export class Atmosphere {
         cap.position.y = 1.36
         cap.rotation.y = Math.PI / 4
         p.add(post, base, lampBody, cap)
-        p.position.set(lx, 0, lz)
+        const gy = groundHeight(lx, lz)
+        p.position.set(lx, gy, lz)
         this.lampGroup.add(p)
         const glow = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2), this.lampMat)
         glow.rotation.x = -Math.PI / 2
-        glow.position.set(lx, 0.06, lz)
+        glow.position.set(lx, gy + 0.06, lz)
         glow.renderOrder = 2
         this.lampGroup.add(glow)
-        this.lamps.push({ x: lx, z: lz, glow, lamp: lampBody })
+        this.lamps.push({ x: lx, z: lz, y: gy, glow, lamp: lampBody })
       }
     }
     for (let i = 0; i < lightCount; i++) {
@@ -292,7 +293,7 @@ export class Atmosphere {
       const sorted = [...this.lamps].sort((p, q) => (p.x - focus.x) ** 2 + (p.z - focus.z) ** 2 - ((q.x - focus.x) ** 2 + (q.z - focus.z) ** 2))
       this.lampLights.forEach((l, i) => {
         const lamp = sorted[i]
-        if (lamp) l.position.set(lamp.x, 1.3, lamp.z)
+        if (lamp) l.position.set(lamp.x, lamp.y + 1.3, lamp.z)
       })
     }
     const lampI = Math.min(1, lit) * 5.5 * flicker

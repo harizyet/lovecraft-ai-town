@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { AgentState, EmotionalState, WeatherCondition } from '@/types'
 import { World } from '@/world/World'
-import { box, cyl, cone, sphere, mat, hashString, tint, roadWarp } from './util'
+import { box, cyl, cone, sphere, mat, hashString, tint, roadWarp, groundHeight } from './util'
 import { TileType } from '@/types'
 import { isOpenAir } from './Buildings'
 
@@ -438,7 +438,7 @@ export class AgentView {
     const speed = Math.hypot(dx, dz) / Math.max(dt, 0.001)
     this.lastX = this.x
     this.lastZ = this.z
-    this.root.position.set(this.x, 0, this.z)
+    this.root.position.set(this.x, groundHeight(this.x, this.z), this.z)
     const moving = speed > 0.25
     this.moveAmount += ((moving ? 1 : 0) - this.moveAmount) * Math.min(1, dt * 10)
     if (moving) {
@@ -665,7 +665,7 @@ export class AgentsLayer {
       blood.rotation.x = -Math.PI / 2
       blood.position.y = 0.045
       b.add(blood, corpse, head)
-      b.position.set(agent.position.x + 0.5, 0, agent.position.y + 0.5)
+      b.position.set(agent.position.x + 0.5, groundHeight(agent.position.x + 0.5, agent.position.y + 0.5), agent.position.y + 0.5)
       this.group.add(b)
       this.bodies.set(agent.id, b)
     }
