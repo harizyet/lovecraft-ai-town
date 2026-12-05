@@ -378,10 +378,20 @@ export class Agent {
     )
 
     if (this.state.needs.hunger >= 100) {
-      this.takeDamage(deltaMs * 0.000005, 'starvation')
+      this.takeDamage(deltaMs * 0.000003, 'starvation')
     }
     if (this.state.needs.energy <= 0) {
-      this.takeDamage(deltaMs * 0.000003, 'exhaustion')
+      this.takeDamage(deltaMs * 0.000002, 'exhaustion')
+    }
+    // A fed, rested body slowly mends itself (about 1 HP per game hour), so minor wounds are
+    // not permanent and hunger/exhaustion are the only things that wear a villager down.
+    if (
+      this.state.alive &&
+      !this.state.demon &&
+      this.state.needs.hunger < 60 &&
+      this.state.needs.energy > 25
+    ) {
+      this.heal(deltaMs * 0.000003)
     }
   }
 
@@ -585,10 +595,10 @@ export class Agent {
       : EmotionalState.TIRED
   }
 
-  public eat(): void {
+  public eat(cost = 10): void {
     this.state.needs.hunger = Math.max(0, this.state.needs.hunger - 40)
     this.heal(10)
-    this.state.wealth = Math.max(0, this.state.wealth - 10)
+    this.state.wealth = Math.max(0, this.state.wealth - cost)
     this.state.emotionalState = EmotionalState.HAPPY
   }
 

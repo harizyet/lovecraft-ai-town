@@ -896,11 +896,24 @@ export class DecisionEngine {
       }
 
       case 'eat': {
-        const eatBuilding = this.deps.findBuildingOfType(agent, 'restaurant') || this.deps.findBuildingOfType(agent, 'shop')
+        // The village has no restaurant or shop, so meals come from the tavern, the market
+        // and the farm. The farm's fare is free; the market is cheap; the tavern costs most.
+        const meals: Array<[string, number]> = [['tavern', 10], ['market', 5], ['farm', 0], ['restaurant', 10], ['shop', 5]]
+        const options = meals
+          .map(([type, price]) => ({ building: this.deps.findBuildingOfType(agent, type), price }))
+          .filter((option): option is { building: import('@/types').Building; price: number } => option.building !== null)
+        // the first place they can afford; failing that the cheapest (the farm feeds anyone)
+        const choice =
+          options.find((option) => agent.state.wealth >= option.price) ??
+          [...options].sort((first, second) => first.price - second.price)[0]
+        const eatBuilding = choice?.building ?? null
+        const cost = choice?.price ?? 0
         if (eatBuilding) {
           agent.moveTo(eatBuilding.position.x + 1, eatBuilding.position.y + 1)
-          agent.eat()
+          agent.eat(Math.min(cost, agent.state.wealth))
           description = `Eating at ${eatBuilding.name}`
+        } else {
+          description = 'Looked for a meal but found nowhere to eat'
         }
         break
       }
