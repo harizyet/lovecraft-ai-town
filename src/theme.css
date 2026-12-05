@@ -388,3 +388,10 @@ html.mobile #world-hud {
 #debug-overlay .avatar-dead {
   filter: grayscale(1) brightness(0.7);
 }
+
+#debug-overlay .agent-madness {
+  margin-top: 3px;
+  font-size: 12.5px;
+  font-style: italic;
+  color: #d98a9a !important;
+}

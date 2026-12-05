@@ -1298,8 +1298,10 @@ export class DebugOverlay {
           </div>
           ${a.cult ? `<div style="color:#f48fb1;margin-top:1px;">Cult: ${this.escapeHtml(a.cult.name)} · ${this.escapeHtml(a.cult.role)}</div>` : ''}
           ${blessingSummary ? `<div style="color:#ffd54f;margin-top:1px;">Bonus: ${blessingSummary}</div>` : ''}
-          <div style="color:${activityColor};margin-top:2px;font-weight:bold;">Current action: ${this.escapeHtml(currentActivity)}</div>`
+          <div style="color:${activityColor};margin-top:2px;font-weight:bold;">Current action: ${this.escapeHtml(currentActivity)}</div>
+          ${a.madness ? `<div class="agent-madness">🎲 Madness: rolled ${a.madness.roll} on the d10 — ${this.escapeHtml(a.madness.label)}</div>` : ''}`
               : `<div class="agent-line" style="color:${activityColor};">${this.escapeHtml(a.currentJob ?? 'No trade')} · ${this.escapeHtml(currentActivity)}${a.cult ? ' · ✦' : ''}</div>
+          ${a.madness ? `<div class="agent-madness" title="Rolled ${a.madness.roll} on the d10 of madness">🎲 ${a.madness.roll} · ${this.escapeHtml(a.madness.label)}</div>` : ''}
           <div class="agent-bars">
             <div class="bar-row" title="Health ${Math.round(a.health)}/${Math.round(a.maxHealth)}"><span class="bar-label">HP</span><span class="mini-bar hp"><i style="width:${Math.max(0, Math.min(100, (a.health / Math.max(1, a.maxHealth)) * 100))}%"></i></span><span class="bar-val">${Math.round(a.health)}</span></div>
             <div class="bar-row" title="Sanity ${Math.round(a.sanity)}/100"><span class="bar-label">Sanity</span><span class="mini-bar san"><i style="width:${Math.max(0, Math.min(100, a.sanity))}%"></i></span><span class="bar-val">${Math.round(a.sanity)}</span></div>
