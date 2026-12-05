@@ -319,13 +319,32 @@ html.mobile #world-hud {
 #debug-overlay .agent-bars {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  margin-top: 4px;
+  gap: 4px;
+  margin-top: 5px;
+}
+#debug-overlay .bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#debug-overlay .bar-label {
+  width: 44px;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+}
+#debug-overlay .bar-val {
+  width: 26px;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--paper-dim);
 }
 #debug-overlay .mini-bar {
   display: block;
-  width: 100%;
-  height: 4px;
+  flex: 1;
+  height: 6px;
   background: rgba(255, 235, 190, 0.1);
   border-radius: 2px;
   overflow: hidden;
