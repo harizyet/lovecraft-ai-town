@@ -3,6 +3,7 @@ import { SimulationConfig, DayNightCycle, AgentState, WeatherState } from '@/typ
 import { World } from '@/world/World'
 import { Camera } from '@/rendering/Camera'
 import { TownScene, TownSceneSimulationState } from '@/rendering/TownScene'
+import { showRendererNotice } from './RendererNotice'
 import { Renderer3D } from '@/rendering3d/Renderer3D'
 
 export type { TownSceneSimulationState }
@@ -28,13 +29,35 @@ function webglAvailable(): boolean {
 
 // 3D by default; `?renderer=2d` (or a browser without WebGL) gets the original Phaser view.
 export function createRenderer(container: HTMLElement, world: World, camera: Camera, config: SimulationConfig): GameRenderer {
-  const want = new URLSearchParams(window.location.search).get('renderer')
-  if (want !== '2d' && webglAvailable()) {
-    try {
-      return new Renderer3D(container, world, camera, config)
-    } catch (err) {
-      console.warn('3D renderer failed, falling back to 2D', err)
+  const params = new URLSearchParams(window.location.search)
+  const want = params.get('renderer')
+  let reason = ''
+  let failedBefore = false
+  try {
+    failedBefore = sessionStorage.getItem('r3dFailed') === '1'
+  } catch {
+    // storage unavailable
+  }
+  if (want === '2d') reason = ''
+  else if (failedBefore && want !== '3d') reason = 'The 3D view could not draw on this device last time, so the 2D map is shown. Add ?renderer=3d to the address to try 3D again.'
+  else if (!webglAvailable()) reason = 'This browser has no WebGL 2, so the 3D view is unavailable and the 2D map is shown.'
+  else {
+    // first try the full-quality renderer, then a plainer one before giving up on 3D
+    for (const plain of [false, true]) {
+      try {
+        if (params.get('capture') === '1' && params.get('forcefail') === '1') throw new Error('forced failure (test)')
+        ;(window as unknown as { __r3dPlain?: boolean }).__r3dPlain = plain
+        return new Renderer3D(container, world, camera, config)
+      } catch (err) {
+        console.warn(`3D renderer failed${plain ? ' (plain)' : ''}`, err)
+        container.replaceChildren() // drop whatever the failed attempt left behind
+        reason = `The 3D view could not start (${err instanceof Error ? err.message : String(err)}), so the 2D map is shown.`
+      }
     }
+  }
+  if (reason) {
+    // wait for the page so the notice is not lost
+    window.setTimeout(() => showRendererNotice(reason), 600)
   }
   return new Renderer(container, world, camera, config)
 }
