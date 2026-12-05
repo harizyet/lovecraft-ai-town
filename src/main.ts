@@ -25,6 +25,7 @@ const config: SimulationConfig = {
 
 const simulation = new SimulationManager(config)
 simulation.start()
+if (new URLSearchParams(window.location.search).get('capture') === '1') Object.assign(window, { __sim: simulation })
 initMobileLayout()
 
 console.log('AI Town Simulation started')

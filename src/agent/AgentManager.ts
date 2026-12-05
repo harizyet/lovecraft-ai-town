@@ -283,8 +283,8 @@ export class AgentManager {
           this.politicalSystem.state.activePolicySessionId = null
         }
       },
-      canPriestCallInquisitor: (priest) => this.outsiderSystem.canPriestCallInquisitor(priest),
-      isInquisitorOutsiderSpawned: () => this.outsiderSystem.state.inquisitorOutsiderSpawned,
+      canPriestCallExaminer: (priest) => this.outsiderSystem.canPriestCallExaminer(priest),
+      isExaminerOutsiderSpawned: () => this.outsiderSystem.state.examinerOutsiderSpawned,
       findNearestAvailableSocialTarget: (agent) => this.socialSystem.findNearestAvailableSocialTarget(agent),
       bumpQueryEpoch: () => ++this.decisionEngine.state.queryEpoch,
       setCurrentDay: (day) => { this.currentDay = day },
@@ -330,7 +330,7 @@ export class AgentManager {
     })
   }
 
-  // A Knight or Inquisitor is an outsider called in specifically to protect
+  // An Investigator or Examiner is an outsider called in specifically to protect
   // or judge the village; their death is a distinct narrative beat from an
   // ordinary villager's, so it's detected here off the same 'attack' death
   // event handleCultLeaderKilled already watches, rather than threading a
@@ -340,9 +340,9 @@ export class AgentManager {
     if (event.type !== 'attack' || event.outcome !== 'death' || !event.targetId) return
     const victim = this.agents.find((agent) => agent.state.id === event.targetId)
     const kind = victim?.state.outsider?.kind
-    if (!victim || (kind !== 'knight' && kind !== 'inquisitor')) return
+    if (!victim || (kind !== 'investigator' && kind !== 'examiner')) return
     this.storySystem.queueStoryMoment(
-      kind === 'knight' ? 'knight_killed' : 'inquisitor_killed',
+      kind === 'investigator' ? 'investigator_killed' : 'examiner_killed',
       victim.state.name,
       event.description,
       victim.state.id,
@@ -436,8 +436,8 @@ export class AgentManager {
       cultMobCooldownUntil: Array.from(this.cultSystem.state.cultMobCooldownUntil.entries()),
       cultMobTargets: Array.from(this.cultSystem.state.cultMobTargets.entries()),
       cultShrineCommandIssued: Array.from(this.cultSystem.state.cultShrineCommandIssued),
-      knightOutsiderSpawned: this.outsiderSystem.state.knightOutsiderSpawned,
-      inquisitorOutsiderSpawned: this.outsiderSystem.state.inquisitorOutsiderSpawned,
+      investigatorOutsiderSpawned: this.outsiderSystem.state.investigatorOutsiderSpawned,
+      examinerOutsiderSpawned: this.outsiderSystem.state.examinerOutsiderSpawned,
       demonSummonCredits: this.religionSystem.state.demonSummonCredits,
       demonSummonSites: this.religionSystem.state.demonSummonSites,
       environmentCorruption: Array.from(this.environmentSystem.state.corruption.entries()),
@@ -497,10 +497,10 @@ export class AgentManager {
     this.cultSystem.state.cultMobCooldownUntil = new Map(snapshot.cultMobCooldownUntil ?? [])
     this.cultSystem.state.cultMobTargets = new Map(snapshot.cultMobTargets ?? [])
     this.cultSystem.state.cultShrineCommandIssued = new Set(snapshot.cultShrineCommandIssued ?? [])
-    this.outsiderSystem.state.knightOutsiderSpawned = snapshot.knightOutsiderSpawned ??
-      this.agents.some((agent) => agent.state.outsider?.kind === 'knight')
-    this.outsiderSystem.state.inquisitorOutsiderSpawned = snapshot.inquisitorOutsiderSpawned ??
-      this.agents.some((agent) => agent.state.outsider?.kind === 'inquisitor')
+    this.outsiderSystem.state.investigatorOutsiderSpawned = snapshot.investigatorOutsiderSpawned ??
+      this.agents.some((agent) => agent.state.outsider?.kind === 'investigator')
+    this.outsiderSystem.state.examinerOutsiderSpawned = snapshot.examinerOutsiderSpawned ??
+      this.agents.some((agent) => agent.state.outsider?.kind === 'examiner')
     this.religionSystem.state.demonSummonCredits = snapshot.demonSummonCredits ?? 0
     this.religionSystem.state.demonSummonSites = snapshot.demonSummonSites ?? []
     this.environmentSystem.state.corruption = new Map(snapshot.environmentCorruption ?? [])
@@ -597,7 +597,7 @@ export class AgentManager {
     this.religionSystem.reconcileUninterpretedProphetRevelations()
     this.cultSystem.reconcileCultFormationFromPropheticClaims()
     this.cultSystem.reconcileCultLeadership()
-    this.outsiderSystem.maybeCreateKnightOutsider()
+    this.outsiderSystem.maybeCreateInvestigatorOutsider()
     this.cultSystem.removeExtinctCults()
     this.religionSystem.enforceProphetVocation()
     this.religionSystem.prioritizePropheticTasks()
@@ -625,8 +625,8 @@ export class AgentManager {
     this.scheduleSystem.startDueScheduleBlocks()
     this.scheduleSystem.ensureFallbackActivities()
     for (const agent of this.agents) {
-      if (agent.state.alive && (agent.state.currentJob === 'Knight' || agent.state.outsider?.kind === 'knight')) {
-        this.outsiderSystem.updateKnightPatrolAndCombat(agent)
+      if (agent.state.alive && (agent.state.currentJob === 'Investigator' || agent.state.outsider?.kind === 'investigator')) {
+        this.outsiderSystem.updateInvestigatorPatrolAndCombat(agent)
       }
     }
     for (const agent of this.agents) {
@@ -1130,8 +1130,8 @@ export class AgentManager {
       Farmer: 'farm',
       Priest: 'church',
       Prophet: 'church',
-      Knight: 'guardhouse',
-      Inquisitor: 'church',
+      Investigator: 'guardhouse',
+      Examiner: 'church',
     }
 
     const type = buildingTypes[job]
@@ -1224,7 +1224,7 @@ export class AgentManager {
       work: 'working',
       investigate: 'investigating a rumour',
       interrogate: 'interrogating a suspected secret member',
-      call_inquisitor: 'calling an Inquisitor from outside the town',
+      call_examiner: 'calling an Examiner from outside the town',
       rest: 'resting',
       sleep: 'sleeping',
       attack: 'attacking',

@@ -1403,19 +1403,19 @@ export class DebugOverlay {
         border: '#3a8e73',
       })
     }
-    if (agent.outsider?.kind === 'knight') {
+    if (agent.outsider?.kind === 'investigator') {
       markers.push({
         icon: '🛡',
-        label: 'Knight outsider',
+        label: 'Investigator outsider',
         color: '#d7e3ea',
         background: '#263842',
         border: '#607d8b',
       })
     }
-    if (agent.outsider?.kind === 'inquisitor') {
+    if (agent.outsider?.kind === 'examiner') {
       markers.push({
         icon: '⚖',
-        label: 'Inquisitor outsider',
+        label: 'Examiner outsider',
         color: '#ffe0b2',
         background: '#49351f',
         border: '#a87838',

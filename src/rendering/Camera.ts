@@ -1,6 +1,25 @@
 import { CameraState, Vector2 } from '@/types'
 
+// Lets a renderer that views the map at an angle (the 3D renderer) answer the
+// screen<->map questions for every caller that used to assume a flat top-down view.
+// `panScaleY` is how much further the map must move vertically than horizontally to
+// follow a drag, because the tilted view foreshortens the map's depth.
+export interface CameraProjector {
+  worldToScreen(worldX: number, worldY: number, canvasWidth: number, canvasHeight: number): Vector2
+  screenToWorld(screenX: number, screenY: number, canvasWidth: number, canvasHeight: number): Vector2
+  panScaleY: number
+}
+
 export class Camera {
+  private projector: CameraProjector | null = null
+  setProjector(projector: CameraProjector | null): void {
+    this.projector = projector
+  }
+
+  getInsets(): { left: number; right: number; top: number; bottom: number } {
+    return { left: this.leftInsetPx, right: this.rightInsetPx, top: this.topInsetPx, bottom: this.bottomInsetPx }
+  }
+
   public position: Vector2
   public zoom: number
   public targetId: string | undefined
@@ -80,7 +99,7 @@ export class Camera {
   // degenerate empty range.
   private clampToMapBounds(pos: Vector2): void {
     const halfViewW = this.viewportWidth / (2 * this.zoom)
-    const halfViewH = this.viewportHeight / (2 * this.zoom)
+    const halfViewH = (this.viewportHeight / (2 * this.zoom)) * (this.projector?.panScaleY ?? 1)
     const leftInset = this.leftInsetPx / this.zoom
     const rightInset = this.rightInsetPx / this.zoom
     const topInset = this.topInsetPx / this.zoom
@@ -109,7 +128,7 @@ export class Camera {
 
   pan(dx: number, dy: number): void {
     this.targetPosition.x += dx
-    this.targetPosition.y += dy
+    this.targetPosition.y += dy * (this.projector?.panScaleY ?? 1)
     this.clampToMapBounds(this.targetPosition)
   }
 
@@ -146,6 +165,7 @@ export class Camera {
   }
 
   worldToScreen(worldX: number, worldY: number, canvasWidth: number, canvasHeight: number): Vector2 {
+    if (this.projector) return this.projector.worldToScreen(worldX, worldY, canvasWidth, canvasHeight)
     return {
       x: (worldX - this.position.x) * this.zoom + canvasWidth / 2,
       y: (worldY - this.position.y) * this.zoom + canvasHeight / 2,
@@ -153,6 +173,7 @@ export class Camera {
   }
 
   screenToWorld(screenX: number, screenY: number, canvasWidth: number, canvasHeight: number): Vector2 {
+    if (this.projector) return this.projector.screenToWorld(screenX, screenY, canvasWidth, canvasHeight)
     return {
       x: (screenX - canvasWidth / 2) / this.zoom + this.position.x,
       y: (screenY - canvasHeight / 2) / this.zoom + this.position.y,

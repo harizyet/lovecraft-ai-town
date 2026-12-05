@@ -1,0 +1,276 @@
+import * as THREE from 'three'
+import { AgentState, DayNightCycle, SimulationConfig, Vector2, WeatherState } from '@/types'
+import { World } from '@/world/World'
+import { Camera } from '@/rendering/Camera'
+import type { GameRenderer, TownSceneSimulationState } from '@/rendering/Renderer'
+import { Terrain } from './Terrain'
+import { Atmosphere } from './Atmosphere'
+import { buildBuilding, BuildingView } from './Buildings'
+import { AgentsLayer } from './Agents'
+import { Labels } from './Labels'
+import { glowTexture } from './util'
+
+// The 3D town: a tilted-camera diorama built from procedural low-poly geometry. It
+// answers the same render() call as the 2D renderer and, through Camera's projector
+// hook, the same screen<->map questions, so input and the simulation are unchanged.
+
+const FOV = 28
+const PITCH = (54 * Math.PI) / 180
+
+interface RelicView { group: THREE.Group; glow: THREE.Sprite; book: THREE.Mesh }
+
+export class Renderer3D implements GameRenderer {
+  readonly canvas: HTMLCanvasElement
+  private gl: THREE.WebGLRenderer
+  private scene = new THREE.Scene()
+  private cam = new THREE.PerspectiveCamera(FOV, 1, 0.5, 2000)
+  terrain: Terrain | null = null
+  private builtFor: unknown = null
+  private atmosphere: Atmosphere
+  private agentsLayer: AgentsLayer
+  private labels: Labels
+  private buildings = new Map<string, BuildingView & { id: string }>()
+  private buildingGroup = new THREE.Group()
+  private relics = new Map<string, RelicView>()
+  private preview: THREE.Group
+  private snapshot: { agents: AgentState[]; dayNight: DayNightCycle; weather: WeatherState; simulation: TownSceneSimulationState } | null = null
+  private selectedId: string | undefined
+  private tile: number
+  private width = 1
+  private height = 1
+  private last = performance.now()
+  private raf = 0
+  private raycaster = new THREE.Raycaster()
+  private lowPower: boolean
+  private focus = new THREE.Vector3()
+  private tmp = new THREE.Vector3()
+
+  constructor(container: HTMLElement, private world: World, private camera: Camera, config: SimulationConfig) {
+    this.tile = config.tileSize
+    this.lowPower = window.matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).get('lowpower') === '1'
+    const shadows = new URLSearchParams(location.search).get('shadows') !== '0'
+
+    this.gl = new THREE.WebGLRenderer({ antialias: !this.lowPower, powerPreference: 'high-performance', preserveDrawingBuffer: new URLSearchParams(location.search).get('capture') === '1' })
+    this.gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.lowPower ? 1.5 : 2))
+    this.gl.shadowMap.enabled = shadows
+    this.gl.shadowMap.type = THREE.PCFSoftShadowMap
+    this.gl.toneMapping = THREE.ACESFilmicToneMapping
+    this.gl.toneMappingExposure = 1.02
+    this.gl.outputColorSpace = THREE.SRGBColorSpace
+    this.canvas = this.gl.domElement
+    this.canvas.id = 'gameCanvas'
+    container.appendChild(this.canvas)
+
+    this.atmosphere = new Atmosphere(this.scene, world, this.lowPower, this.gl)
+    this.atmosphere.sun.castShadow = shadows
+    this.agentsLayer = new AgentsLayer(world)
+    this.scene.add(this.buildingGroup, this.agentsLayer.group)
+    this.labels = new Labels(container)
+
+    // relic placement preview (a red ghost tile)
+    this.preview = new THREE.Group()
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xff2a2a, transparent: true, opacity: 0.4, depthWrite: false }))
+    quad.rotation.x = -Math.PI / 2
+    quad.position.y = 0.08
+    this.preview.add(quad)
+    this.preview.visible = false
+    this.scene.add(this.preview)
+
+    camera.setProjector({
+      worldToScreen: (x, y, w, h) => this.worldToScreen(x, y, w, h),
+      screenToWorld: (x, y, w, h) => this.screenToWorld(x, y, w, h),
+      panScaleY: 1 / Math.sin(PITCH),
+    })
+
+    if (new URLSearchParams(location.search).get('capture') === '1') Object.assign(window, { __r3d: this, __cam: camera, __world: world })
+
+    this.resize()
+    window.addEventListener('resize', () => this.resize())
+    this.frame = this.frame.bind(this)
+    this.raf = requestAnimationFrame(this.frame)
+  }
+
+  private resize(): void {
+    this.width = window.innerWidth
+    this.height = window.innerHeight
+    this.gl.setSize(this.width, this.height)
+    this.cam.aspect = this.width / this.height
+    this.cam.updateProjectionMatrix()
+  }
+
+  setSelectedAgent(id: string | undefined): void {
+    this.selectedId = id
+  }
+
+  render(agents: AgentState[], dayNight: DayNightCycle, weather: WeatherState, simulation: TownSceneSimulationState): void {
+    this.snapshot = { agents, dayNight, weather, simulation }
+  }
+
+  // ---- camera rig ----
+  private syncCamera(): void {
+    const c = this.camera
+    const tx = c.position.x / this.tile
+    const tz = c.position.y / this.tile
+    const visibleTilesY = this.height / (c.zoom * this.tile)
+    const d = visibleTilesY / (2 * Math.tan((FOV * Math.PI) / 360))
+    this.cam.position.set(tx, Math.sin(PITCH) * d, tz + Math.cos(PITCH) * d)
+    this.cam.lookAt(tx, 0, tz)
+    this.cam.updateMatrixWorld()
+    this.cam.updateProjectionMatrix()
+    this.focus.set(tx, 0, tz)
+  }
+
+  private worldToScreen(wx: number, wy: number, cw: number, ch: number): Vector2 {
+    this.syncCamera()
+    this.tmp.set(wx / this.tile, 0, wy / this.tile).project(this.cam)
+    return { x: ((this.tmp.x + 1) / 2) * cw, y: ((1 - this.tmp.y) / 2) * ch }
+  }
+
+  private screenToWorld(sx: number, sy: number, cw: number, ch: number): Vector2 {
+    this.syncCamera()
+    const ndc = new THREE.Vector3((sx / cw) * 2 - 1, -(sy / ch) * 2 + 1, 0.5).unproject(this.cam)
+    const dir = ndc.sub(this.cam.position).normalize()
+    // intersect with y = 0
+    const t = dir.y === 0 ? 0 : -this.cam.position.y / dir.y
+    return { x: (this.cam.position.x + dir.x * t) * this.tile, y: (this.cam.position.z + dir.z * t) * this.tile }
+  }
+
+  pickAgentId(clientX: number, clientY: number): string | undefined {
+    this.syncCamera()
+    const ndc = new THREE.Vector2((clientX / this.width) * 2 - 1, -(clientY / this.height) * 2 + 1)
+    this.raycaster.setFromCamera(ndc, this.cam)
+    const hits = this.raycaster.intersectObjects(this.agentsLayer.group.children, true)
+    for (const h of hits) {
+      let o: THREE.Object3D | null = h.object
+      while (o) {
+        const id = o.userData.agentId as string | undefined
+        if (id) {
+          const v = this.agentsLayer.views.get(id)
+          if (v && v.inside < 0.5) return id
+          break
+        }
+        o = o.parent
+      }
+    }
+    return undefined
+  }
+
+  // ---- frame ----
+  private frame(now: number): void {
+    this.raf = requestAnimationFrame(this.frame)
+    const dt = Math.min(0.1, (now - this.last) / 1000)
+    this.last = now
+    const t = now / 1000
+    this.syncCamera()
+    this.syncWorld()
+    this.syncBuildings()
+
+    const snap = this.snapshot
+    if (snap) {
+      const visibleTiles = Math.max(this.width, this.height) / (this.camera.zoom * this.tile)
+      this.terrain?.update(t, this.atmosphere.darkness, snap.weather.condition === 'storm' ? 1 : 0)
+      let corrupt = 0
+      let count = 0
+      for (const row of this.world.tiles) for (const tile of row) if (tile.corruption) { corrupt += tile.corruption; count++ }
+      this.atmosphere.setCorruption(Math.min(1, corrupt / 250))
+      void count
+      this.atmosphere.update(dt, t, this.focus, visibleTiles * 0.62, snap.dayNight, snap.weather.condition)
+      const { anchors, dead } = this.agentsLayer.update(snap.agents, dt, t, this.selectedId, snap.weather.condition)
+      for (const a of anchors) a.view.root.userData.agentId = a.agent.id
+      for (const b of this.buildings.values()) b.tick?.(t, this.atmosphere.darkness)
+      this.syncRelics(t)
+
+      const p = snap.simulation.relicPlacementPreview
+      this.preview.visible = !!p
+      if (p) this.preview.position.set(p.x + 0.5, 0, p.y + 0.5)
+
+      this.labels.update({
+        width: this.width,
+        height: this.height,
+        zoom: this.camera.zoom,
+        insets: this.camera.getInsets(),
+        project: (v, out) => {
+          out.copy(v).project(this.cam)
+          out.x = ((out.x + 1) / 2) * this.width
+          out.y = ((1 - out.y) / 2) * this.height
+          return out.z < 1
+        },
+        anchors,
+        dead,
+        buildings: [...this.buildings.values()].map((b) => ({ building: this.world.buildings.get(b.id)!, top: b.top })).filter((b) => b.building),
+        rumourCounts: snap.simulation.rumourImpactCounts,
+        dialogue: snap.simulation.recentDialogue,
+        selectedId: this.selectedId,
+      })
+    }
+    this.gl.render(this.scene, this.cam)
+  }
+
+  // The map is generated after the renderer exists, and again on a village reset.
+  private syncWorld(): void {
+    if (this.world.tiles.length === 0 || this.builtFor === this.world.tiles) return
+    if (this.terrain) {
+      this.scene.remove(this.terrain.group)
+      for (const v of this.buildings.values()) this.buildingGroup.remove(v.group)
+      this.buildings.clear()
+    }
+    this.terrain = new Terrain(this.world)
+    this.scene.add(this.terrain.group)
+    this.atmosphere.placeLamps()
+    this.builtFor = this.world.tiles
+  }
+
+  // Buildings can be raised (cult shrines) or torn down during play.
+  private syncBuildings(): void {
+    if (!this.terrain) return
+    for (const b of this.world.buildings.values()) {
+      if (!this.buildings.has(b.id)) {
+        const view = buildBuilding(b, this.atmosphere.ctx)
+        this.buildingGroup.add(view.group)
+        this.buildings.set(b.id, { ...view, id: b.id })
+      }
+    }
+    for (const [id, v] of this.buildings) {
+      if (!this.world.buildings.has(id)) {
+        this.buildingGroup.remove(v.group)
+        this.buildings.delete(id)
+      }
+    }
+  }
+
+  // Forbidden relics: a floating tome that glows red when its findings are forbidden.
+  private syncRelics(t: number): void {
+    for (const [id, r] of this.world.relics) {
+      let v = this.relics.get(id)
+      if (!v) {
+        const forbidden = r.containsForbiddenKnowledge
+        const group = new THREE.Group()
+        const cover = new THREE.MeshStandardMaterial({ color: forbidden ? 0x3a0d0d : 0x241a3a, emissive: forbidden ? 0xb41414 : 0x6a4fc0, emissiveIntensity: 0.9, roughness: 0.6 })
+        const book = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.32), cover)
+        book.castShadow = true
+        const pages = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.07, 0.28), new THREE.MeshStandardMaterial({ color: 0xcbbf9a }))
+        pages.position.y = 0.0
+        pages.scale.set(1, 0.9, 1.02)
+        book.add(pages)
+        const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: forbidden ? 0xff2a2a : 0x9a7aff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.8 }))
+        glow.scale.set(1.8, 1.8, 1)
+        glow.position.y = 0.2
+        group.add(book, glow)
+        group.position.set(Math.round(r.position.x) + 0.5, 0, Math.round(r.position.y) + 0.5)
+        this.scene.add(group)
+        v = { group, glow, book }
+        this.relics.set(id, v)
+      }
+      v.book.position.y = 0.65 + Math.sin(t * 1.8 + id.length) * 0.08
+      v.book.rotation.y = t * 0.8
+      v.glow.position.y = v.book.position.y
+      ;(v.glow.material as THREE.SpriteMaterial).opacity = 0.55 + Math.sin(t * 2.4) * 0.2
+    }
+    for (const [id, v] of this.relics) {
+      if (!this.world.relics.has(id)) {
+        this.scene.remove(v.group)
+        this.relics.delete(id)
+      }
+    }
+  }
+}
