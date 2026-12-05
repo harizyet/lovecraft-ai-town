@@ -221,14 +221,76 @@ export function tileType(world: { width: number; height: number; tiles: { type: 
   return world.tiles[y][x].type
 }
 
-// Roads sit on the tile grid in the simulation, but are drawn meandering: a smooth
-// displacement field (broad bends plus a little raggedness) applied to everything that
-// belongs on a road -- the road surface, lamp posts, and villagers walking along it.
+// Roads sit on the tile grid in the simulation, but are drawn as winding lanes: a smooth
+// displacement field applied to everything that belongs on a road -- the road surface,
+// lamp posts and villagers walking along it. How far a stretch may swing depends on the
+// free space around it (a clearance map), so lanes bend widely across open ground and
+// stay put where they squeeze between buildings or water.
+let clearance: Float32Array | null = null
+let clearW = 0
+let clearH = 0
+
+// Tile distance (Chebyshev, capped) from each tile to the nearest building or water.
+export function setWarpClearance(world: { width: number; height: number; tiles: { type: string }[][] }): void {
+  const W = world.width
+  const H = world.height
+  const CAP = 8
+  const d = new Float32Array(W * H).fill(CAP)
+  const queue: number[] = []
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const t = world.tiles[y][x].type
+      if (t === 'building' || t === 'water' || t === 'brackish_water') {
+        d[y * W + x] = 0
+        queue.push(y * W + x)
+      }
+    }
+  }
+  for (let qi = 0; qi < queue.length; qi++) {
+    const cur = queue[qi]
+    const cx = cur % W
+    const cy = (cur / W) | 0
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx
+        const ny = cy + dy
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue
+        const ni = ny * W + nx
+        if (d[ni] > d[cur] + 1) {
+          d[ni] = d[cur] + 1
+          queue.push(ni)
+        }
+      }
+    }
+  }
+  clearance = d
+  clearW = W
+  clearH = H
+}
+
+function clearanceAt(x: number, z: number): number {
+  if (!clearance) return 2
+  const fx = Math.min(clearW - 1.001, Math.max(0, x - 0.5))
+  const fz = Math.min(clearH - 1.001, Math.max(0, z - 0.5))
+  const x0 = Math.floor(fx)
+  const z0 = Math.floor(fz)
+  const tx = fx - x0
+  const tz = fz - z0
+  const a = clearance[z0 * clearW + x0]
+  const b = clearance[z0 * clearW + x0 + 1]
+  const c = clearance[(z0 + 1) * clearW + x0]
+  const d = clearance[(z0 + 1) * clearW + x0 + 1]
+  return a + (b - a) * tx + (c - a) * tz + (a - b - c + d) * tx * tz
+}
+
 export function roadWarp(x: number, z: number): { dx: number; dz: number } {
-  const bendX = valueNoise(x * 0.16 + 11.3, z * 0.16 + 3.1) - 0.5
-  const bendZ = valueNoise(x * 0.16 + 71.7, z * 0.16 + 29.4) - 0.5
-  const rag = 0.07
-  const ragX = valueNoise(x * 1.7 + 5.5, z * 1.7 + 9.9) - 0.5
-  const ragZ = valueNoise(x * 1.7 + 41.5, z * 1.7 + 17.2) - 0.5
-  return { dx: bendX * 1.6 + ragX * rag * 2, dz: bendZ * 1.6 + ragZ * rag * 2 }
+  // How far this spot may move: little beside buildings/water, a lot in the open.
+  const free = clearanceAt(x, z)
+  const amp = Math.max(0.12, Math.min(2.6, 0.35 + (free - 2) * 0.75))
+  const long = (a: number, b: number): number => valueNoise(x * 0.075 + a, z * 0.075 + b) - 0.5
+  const mid = (a: number, b: number): number => valueNoise(x * 0.19 + a, z * 0.19 + b) - 0.5
+  const rag = (a: number, b: number): number => valueNoise(x * 1.7 + a, z * 1.7 + b) - 0.5
+  const bx = Math.tanh(2.6 * long(11.3, 3.1) + 1.2 * mid(7.7, 19.1))
+  const bz = Math.tanh(2.6 * long(71.7, 29.4) + 1.2 * mid(53.2, 2.8))
+  return { dx: bx * amp + rag(5.5, 9.9) * 0.12, dz: bz * amp + rag(41.5, 17.2) * 0.12 }
 }
