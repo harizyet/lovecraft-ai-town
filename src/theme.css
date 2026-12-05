@@ -306,3 +306,39 @@ html.mobile #world-hud {
   background: var(--brass-dim) !important;
   color: #fff3d2 !important;
 }
+
+/* ---- less text: compact agent cards, hidden subtitles --------------------------------- */
+#debug-overlay .agent-line {
+  margin-top: 2px;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.95;
+}
+#debug-overlay .agent-bars {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+#debug-overlay .mini-bar {
+  flex: 1;
+  height: 4px;
+  background: rgba(255, 235, 190, 0.1);
+  border-radius: 2px;
+  overflow: hidden;
+}
+#debug-overlay .mini-bar i {
+  display: block;
+  height: 100%;
+}
+#debug-overlay .mini-bar.hp i { background: #8fb27a; }
+#debug-overlay .mini-bar.san i { background: #7f9bbd; }
+
+/* Tracker subtitles and the sidebar hint are noise once you know the panels. */
+:is(#rumour-belief-tracker, #cult-group-tracker) > div:first-child > div > div {
+  display: none !important;
+}
+#debug-overlay h3 > span {
+  display: none;
+}

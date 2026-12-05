@@ -1283,7 +1283,9 @@ export class DebugOverlay {
             <span style="color: ${emotionColor};">${this.getEmotionLabel(a.emotionalState)}</span>
             <button data-agent-details="${this.escapeHtml(a.id)}" title="Open full details for ${this.escapeHtml(a.name)}" style="margin-left:auto;padding:2px 6px;border:1px solid #455a64;border-radius:3px;background:#263238;color:#b3e5fc;cursor:pointer;font:inherit;">Details</button>
           </div>
-          <div style="color: #888; margin-top: 2px;">
+          ${
+            isSelected
+              ? `<div style="color: #888; margin-top: 2px;">
             HP: ${Math.round(a.health)}/${Math.round(a.maxHealth)} | Sanity: ${Math.round(a.sanity)}/100 | Job: ${a.currentJob ?? 'None'}
           </div>
           <div style="color: #666; margin-top: 1px;">
@@ -1291,7 +1293,13 @@ export class DebugOverlay {
           </div>
           ${a.cult ? `<div style="color:#f48fb1;margin-top:1px;">Cult: ${this.escapeHtml(a.cult.name)} · ${this.escapeHtml(a.cult.role)}</div>` : ''}
           ${blessingSummary ? `<div style="color:#ffd54f;margin-top:1px;">Bonus: ${blessingSummary}</div>` : ''}
-          <div style="color:${activityColor};margin-top:2px;font-weight:bold;">Current action: ${this.escapeHtml(currentActivity)}</div>
+          <div style="color:${activityColor};margin-top:2px;font-weight:bold;">Current action: ${this.escapeHtml(currentActivity)}</div>`
+              : `<div class="agent-line" style="color:${activityColor};">${this.escapeHtml(a.currentJob ?? 'No trade')} · ${this.escapeHtml(currentActivity)}${a.cult ? ' · ✦' : ''}</div>
+          <div class="agent-bars" title="HP ${Math.round(a.health)}/${Math.round(a.maxHealth)} · Sanity ${Math.round(a.sanity)}/100">
+            <span class="mini-bar hp"><i style="width:${Math.max(0, Math.min(100, (a.health / Math.max(1, a.maxHealth)) * 100))}%"></i></span>
+            <span class="mini-bar san"><i style="width:${Math.max(0, Math.min(100, a.sanity))}%"></i></span>
+          </div>`
+          }
         </div>`
       })
       .join('')
