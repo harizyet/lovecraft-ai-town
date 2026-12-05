@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TileType } from '@/types'
 import { World } from '@/world/World'
-import { hash2, valueNoise, mulberry, hashString, tileType, roadWarp, setWarpClearance, setHeightField, groundHeight, heightAtCorner, forestDensity } from './util'
+import { hash2, valueNoise, mulberry, hashString, tileType, roadWarp, setWarpClearance, setHeightField, groundHeight, heightAtCorner, forestDensity, getStreams } from './util'
 
 // Ground, water, trees and the creeping-corruption layer. Palette is deliberately
 // cold and damp: a New England hill town in late autumn, not a storybook meadow.
@@ -96,6 +96,58 @@ function tuft(): THREE.BufferGeometry {
     b.rotateZ((i - 1) * 0.35)
     b.rotateY(i * 1.9)
     parts.push(colored(b, 0x5d6e3a))
+  }
+  return mergeGeometries(parts)!
+}
+
+// A weathered boulder: a displaced icosphere, mossy where it faces the sky.
+function boulder(variant: number): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(0.5, 1).toNonIndexed()
+  const pos = g.getAttribute('position')
+  const key = (x: number, y: number, z: number): number => hash2(Math.round(x * 50) + variant * 31, Math.round(y * 50) * 7 + Math.round(z * 50) * 13)
+  for (let i = 0; i < pos.count; i++) {
+    const k = 0.78 + key(pos.getX(i), pos.getY(i), pos.getZ(i)) * 0.5
+    pos.setXYZ(i, pos.getX(i) * k * (1 + (variant % 3) * 0.12), pos.getY(i) * k * 0.7, pos.getZ(i) * k)
+  }
+  g.computeVertexNormals()
+  const n = g.getAttribute('normal')
+  const colors = new Float32Array(pos.count * 3)
+  const stone = new THREE.Color(0x5a5852)
+  const dark = new THREE.Color(0x3e3c39)
+  const moss = new THREE.Color(0x55613a)
+  const c = new THREE.Color()
+  for (let i = 0; i < pos.count; i++) {
+    c.copy(stone).lerp(dark, hash2(Math.floor(i / 3) + variant, 5) * 0.7)
+    c.lerp(moss, Math.max(0, n.getY(i) - 0.35) * 0.9 * (variant % 2 ? 1 : 0.5))
+    colors[i * 3] = c.r
+    colors[i * 3 + 1] = c.g
+    colors[i * 3 + 2] = c.b
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  g.deleteAttribute('uv')
+  g.translate(0, 0.18, 0)
+  return g
+}
+
+// A clump of reeds with a few cattail heads.
+function reeds(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = []
+  for (let i = 0; i < 5; i++) {
+    const h = 0.55 + hash2(i, 3) * 0.4
+    const blade = new THREE.CylinderGeometry(0.008, 0.02, h, 3, 1, true)
+    blade.translate(0, h / 2, 0)
+    blade.rotateZ((hash2(i, 9) - 0.5) * 0.35)
+    blade.rotateY(i * 0.9)
+    blade.translate((hash2(i, 1) - 0.5) * 0.18, 0, (hash2(i, 2) - 0.5) * 0.18)
+    parts.push(colored(blade, i % 2 ? 0x6e7240 : 0x7d7745))
+    if (i % 3 === 0) {
+      const head = new THREE.CylinderGeometry(0.03, 0.03, 0.16, 4, 1, true)
+      head.translate(0, h + 0.02, 0)
+      head.rotateZ((hash2(i, 9) - 0.5) * 0.35)
+      head.rotateY(i * 0.9)
+      head.translate((hash2(i, 1) - 0.5) * 0.18, 0, (hash2(i, 2) - 0.5) * 0.18)
+      parts.push(colored(head, 0x4a3524))
+    }
   }
   return mergeGeometries(parts)!
 }
@@ -462,9 +514,11 @@ export class Terrain {
       }
       return false
     }
+    const brookPts = getStreams().flat()
+    const onBrook = (x: number, y: number): boolean => brookPts.some((q) => Math.abs(q.x - x - 0.5) < 1.3 && Math.abs(q.z - y - 0.5) < 1.3)
     for (let y = 1; y < H - 1; y++) {
       for (let x = 1; x < W - 1; x++) {
-        if (type(x, y) !== TileType.GRASS || busy(x, y)) continue
+        if (type(x, y) !== TileType.GRASS || busy(x, y) || onBrook(x, y)) continue
         const d = forestDensity(x + 0.5, y + 0.5)
         const roll = hash2(x * 3 + 1, y * 5 + 2)
         const count = d > 0.04 ? Math.floor(d * 3.4 + roll) : roll < 0.06 ? 1 : 0
@@ -481,6 +535,125 @@ export class Terrain {
     instanced(treeVariants, placements, true)
     const clutter = grassTiles.map(([x, y]) => ({ x: x + hash2(x, y + 11), z: y + hash2(x + 5, y), s: 0.7 + hash2(y, x + 3) * 0.7, r: hash2(x, y + 2) * 6.28, v: hash2(x + 9, y + 9) < 0.18 ? 1 : 0 }))
     instanced([tuft(), rocks()], clutter, false)
+
+    // --- rocks: outcrops on steep ground, scattered boulders, stones along the shore ---
+    const rockGeos = [boulder(1), boulder(2), boulder(3), boulder(4)]
+    const rockPlace: { x: number; z: number; s: number; r: number; v: number }[] = []
+    const cornerSlope = (x: number, y: number): number => {
+      const a = heightAtCorner(x, y)
+      return Math.max(Math.abs(a - heightAtCorner(x + 1, y)), Math.abs(a - heightAtCorner(x, y + 1)), Math.abs(a - heightAtCorner(x + 1, y + 1)))
+    }
+    const solid = (t: TileType | undefined): boolean => t === TileType.ROAD || t === TileType.PATH || (t as string) === 'building' || this.isWater(t)
+    const reedPlace: { x: number; z: number; s: number; r: number; v: number }[] = []
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const t = type(x, y)
+        if (t !== TileType.GRASS) continue
+        const near = (dx: number, dy: number): TileType | undefined => type(x + dx, y + dy)
+        const roadish = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].some(([dx, dy]) => {
+          const n = near(dx, dy)
+          return n === TileType.ROAD || n === TileType.PATH || (n as string) === 'building'
+        })
+        const r1 = hash2(x * 5 + 3, y * 9 + 1)
+        const slope = cornerSlope(x, y)
+        const hgt = heightAtCorner(x, y)
+        // outcrops: steep faces and high crests
+        if (!roadish && (slope > 0.5 || hgt > 2.8) && r1 < 0.045) {
+          const n = 1 + Math.floor(hash2(x, y * 3) * 3)
+          for (let k = 0; k < n; k++) rockPlace.push({ x: x + hash2(x + k, y * 2) , z: y + hash2(y + k, x * 2), s: 0.7 + hash2(x * k, y + 4) * 1.1, r: hash2(x + k, y) * 6.28, v: Math.floor(hash2(x, y + k) * 4) })
+        } else if (!roadish && r1 > 0.988) {
+          rockPlace.push({ x: x + hash2(x, y + 8), z: y + hash2(x + 8, y), s: 0.45 + hash2(x + 2, y + 2) * 0.75, r: hash2(y, x) * 6.28, v: Math.floor(hash2(y + 1, x) * 4) })
+        }
+        // shore: reeds and stones where land meets water
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          if (!this.isWater(near(dx, dy))) continue
+          const ex = x + 0.5 + dx * 0.46
+          const ez = y + 0.5 + dy * 0.46
+          if (hash2(x * 2 + dx, y * 3 + dy) < 0.45) {
+            const n = 1 + Math.floor(hash2(x + dy, y + dx) * 2)
+            for (let k = 0; k < n; k++) reedPlace.push({ x: ex + (dy ? (hash2(x + k, y) - 0.5) * 0.8 : 0), z: ez + (dx ? (hash2(y + k, x) - 0.5) * 0.8 : 0), s: 0.8 + hash2(x + k, y + 9) * 0.7, r: hash2(x, y + k) * 6.28, v: 0 })
+          }
+          if (hash2(x * 7 + dx, y * 5 + dy) < 0.1) rockPlace.push({ x: ex - dx * 0.1 + (dy ? (hash2(x, y) - 0.5) * 0.7 : 0), z: ez - dy * 0.1 + (dx ? (hash2(y, x) - 0.5) * 0.7 : 0), s: 0.3 + hash2(x + 5, y + 5) * 0.45, r: hash2(x + 1, y) * 6.28, v: Math.floor(hash2(x, y + 1) * 4) })
+        }
+      }
+    }
+    void solid
+    instanced(rockGeos, rockPlace, true)
+    instanced([reeds()], reedPlace, false)
+
+    // lily pads drifting on the lakes
+    const padGeo = colored(new THREE.CircleGeometry(0.17, 7), 0x3f5a2e)
+    padGeo.rotateX(-Math.PI / 2)
+    const pads: { x: number; z: number; s: number; r: number; v: number }[] = []
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (type(x, y) !== TileType.WATER) continue
+        if (hash2(x * 11 + 2, y * 13 + 5) < 0.2) {
+          const n = 1 + Math.floor(hash2(x, y) * 3)
+          for (let k = 0; k < n; k++) pads.push({ x: x + 0.2 + hash2(x + k, y) * 0.6, z: y + 0.2 + hash2(y + k, x) * 0.6, s: 0.7 + hash2(x, y + k) * 0.8, r: hash2(x + k, y + k) * 6.28, v: 0 })
+        }
+      }
+    }
+    if (pads.length) {
+      const mesh = new THREE.InstancedMesh(padGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), pads.length)
+      pads.forEach((p, i) => {
+        dummy.position.set(p.x, -0.055, p.z)
+        dummy.rotation.set(0, p.r, 0)
+        dummy.scale.setScalar(p.s)
+        dummy.updateMatrix()
+        mesh.setMatrixAt(i, dummy.matrix)
+      })
+      this.dynamic.add(mesh)
+    }
+
+    // --- brooks: a bank, then the moving water on top ---
+    for (const line of getStreams()) {
+      const bank: number[] = []
+      const flow: number[] = []
+      const uv: number[] = []
+      let dist = 0
+      const strip = (arr: number[], w: number, lift: number, withUv: boolean): void => {
+        for (let i = 0; i < line.length - 1; i++) {
+          const a = line[i]
+          const b = line[i + 1]
+          const tt = type(Math.floor((a.x + b.x) / 2), Math.floor((a.z + b.z) / 2))
+          const under = tt === TileType.ROAD || tt === TileType.PATH || (tt as string) === 'building' || this.isWater(tt)
+          const dx = b.x - a.x
+          const dz = b.z - a.z
+          const len = Math.hypot(dx, dz) || 1
+          const nx = (-dz / len) * 0.5
+          const nz = (dx / len) * 0.5
+          // taper the ends so the brook thins into the hillside
+          const taper = (k: number): number => Math.min(1, k / 6, (line.length - 1 - k) / 3)
+          const wa = w * Math.max(0.25, taper(i))
+          const wb = w * Math.max(0.25, taper(i + 1))
+          if (i === 0) dist = 0
+          const ya = groundHeight(a.x, a.z) + lift
+          const yb = groundHeight(b.x, b.z) + lift
+          if (!under && tt !== undefined) {
+            arr.push(a.x + nx * wa, ya, a.z + nz * wa, b.x + nx * wb, yb, b.z + nz * wb, a.x - nx * wa, ya, a.z - nz * wa)
+            arr.push(b.x + nx * wb, yb, b.z + nz * wb, b.x - nx * wb, yb, b.z - nz * wb, a.x - nx * wa, ya, a.z - nz * wa)
+            if (withUv) uv.push(0, dist, 0, dist + len * 0.5, 1, dist, 0, dist + len * 0.5, 1, dist + len * 0.5, 1, dist)
+          }
+          dist += len * 0.5
+        }
+      }
+      strip(bank, 1.15, 0.03, false)
+      strip(flow, 0.7, 0.065, true)
+      if (bank.length) this.dynamic.add(mkMesh(bank, null, BANK.getHex()))
+      if (flow.length) {
+        const g = new THREE.BufferGeometry()
+        g.setAttribute('position', new THREE.Float32BufferAttribute(flow, 3))
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+        g.computeVertexNormals()
+        const m = new THREE.Mesh(g, this.waterMaterial.clone())
+        ;(m.material as THREE.MeshStandardMaterial).color.setHex(0x356c70)
+        ;(m.material as THREE.MeshStandardMaterial).normalMap = this.normalMap
+        m.receiveShadow = true
+        m.userData.stream = true
+        this.dynamic.add(m)
+      }
+    }
 
     this.baked = this.world.tiles.map((row) => row.map((t) => t.type))
     this.corruptionSig = ''
