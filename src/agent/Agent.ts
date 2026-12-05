@@ -323,6 +323,17 @@ export class Agent {
     }
   }
 
+  // A walkable tile inside a building, behind its front wall (the door is in the middle of it).
+  public interiorSlot(b: { position: Vector2; size: Vector2 }, n: number): Vector2 | null {
+    const tiles: Vector2[] = []
+    for (let y = b.position.y; y < b.position.y + b.size.y - 1; y++) {
+      for (let x = b.position.x; x < b.position.x + b.size.x; x++) {
+        if (this.world.isWalkable(x, y)) tiles.push({ x, y })
+      }
+    }
+    return tiles.length > 0 ? tiles[n % tiles.length] : null
+  }
+
   private findSpawnPosition(): Vector2 {
     const buildings = Array.from(this.world.buildings.values())
 
@@ -738,7 +749,14 @@ export class Agent {
       const agent = new Agent(id, name, world, simManager, assignedJob)
       
       if (homes.length > 0) {
-        agent.state.homeId = homes[i % homes.length].id
+        const home = homes[i % homes.length]
+        agent.state.homeId = home.id
+        // A new village begins indoors: each villager starts inside their own home.
+        const slot = agent.interiorSlot(home, Math.floor(i / homes.length))
+        if (slot) {
+          agent.state.position.x = slot.x
+          agent.state.position.y = slot.y
+        }
       }
 
       agents.push(agent)

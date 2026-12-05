@@ -113,6 +113,7 @@ export class AgentView {
   sickTint = false
   wasClosed = false // was inside a closed building last frame
   exiting = 0 // seconds left of coming out through a door
+  doorStage = 0 // 0 = heading for the front of the house, 1 = at the front and stepping to the door
   x = 0
   z = 0
   initialised = false
@@ -756,9 +757,11 @@ export class AgentsLayer {
       let buildingId: string | undefined
       let closed = false
       let hostDoor: DoorState | undefined
+      let host: (typeof buildings)[number] | undefined
       for (const b of buildings) {
         if (px >= b.position.x && px <= b.position.x + b.size.x && pz >= b.position.y && pz <= b.position.y + b.size.y) {
           buildingId = b.id
+          host = b
           closed = !isOpenAir(b.type)
           if (closed) hostDoor = doors?.get(b.id)
           break
@@ -768,6 +771,7 @@ export class AgentsLayer {
       // Going in or out of a closed building they use its door: walk to the front,
       // the door swings open, and they step through (shrinking) instead of vanishing.
       if (closed && !view.wasClosed) view.exiting = 0
+      if (!closed) view.doorStage = 0
       if (!closed && view.wasClosed) view.exiting = 1.2
       view.wasClosed = closed
       view.exiting = Math.max(0, view.exiting - dt)
@@ -777,9 +781,23 @@ export class AgentsLayer {
       let tz = pz
       let limit = 0
       let shrink = closed ? 1 : 0
+      // Already within the walls (the village starts indoors, or a save was loaded there):
+      // they are simply indoors, with no door to walk through.
+      const alreadyIn = closed && !!host && view.initialised
+        && view.x > host.position.x && view.x < host.position.x + host.size.x
+        && view.z > host.position.y && view.z < host.position.y + host.size.y - 0.5
+      if (alreadyIn) {
+        door = undefined
+        shrink = 1
+      } else if (closed && !view.initialised) {
+        door = undefined
+        shrink = 1
+        view.inside = 1
+      }
       if (door && (closed || view.exiting > 0)) {
         const frontZ = door.z + 0.45
-        const atFront = view.z >= frontZ - 0.15
+        if (closed && view.z >= frontZ - 0.15) view.doorStage = 1
+        const atFront = view.doorStage === 1
         const nearDoor = Math.hypot(view.x - door.x, view.z - (door.z + 0.1))
         limit = DOOR_SPEED
         if (closed) {
