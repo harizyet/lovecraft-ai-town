@@ -54,8 +54,8 @@ const JOB_OUTFITS: Record<string, Outfit> = {
   Farmer: { coat: 0x4f5f43, hat: 'straw', prop: 'pitchfork' },
   Priest: { coat: 0x141416, hat: 'none', prop: 'book', longCoat: true, collar: true },
   Prophet: { coat: 0x2a1a3e, hat: 'hood', hatColor: 0x2a1a3e, prop: 'staff', longCoat: true, glowEyes: true, scale: 1.08 },
-  Knight: { coat: 0x8a8d92, hat: 'helm', hatColor: 0x9a9da2, prop: 'sword', longCoat: true, scale: 1.1 },
-  Inquisitor: { coat: 0x15110f, hat: 'broad', hatColor: 0x0f0c0a, prop: 'lantern', longCoat: true, scale: 1.08 },
+  Investigator: { coat: 0x6b5d45, hat: 'fedora', hatColor: 0x3a342a, prop: 'lantern', longCoat: true, scale: 1.08 }, // trench coat, fedora, electric lantern
+  Examiner: { coat: 0x15110f, hat: 'broad', hatColor: 0x0f0c0a, prop: 'book', longCoat: true, collar: true, scale: 1.08 }, // the bishop's man
 }
 
 const sharedGeo = {
@@ -137,7 +137,7 @@ export class AgentView {
 
   private buildPerson(agent: AgentState, job: string | undefined): void {
     const h = hashString(agent.name)
-    const outsiderJob = agent.outsider?.kind === 'knight' ? 'Knight' : agent.outsider?.kind === 'inquisitor' ? 'Inquisitor' : undefined
+    const outsiderJob = agent.outsider?.kind === 'investigator' ? 'Investigator' : agent.outsider?.kind === 'examiner' ? 'Examiner' : undefined
     const outfit: Outfit = (job && JOB_OUTFITS[job]) || (outsiderJob && JOB_OUTFITS[outsiderJob]) || this.civilian(h)
     const coatColor = outfit.coat ?? COAT_COLORS[h % COAT_COLORS.length]
     const skin = mat(SKIN[(h >>> 3) % SKIN.length])
