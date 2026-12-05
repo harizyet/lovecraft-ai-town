@@ -728,7 +728,12 @@ export class ScheduleSystem {
     const schedule = this.state.dailySchedules.get(agentId)
     if (!schedule) return undefined
     const cursor = this.state.scheduleCursors.get(agentId) ?? 0
-    return { ...schedule, blocks: schedule.blocks.slice(cursor) }
+    // The cursor only advances when startDueScheduleBlocks runs, and that is skipped for any
+    // villager with a queued decision. Every finished block queues one, so in practice the
+    // cursor stayed at 0 and decisions were shown the morning's blocks all day (stale by 30+
+    // minutes in 88 of 118 decisions). Blocks that have already ended are not "upcoming".
+    const now = this.getMinuteOfDay()
+    return { ...schedule, blocks: schedule.blocks.slice(cursor).filter((block) => block.startMinute + block.durationMinutes > now) }
   }
 
   getMinuteOfDay(): number {

@@ -24,9 +24,13 @@ const DECISION_SCHEMA = {
   additionalProperties: false,
 }
 
-// Blocks are positional tuples [startMinute, durationMinutes, action, target, emotionalState]:
+// Blocks are positional tuples ["HH:MM", durationMinutes, action, target, emotionalState]:
 // repeating six JSON keys and a reasoning sentence per block made a schedule ~680 output
-// tokens; the tuple form is ~230 for the same blocks (24s -> 10s on the local vLLM host).
+// tokens; the tuple form is ~410 for a full day (~12s on the local vLLM host).
+// The start MUST be an "HH:MM" string. With a bare minute number the 9B model lost track of
+// what the first value meant: 4 of 10 plans began before the requested time (e.g. 01:00 when
+// asked from 06:00) and others left hours-long gaps. Copying the "HH:MM" the prompt gives
+// ("Plan day 1 from 06:00") fixed all 10.
 const SCHEDULE_SCHEMA = {
   type: 'object',
   properties: {
@@ -37,7 +41,7 @@ const SCHEDULE_SCHEMA = {
       items: {
         type: 'array',
         prefixItems: [
-          { type: 'integer', minimum: 0, maximum: 1439 },
+          { type: 'string', pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' },
           { type: 'integer', minimum: 5, maximum: 480 },
           { type: 'string', enum: ACTION_VALUES },
           { type: ['string', 'null'] },
@@ -1412,13 +1416,13 @@ Your name is ${agentName}. Decide as ${agentName}.`
 
   private buildScheduleSystemPrompt(agentName: string): string {
     return `You are a villager planning one day in a small medieval village.
-Return ONLY valid JSON in this form: {"blocks":[[360,60,"work","Smithy","neutral"],[420,30,"eat","Tavern","happy"]]}.
-Each block is [startMinute, durationMinutes, action, target, emotionalState]:
-- startMinute is the minute after midnight (0-1439); durationMinutes is 5-480.
+Return ONLY valid JSON in this form: {"blocks":[["06:00",60,"work","Smithy","neutral"],["07:00",30,"eat","Tavern","happy"]]}.
+Each block is [start "HH:MM" (24h), durationMinutes, action, target, emotionalState]:
+- durationMinutes is 5-480.
 - action is one of: ${ACTION_VALUES.join(', ')}.
 - target is an exact person or building name from the prompt, or null.
 - emotionalState is one of: ${EMOTION_VALUES.join(', ')}.
-Use at most 10 blocks. Make a chronological, non-overlapping schedule covering the remainder of the day. Prefer meaningful blocks of 30-240 minutes so the simulation does not need constant decisions. Use only targets listed in the prompt. If your planning covers the night (20:00 to 06:00), you MUST schedule a continuous sleep block of at least 5-6 hours (300-360 minutes) at your home building.
+Use at most 10 blocks. Make a chronological, non-overlapping schedule covering the remainder of the day, STARTING AT THE TIME GIVEN IN THE PROMPT ("Plan day N from HH:MM"): the first block starts at that time, and each next block starts when the previous one ends. Prefer blocks of 30-240 minutes. Use only targets listed in the prompt. If your planning covers the night (20:00 to 06:00), you MUST schedule a continuous sleep block of at least 5-6 hours (300-360 minutes) at your home building.
 
 Your name is ${agentName}. Plan the day as ${agentName}.`
   }
@@ -1459,7 +1463,7 @@ Your name is ${agentName}. Plan the day as ${agentName}.`
           : raw
         return {
           id: `block_${index}`,
-          startMinute: Math.max(0, Math.min(1439, Math.round(Number(block.startMinute) || 0))),
+          startMinute: Math.max(0, Math.min(1439, Math.round(this.parseStartMinute(block.startMinute)))),
           durationMinutes: this.normalizeDuration(block.durationMinutes),
           action: this.normalizeAction(String(block.action || 'idle')),
           target: block.target || null,
@@ -1478,6 +1482,15 @@ Your name is ${agentName}. Plan the day as ${agentName}.`
       previousEnd = startMinute + durationMinutes
       return [{ ...block, startMinute, durationMinutes }]
     })
+  }
+
+  // "06:30" or a minute count; anything unreadable becomes 0 and is repaired by the ordering pass.
+  private parseStartMinute(value: unknown): number {
+    if (typeof value === 'string') {
+      const clock = value.trim().match(/^(\d{1,2}):(\d{2})$/)
+      if (clock) return Number(clock[1]) * 60 + Number(clock[2])
+    }
+    return Number(value) || 0
   }
 
   private normalizeDuration(value: unknown): number {
