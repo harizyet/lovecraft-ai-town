@@ -253,6 +253,8 @@ export class DecisionEngine {
   }
 
   enqueueDecision(agentId: string, trigger: DecisionTrigger): void {
+    // A catatonic villager makes no decisions at all.
+    if (this.deps.getAgents().find((a) => a.state.id === agentId)?.state.madness?.kind === 'catatonia') return
     const queue = this.state.decisionQueue.get(agentId) ?? []
     if (trigger.eventId && queue.some((queued) => queued.eventId === trigger.eventId)) return
     if (trigger.type === 'world_event' || trigger.type === 'prophecy' || trigger.type === 'seek_cult_leader') queue.unshift(trigger)

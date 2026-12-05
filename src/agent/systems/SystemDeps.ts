@@ -118,6 +118,11 @@ export interface SystemDeps {
   // total, map-wide shock rather than the usual slow radial spread.
   saturateMapCorruption(): void
 
+  // Break a villager who has seen the Entity: sanity to zero plus a d10 roll on the madness table.
+  afflictMadness(agent: Agent, demon: Agent | undefined, how: string, causationIds?: string[]): void
+  // A homicidal villager's victim, if anyone is close.
+  madnessAttackTarget(agent: Agent): string | null
+
   // Court and the policy assembly cannot run at the same time; each needs to
   // know whether the other currently has the floor.
   isCourtActive(): boolean

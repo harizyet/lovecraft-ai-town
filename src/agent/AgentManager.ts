@@ -27,6 +27,7 @@ import { JusticeSystem, createCourtState } from '@/agent/systems/JusticeSystem'
 import { RumourSystem, createRumourState } from '@/agent/systems/RumourSystem'
 import { ReligionSystem, createReligionState } from '@/agent/systems/ReligionSystem'
 import { CultSystem, createCultState } from '@/agent/systems/CultSystem'
+import { MadnessSystem } from './systems/MadnessSystem'
 import { OutsiderSystem, createOutsiderState } from '@/agent/systems/OutsiderSystem'
 import { SocialSystem, createSocialState } from '@/agent/systems/SocialSystem'
 import { ScheduleSystem, createScheduleState } from '@/agent/systems/ScheduleSystem'
@@ -44,6 +45,7 @@ export class AgentManager {
   private currentDay: number
   private rumours: Map<string, Rumour>
   private outsiderSystem!: OutsiderSystem
+  private madnessSystem!: MadnessSystem
   private socialSystem!: SocialSystem
   private scheduleSystem!: ScheduleSystem
   private decisionEngine!: DecisionEngine
@@ -290,7 +292,10 @@ export class AgentManager {
       setCurrentDay: (day) => { this.currentDay = day },
       logAction: (agent, actionType, targetId, description, causationIds) =>
         this.logAction(agent, actionType, targetId, description, causationIds),
+      afflictMadness: (agent, demon, how, causationIds) => { this.madnessSystem.afflict(agent, demon, how, causationIds) },
+      madnessAttackTarget: (agent) => this.madnessSystem.overrideAction(agent)?.target ?? null,
     }
+    this.madnessSystem = new MadnessSystem(deps)
 
     this.storySystem = new StorySystem(deps, createStoryState())
     this.justiceSystem = new JusticeSystem(deps, createCourtState())
@@ -540,13 +545,14 @@ export class AgentManager {
   public update(deltaMs: number, simTime: number): void {
     for (const agent of this.agents) {
       agent.update(deltaMs, simTime)
+      this.madnessSystem.tick(agent)
       if (agent.isInsane()) {
         agent.state.emotionalState = EmotionalState.PANICKED
 
         const absoluteMinute = this.getAbsoluteMinute()
         if (agent.state.lastSuicideCheckMinute !== absoluteMinute) {
           agent.state.lastSuicideCheckMinute = absoluteMinute
-          const suicideChance = 0.00005
+          const suicideChance = this.madnessSystem.suicideChance(agent)
           if (Math.random() < suicideChance) {
             const partnerId = agent.getConversationPartnerId()
             const partner = partnerId
@@ -585,6 +591,7 @@ export class AgentManager {
       this.scheduleSystem.beginDay(day)
     }
 
+    this.madnessSystem.update()
     this.religionSystem.repairInvalidPropheticSacrifices()
     this.cultSystem.enforceConversionImmunity()
     this.cultSystem.maintainCultRequestsAndAgendas()

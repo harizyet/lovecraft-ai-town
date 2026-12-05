@@ -235,39 +235,8 @@ export class ReligionSystem {
       event.id
     )
     for (const witness of witnesses) witness.addRecentMemory(event)
-    for (const witness of witnesses.filter((candidate) => !candidate.state.cult)) {
-      const alreadyInsane = !!witness.state.permanentInsanity
-      if (!alreadyInsane) {
-        this.deps.applyExistentialWitnessReaction(
-          witness,
-          `${demon.state.name}, a monstrous entity, manifested before them at a summoning ritual.`,
-          75,
-          'demon_manifestation'
-        )
-      }
-      const becameInsane = !alreadyInsane && witness.state.permanentInsanity?.source === 'demon_manifestation'
-      const witnessEvent = this.deps.eventBus.emit({
-        type: 'demon_witnessed',
-        agentId: witness.state.id,
-        targetId: demon.state.id,
-        actionType: ActionType.SUMMON,
-        outcome: becameInsane ? 'permanent_insanity' : alreadyInsane ? 'already_insane' : witness.state.existentialState?.reaction ?? 'resisted',
-        description: becameInsane
-          ? `${witness.state.name}, a non-cultist who witnessed ${demon.state.name} manifest, entered permanent insanity.`
-          : alreadyInsane
-            ? `${witness.state.name} witnessed ${demon.state.name} manifest while already permanently insane.`
-            : `${witness.state.name}, a non-cultist who witnessed ${demon.state.name} manifest, reacted with ${witness.state.existentialState?.reaction ?? 'resistance'}.`,
-        causationIds: [event.id],
-        worldStateDelta: {
-          demonId: demon.state.id,
-          witnessId: witness.state.id,
-          reaction: witness.state.existentialState?.reaction,
-          permanentInsanity: becameInsane,
-        },
-        observers: [witness.state.id],
-      })
-      witness.addRecentMemory(witnessEvent)
-    }
+    // Everyone who sees it breaks, cultists included; the d10 decides how (see MadnessSystem).
+    for (const witness of witnesses) this.deps.afflictMadness(witness, demon, `saw ${demon.state.name} manifest`, [event.id])
     const result = this.commandDemon(demon.state.id, prompt)
     return { success: result.success, message: `${demon.state.name} was created. ${result.message}`, demonId: demon.state.id }
   }

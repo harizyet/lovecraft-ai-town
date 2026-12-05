@@ -148,6 +148,13 @@ export class ScheduleSystem {
     fallback = false,
     propheticTask?: PropheticTask
   ): void {
+    const victim = agent.state.madness?.kind === 'homicidal' ? this.deps.madnessAttackTarget(agent) : null
+    if (victim) {
+      action.action = 'attack'
+      action.target = victim
+      action.dialogue = ''
+      action.reasoning = 'A killing rage: striking out at the nearest face.'
+    }
     if (agent.isInsane()) {
       if (action.action === 'sleep' || action.action === 'eat' || action.action === 'rest') {
         action.action = 'idle'

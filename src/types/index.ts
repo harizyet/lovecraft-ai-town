@@ -750,6 +750,13 @@ export interface AgentState {
     abilityMultiplier: number
     expiresAtMinute: number
   }
+  // The result of the d10 roll made when a villager saw the Entity (see MadnessSystem).
+  madness?: {
+    kind: 'amnesia' | 'catatonia' | 'hysteria' | 'terror' | 'mania' | 'paranoia' | 'homicidal' | 'frenzy' | 'despair' | 'delusion'
+    roll: number
+    label: string
+    sinceMinute: number
+  }
   permanentInsanity?: {
     causedAtMinute: number
     source: 'divine_manifestation' | 'demon_manifestation' | 'forbidden_knowledge' | 'forbidden_relic'
