@@ -1,3 +1,4 @@
+import { isClosedBuilding, doorOf } from '@/utils/AStarPathfinder'
 import { Tile, TileType, Building, BuildingType, Vector2, ForbiddenRelic } from '@/types'
 
 export class World {
@@ -24,6 +25,7 @@ export class World {
     this.generateRoads()
     this.placeBuildings(maxBuildings)
     this.generateTrees()
+    this.ensureDoorAccess()
   }
 
   private initializeTiles(): void {
@@ -449,6 +451,26 @@ export class World {
     }
   }
 
+  // Every closed building has one door, on its south side. Keep the doorstep in front of it
+  // clear (no tree or pool in the way), so villagers can always get in and out.
+  public ensureDoorAccess(): void {
+    for (const b of this.buildings.values()) {
+      if (!isClosedBuilding(b)) continue
+      const d = doorOf(b)
+      for (let dy = 0; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const tile = this.getTile(d.ax + dx, d.ay + dy)
+          if (!tile) continue
+          if (tile.type === TileType.TREE || tile.type === TileType.WATER) {
+            tile.type = TileType.GRASS
+            tile.walkable = true
+            delete tile.bridge
+          }
+        }
+      }
+    }
+  }
+
   private generateTrees(): void {
     const treeChance = 0.02
     for (let y = 0; y < this.height; y++) {
@@ -492,6 +514,7 @@ export class World {
       this.buildings.set(building.id, building)
       this.markBuildingTiles(x, y, w, h, building.id)
     }
+    this.ensureDoorAccess()
     return moved
   }
 
