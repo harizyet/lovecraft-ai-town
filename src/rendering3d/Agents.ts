@@ -28,6 +28,8 @@ export const EMOTION_COLORS: Record<EmotionalState, number> = {
   [EmotionalState.DETERMINED]: 0x00bfa5,
 }
 
+type CarryKind = 'oil' | 'bullseye' | 'torch'
+
 export type Hat = 'none' | 'fedora' | 'bowler' | 'flatcap' | 'cloche' | 'straw' | 'constable' | 'hood' | 'broad' | 'helm' | 'kerchief'
 type Prop = 'none' | 'hammer' | 'saw' | 'baton' | 'bag' | 'pitchfork' | 'book' | 'staff' | 'sword' | 'tankard' | 'ledger' | 'lantern'
 
@@ -101,6 +103,12 @@ export class AgentView {
   inside = 0 // 0 = visible, 1 = indoors
   warpBlend = 0 // 1 while on a road, so they follow its bends
   ill = 0 // 0..1: sickness or hunger: stooped, slow
+  lantern = 0 // 0..1: how lit the light they carry is (it comes on after dark)
+  private carryKind: CarryKind = 'oil'
+  private carry?: THREE.Group
+  private carryGlow?: THREE.Sprite
+  private carryBeam?: THREE.Mesh
+  private carryPool?: THREE.Mesh
   shiver = 0 // 0..1: bitter cold
   sickTint = false
   wasClosed = false // was inside a closed building last frame
@@ -226,6 +234,7 @@ export class AgentView {
     this.addHat(head, outfit)
     this.body.add(head)
     this.addProp(outfit.prop)
+    this.buildCarry(job, agent.outsider?.kind)
     this.gem.position.y = this.height + 0.28
     this.arrow.position.y = this.height + 0.95
   }
@@ -327,6 +336,101 @@ export class AgentView {
         break
       default:
         break
+    }
+  }
+
+  // The light a villager carries after dark. 1920s New England: a brass-and-glass hurricane oil
+  // lantern for most; the Town Guard has a police bull's-eye lantern that throws a beam; the
+  // Investigator has one of the new electric hand torches.
+  private buildCarry(job: string | undefined, outsider: string | undefined): void {
+    this.carryKind = job === 'Town Guard' ? 'bullseye' : outsider === 'investigator' || job === 'Investigator' ? 'torch' : 'oil'
+    const brass = mat(0x9a7a3a, { metal: 0.7, rough: 0.4 })
+    const iron = mat(0x1f1f21, { metal: 0.6, rough: 0.5 })
+    const glass = new THREE.MeshBasicMaterial({ color: this.carryKind === 'torch' ? 0xfff2cc : 0xffc766 })
+    const g = new THREE.Group()
+    // they hold it out a little in front of the left hand
+    g.position.set(0, -0.3, 0.03)
+    if (this.carryKind === 'torch') {
+      // an electric torch: a nickel-plated barrel with the lamp-head forward
+      const barrel = cyl(0.026, 0.026, 0.2, mat(0x8a8d92, { metal: 0.8, rough: 0.35 }), 0, -0.1, 0, 8)
+      barrel.rotation.x = Math.PI / 2
+      barrel.position.set(0, -0.02, 0.1)
+      const head = cyl(0.045, 0.03, 0.05, mat(0x8a8d92, { metal: 0.8, rough: 0.35 }), 0, 0, 0, 8)
+      head.rotation.x = Math.PI / 2
+      head.position.set(0, -0.02, 0.215)
+      const lens = new THREE.Mesh(new THREE.CircleGeometry(0.04, 10), glass)
+      lens.position.set(0, -0.02, 0.242)
+      g.add(barrel, head, lens)
+    } else {
+      // a hurricane lantern: brass base, glass chimney, cap, wire bail
+      const lenW = this.carryKind === 'bullseye' ? 0.034 : 0.03
+      g.add(cyl(0.036, 0.04, 0.022, brass, 0, -0.205, 0, 8))
+      g.add(cyl(lenW, lenW, 0.09, glass, 0, -0.185, 0, 8))
+      g.add(cone(0.04, 0.035, brass, 0, -0.095, 0, 8))
+      const bail = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.004, 4, 10, Math.PI), iron)
+      bail.position.set(0, -0.09, 0)
+      g.add(bail)
+      if (this.carryKind === 'bullseye') {
+        const lens = new THREE.Mesh(new THREE.CircleGeometry(0.03, 10), new THREE.MeshBasicMaterial({ color: 0xfff0c8 }))
+        lens.position.set(0, -0.145, 0.04)
+        g.add(lens)
+      }
+    }
+    // the glow around it, a pool on the ground, and (for the beam lights) a soft cone of light
+    const warm = this.carryKind === 'torch' ? 0xfff0cc : 0xffb050
+    this.carryGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: warm, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }))
+    this.carryGlow.scale.setScalar(this.carryKind === 'torch' ? 0.5 : 0.8)
+    this.carryGlow.position.set(0, this.carryKind === 'torch' ? -0.02 : -0.17, this.carryKind === 'torch' ? 0.24 : 0)
+    g.add(this.carryGlow)
+    if (this.carryKind !== 'oil') {
+      const len = 2.4
+      const cg = new THREE.ConeGeometry(0.75, len, 14, 1, true)
+      cg.translate(0, -len / 2, 0)
+      cg.rotateX(-Math.PI / 2)
+      this.carryBeam = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: warm, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }))
+      this.carryBeam.position.set(0, this.carryKind === 'torch' ? -0.02 : -0.145, this.carryKind === 'torch' ? 0.24 : 0.04)
+      this.carryBeam.rotation.x = 0.28
+      g.add(this.carryBeam)
+    }
+    g.visible = false
+    this.armL.add(g)
+    this.carry = g
+    this.carryPool = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), new THREE.MeshBasicMaterial({ map: glowTexture(), color: warm, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 }))
+    this.carryPool.rotation.x = -Math.PI / 2
+    this.carryPool.position.y = 0.07
+    this.carryPool.renderOrder = 2
+    this.carryPool.visible = false
+    this.root.add(this.carryPool)
+  }
+
+  // World position of the lamp, for the shared pool of real lights.
+  carryPosition(out: THREE.Vector3): boolean {
+    if (!this.carry || this.lantern < 0.3 || this.inside > 0.5) return false
+    this.carry.updateWorldMatrix(true, false)
+    out.set(0, this.carryKind === 'torch' ? -0.02 : -0.17, this.carryKind === 'torch' ? 0.24 : 0).applyMatrix4(this.carry.matrixWorld)
+    return true
+  }
+
+  get carryColor(): number {
+    return this.carryKind === 'torch' ? 0xfff0cc : 0xffb050
+  }
+
+  // Lamp on or off (night, and out of doors), eased so it does not pop.
+  setLantern(on: boolean, dt: number, t: number): void {
+    this.lantern += ((on ? 1 : 0) - this.lantern) * Math.min(1, dt * 2.2)
+    const lit = this.lantern > 0.03
+    if (this.carry) this.carry.visible = lit
+    if (this.carryPool) {
+      this.carryPool.visible = lit
+      ;(this.carryPool.material as THREE.MeshBasicMaterial).opacity = 0.5 * this.lantern * (0.9 + Math.sin(t * 9 + this.seed) * 0.08)
+    }
+    if (this.carryGlow) (this.carryGlow.material as THREE.SpriteMaterial).opacity = 0.85 * this.lantern * (0.92 + Math.sin(t * 13 + this.seed) * 0.06)
+    if (this.carryBeam) (this.carryBeam.material as THREE.MeshBasicMaterial).opacity = 0.1 * this.lantern
+    // carrying it: the left arm comes forward and the lamp swings a little as they walk
+    if (lit) {
+      this.armL.rotation.x += (-0.85 - this.armL.rotation.x) * this.lantern
+      this.armL.rotation.z = 0.05 * this.lantern
+      if (this.carry) this.carry.rotation.x = Math.sin(this.phase) * 0.18 * this.moveAmount * this.lantern
     }
   }
 
@@ -557,7 +661,19 @@ export class AgentsLayer {
   private bloodMat = new THREE.MeshBasicMaterial({ color: 0x4a1414, transparent: true, opacity: 0.75, depthWrite: false })
   private bloodGeo = new THREE.CircleGeometry(0.42, 10)
 
-  constructor(private world: World) {}
+  private lights: THREE.PointLight[] = []
+  private tmpV = new THREE.Vector3()
+
+  constructor(private world: World, lowPower = false) {
+    // A few real point lights are shared among the lanterns nearest the camera; the rest are
+    // glow only.
+    for (let i = 0; i < (lowPower ? 3 : 5); i++) {
+      const l = new THREE.PointLight(0xffb050, 0, 6.5, 2)
+      l.castShadow = false
+      this.lights.push(l)
+      this.group.add(l)
+    }
+  }
 
   // Fan out agents standing on the same spot so they read as a crowd.
   private separation(agents: AgentState[]): Map<string, { dx: number; dz: number }> {
@@ -581,7 +697,7 @@ export class AgentsLayer {
     return out
   }
 
-  update(agents: AgentState[], dt: number, t: number, selectedId: string | undefined, weather: WeatherCondition = 'clear', doors?: Map<string, DoorState>, event: WorldEventLook | null = null): { anchors: AgentAnchor[]; dead: AgentState[] } {
+  update(agents: AgentState[], dt: number, t: number, selectedId: string | undefined, weather: WeatherCondition = 'clear', doors?: Map<string, DoorState>, event: WorldEventLook | null = null, night = 0, focus?: THREE.Vector3): { anchors: AgentAnchor[]; dead: AgentState[] } {
     const sep = this.separation(agents)
     const anchors: AgentAnchor[] = []
     const dead: AgentState[] = []
@@ -690,9 +806,28 @@ export class AgentsLayer {
       view.animate(tx, tz, dt, t, false, limit)
       view.setInside(shrink, dt)
       view.setSelected(agent.id === selectedId && view.inside < 0.5, t)
+      // after dark everyone out of doors carries a light
+      view.setLantern(night > 0.4 && !agent.demon && shrink === 0 && view.inside < 0.5, dt, t)
       anchors.push({ agent, view, buildingId, insideClosed: closed && view.inside > 0.5 })
     }
 
+    // hand the real lights to the lanterns closest to the camera
+    const lit: { view: AgentView; d: number }[] = []
+    for (const v of this.views.values()) {
+      if (v.carryPosition(this.tmpV)) lit.push({ view: v, d: focus ? (v.x - focus.x) ** 2 + (v.z - focus.z) ** 2 : 0 })
+    }
+    lit.sort((a, b) => a.d - b.d)
+    this.lights.forEach((l, i) => {
+      const e = lit[i]
+      if (!e) {
+        l.intensity = 0
+        return
+      }
+      e.view.carryPosition(this.tmpV)
+      l.position.copy(this.tmpV)
+      l.color.setHex(e.view.carryColor)
+      l.intensity = 2.4 * e.view.lantern * (0.9 + Math.sin(t * 11 + i * 2.1) * 0.07)
+    })
     if (doors) {
       for (const d of doors.values()) {
         // swing open while someone is at the threshold, ease shut after
