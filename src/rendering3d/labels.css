@@ -80,6 +80,6 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse at 50% 55%, rgba(0, 0, 0, 0) 52%, rgba(6, 10, 14, 0.5) 100%);
+  background: radial-gradient(ellipse at 50% 55%, rgba(0, 0, 0, 0) calc(52% - var(--collapse, 0) * 22%), rgba(calc(6 + var(--collapse, 0) * 70), calc(10 - var(--collapse, 0) * 6), calc(14 + var(--collapse, 0) * 24), calc(0.5 + var(--collapse, 0) * 0.15)) 100%);
   z-index: 0;
 }

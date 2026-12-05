@@ -16,6 +16,11 @@ const SUN_COLD = new THREE.Color(0xf0e6d0)
 const SUN_WARM = new THREE.Color(0xffa05a)
 const MOON = new THREE.Color(0x7d90d8)
 const CORRUPT_TINT = new THREE.Color(0x5a8a6a)
+// The end state: a sunless, bruise-coloured world lit from below by its own wounds.
+const VOID_SKY = new THREE.Color(0x2c1028)
+const VOID_HEMI = new THREE.Color(0x7a2f68)
+const VOID_GROUND = new THREE.Color(0x2a0c18)
+const VOID_SUN = new THREE.Color(0xa83252)
 
 const WEATHER: Record<WeatherCondition, { sun: number; fog: number; clouds: number; gray: number }> = {
   clear: { sun: 1, fog: 0.0075, clouds: 3, gray: 0 },
@@ -51,6 +56,12 @@ export class Atmosphere {
   private shadowSize: number
   private lastExtent = 0
   private corruption = 0
+  private collapseTarget = 0
+  collapse = 0 // eased 0..1: how far the world has fallen
+  private embers!: THREE.Points
+  private emberPos!: Float32Array
+  private emberVel!: Float32Array
+  private beams = new THREE.Group()
   private lampMat: THREE.MeshBasicMaterial
   readonly stars: THREE.Points
 
@@ -113,6 +124,37 @@ export class Atmosphere {
     this.rain.frustumCulled = false
     this.rain.visible = false
     scene.add(this.rain)
+
+    // Embers and ash: drift up from the wounded ground once the world is failing.
+    const EN = lowPower ? 350 : 900
+    this.emberPos = new Float32Array(EN * 3)
+    this.emberVel = new Float32Array(EN * 3)
+    const eg = new THREE.BufferGeometry()
+    eg.setAttribute('position', new THREE.BufferAttribute(this.emberPos, 3))
+    const ec = new Float32Array(EN * 3)
+    for (let i = 0; i < EN; i++) {
+      const hot = Math.random() < 0.55
+      ec[i * 3] = hot ? 1 : 0.72
+      ec[i * 3 + 1] = hot ? 0.42 : 0.22
+      ec[i * 3 + 2] = hot ? 0.18 : 1
+    }
+    eg.setAttribute('color', new THREE.BufferAttribute(ec, 3))
+    this.embers = new THREE.Points(eg, new THREE.PointsMaterial({ size: 0.16, sizeAttenuation: true, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, map: glowTexture() }))
+    this.embers.frustumCulled = false
+    this.embers.visible = false
+    scene.add(this.embers)
+
+    // Columns of violet light standing in the ruptures.
+    const beamMat = new THREE.MeshBasicMaterial({ map: glowTexture(), color: 0xb060ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false })
+    for (let i = 0; i < 7; i++) {
+      const h = 16 + Math.random() * 10
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.18 + Math.random() * 0.2, 0.55 + Math.random() * 0.4, h, 10, 1, true), beamMat.clone())
+      col.position.set(4 + Math.random() * (world.width - 8), h / 2 - 0.5, 4 + Math.random() * (world.height - 8))
+      col.userData.phase = Math.random() * 6
+      this.beams.add(col)
+    }
+    this.beams.visible = false
+    scene.add(this.beams)
 
     this.lampLightCount = lowPower ? 3 : 6
     scene.add(this.lampGroup)
@@ -185,6 +227,10 @@ export class Atmosphere {
     this.corruption = level
   }
 
+  setCollapse(level: number): void {
+    this.collapseTarget = level
+  }
+
   private ensureClouds(weather: WeatherCondition, mapW: number, mapH: number): void {
     if (this.cloudWeather === weather) return
     this.cloudWeather = weather
@@ -240,6 +286,22 @@ export class Atmosphere {
     this.hemi.intensity = (0.5 + dayLight * 0.55) * (1 - W.gray * 0.15) + f * 1.6
     this.scene.environmentIntensity = 0.12 + dayLight * 0.4 + f * 0.8
 
+    // ---- collapse: the world's end state ----
+    this.collapse += (this.collapseTarget - this.collapse) * Math.min(1, dt * 0.7)
+    const cl = this.collapse
+    if (cl > 0.002) {
+      const pulse = 0.5 + 0.5 * Math.sin(t * 0.9) * Math.sin(t * 0.37 + 1)
+      const hemiBlend = cl * (0.85 + 0.15 * pulse)
+      this.hemi.color.lerp(VOID_HEMI, hemiBlend)
+      this.hemi.groundColor.lerp(VOID_GROUND, hemiBlend)
+      this.hemi.intensity = this.hemi.intensity * (1 - cl * 0.05) + cl * 0.6
+      this.scene.environmentIntensity = this.scene.environmentIntensity * (1 - cl * 0.5) + cl * 0.1
+      sky.lerp(VOID_SKY, Math.min(1, cl * 1.05))
+      ;(this.scene.background as THREE.Color).copy(sky)
+      this.fog.color.copy(sky)
+      this.fog.density *= 1 + cl * 0.45
+    }
+
     const sunPos = new THREE.Vector3(Math.cos(angle) * 36, Math.max(0.15, elevation) * 24 + 3, 26)
     const moonPos = new THREE.Vector3(-22, 36, 16)
     const useSun = b > 0.28
@@ -251,6 +313,9 @@ export class Atmosphere {
       this.sun.color.copy(MOON)
       this.sun.intensity = (0.4 + (0.28 - b) * 0.9) * (1 - W.gray * 0.5) + f * 2
     }
+    // a black sun: what light is left is thin and the colour of a wound
+    this.sun.color.lerp(VOID_SUN, cl * 0.9)
+    this.sun.intensity *= 1 - cl * 0.35
 
     // ---- shadow rig follows the camera focus, snapped to shadow-map texels ----
     const E = Math.max(10, Math.min(40, extentTiles))
@@ -296,8 +361,51 @@ export class Atmosphere {
         if (lamp) l.position.set(lamp.x, lamp.y + 1.3, lamp.z)
       })
     }
-    const lampI = Math.min(1, lit) * 5.5 * flicker
-    for (const l of this.lampLights) l.intensity = lampI
+    const lampI = Math.max(Math.min(1, lit), cl * 0.8) * 5.5 * flicker
+    for (const l of this.lampLights) {
+      l.intensity = lampI
+      l.color.setHex(0xffc873).lerp(VOID_HEMI.clone().multiplyScalar(1.6), cl)
+    }
+
+    // ---- embers and light columns ----
+    this.embers.visible = cl > 0.12
+    this.beams.visible = cl > 0.3
+    if (this.embers.visible) {
+      const Eh2 = Math.max(14, extentTiles * 0.85)
+      const pos = this.emberPos
+      const vel = this.emberVel
+      const n = pos.length / 3
+      if (!vel[1]) {
+        for (let i = 0; i < n; i++) {
+          vel[i * 3] = (Math.random() - 0.5) * 0.4
+          vel[i * 3 + 1] = 0.35 + Math.random() * 0.9
+          vel[i * 3 + 2] = (Math.random() - 0.5) * 0.4
+          pos[i * 3] = focus.x + (Math.random() * 2 - 1) * Eh2
+          pos[i * 3 + 1] = Math.random() * 14
+          pos[i * 3 + 2] = focus.z + (Math.random() * 2 - 1) * Eh2
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        const o = i * 3
+        pos[o] += (vel[o] + Math.sin(t * 0.7 + i) * 0.25) * dt
+        pos[o + 1] += vel[o + 1] * dt
+        pos[o + 2] += (vel[o + 2] + Math.cos(t * 0.6 + i * 1.3) * 0.25) * dt
+        if (pos[o + 1] > 15) pos[o + 1] = groundHeight(pos[o], pos[o + 2])
+        if (pos[o] > focus.x + Eh2) pos[o] -= 2 * Eh2
+        else if (pos[o] < focus.x - Eh2) pos[o] += 2 * Eh2
+        if (pos[o + 2] > focus.z + Eh2) pos[o + 2] -= 2 * Eh2
+        else if (pos[o + 2] < focus.z - Eh2) pos[o + 2] += 2 * Eh2
+      }
+      this.embers.geometry.getAttribute('position').needsUpdate = true
+      ;(this.embers.material as THREE.PointsMaterial).opacity = Math.min(0.9, cl * 1.1)
+    }
+    if (this.beams.visible) {
+      for (const b of this.beams.children) {
+        const m = b as THREE.Mesh
+        const k = 0.55 + 0.45 * Math.sin(t * 1.3 + (m.userData.phase as number))
+        ;(m.material as THREE.MeshBasicMaterial).opacity = Math.min(0.5, (cl - 0.3) * 0.9) * k
+      }
+    }
 
     // ---- cloud shadows ----
     this.ensureClouds(weather, this.world.width, this.world.height)
@@ -351,8 +459,8 @@ export class Atmosphere {
     } else this.rainActive = false
 
     // ---- lightning ----
-    if (weather === 'storm') {
-      this.nextBolt -= dt
+    if (weather === 'storm' || cl > 0.6) {
+      this.nextBolt -= dt * (cl > 0.6 ? 2.2 : 1)
       if (this.nextBolt <= 0) {
         this.nextBolt = 5 + Math.random() * 11
         this.flash = 1
@@ -384,6 +492,7 @@ export class Atmosphere {
     const g = new THREE.BufferGeometry().setFromPoints(pts)
     this.bolt = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xe8f0ff, transparent: true, fog: false }))
     this.boltLife = 0.22
+    if (this.collapse > 0.6) (this.bolt.material as THREE.LineBasicMaterial).color.setHex(0xd488ff)
     this.scene.add(this.bolt)
   }
 }
