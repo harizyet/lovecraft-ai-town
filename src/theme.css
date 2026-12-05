@@ -363,3 +363,28 @@ html.mobile #world-hud {
 #debug-overlay h3 > span {
   display: none;
 }
+
+/* ---- avatar beside each villager ------------------------------------------------------ */
+#debug-overlay .agent-card {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+}
+#debug-overlay .agent-avatar {
+  flex: none;
+  margin-top: 2px;
+}
+#debug-overlay .agent-main {
+  flex: 1;
+  min-width: 0;
+}
+#debug-overlay .avatar {
+  display: block;
+  border: 2px solid #999;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, #5a4a34, #2a2016);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+#debug-overlay .avatar-dead {
+  filter: grayscale(1) brightness(0.7);
+}

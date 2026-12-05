@@ -9,6 +9,7 @@ import {
 } from '@/types'
 import { EventBus } from '@/interaction/EventBus'
 import { getJobIcon } from '@/utils/JobIcons'
+import { renderAvatar } from './avatar'
 
 export class DebugOverlay {
   private container: HTMLDivElement
@@ -1227,6 +1228,7 @@ export class DebugOverlay {
         const roleBadges = this.renderAgentRoleBadges(a)
         if (!a.alive) {
           return `<div data-agent-id="${this.escapeHtml(a.id)}" title="${a.exiled ? 'Exiled villager' : 'Deceased villager'}" style="padding:5px 0;border-bottom:1px solid #222;display:flex;align-items:center;gap:5px;opacity:.78;">
+          <div class="agent-avatar">${renderAvatar(a, 30)}</div>
             ${this.renderJobIconSpan(a.currentJob)}
             <span style="color:${statusColor};font-weight:bold;">${this.escapeHtml(a.name)}</span>
             ${roleBadges}
@@ -1275,6 +1277,9 @@ export class DebugOverlay {
         const blessingSummary = this.renderBlessingSummary(a)
 
         return `<div data-agent-id="${this.escapeHtml(a.id)}" title="${isSelected ? 'Collapse' : 'Select and follow'} ${this.escapeHtml(a.name)}" style="padding: 4px 0; border-bottom: 1px solid #222; cursor: pointer; ${isSelected ? 'background: rgba(255, 215, 0, 0.1); border-left: 3px solid #ffd700; padding-left: 7px;' : ''}">
+          <div class="agent-card">
+          <div class="agent-avatar">${renderAvatar(a, 44)}</div>
+          <div class="agent-main">
           <div style="display:flex;align-items:center;gap:5px;">
              ${this.renderJobIconSpan(a.currentJob)}
             <span style="color: ${statusColor}; font-weight: bold;">${this.escapeHtml(a.name)}</span>
@@ -1300,6 +1305,8 @@ export class DebugOverlay {
             <div class="bar-row" title="Sanity ${Math.round(a.sanity)}/100"><span class="bar-label">Sanity</span><span class="mini-bar san"><i style="width:${Math.max(0, Math.min(100, a.sanity))}%"></i></span><span class="bar-val">${Math.round(a.sanity)}</span></div>
           </div>`
           }
+          </div>
+          </div>
         </div>`
       })
       .join('')

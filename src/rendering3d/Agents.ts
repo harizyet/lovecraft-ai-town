@@ -9,11 +9,11 @@ import { isOpenAir } from './Buildings'
 // arms swing when they walk, breathe when they stand), with hats, coats and props
 // chosen from the villager's job.
 
-const COAT_COLORS = [0x6b3a3a, 0x3a5a5a, 0x3a4f6b, 0x4f5f43, 0x8a7440, 0x6b4a5a, 0x3f4f7a, 0x4a3a6b]
-const SKIN = [0xe0b894, 0xd1a07a, 0xb98760, 0x8d5f3f, 0xf0cfb0]
-const HAIR = [0x1d1612, 0x3a2a1c, 0x5a4026, 0x8a6a3a, 0x7a7a78, 0x2a1d14]
+export const COAT_COLORS = [0x6b3a3a, 0x3a5a5a, 0x3a4f6b, 0x4f5f43, 0x8a7440, 0x6b4a5a, 0x3f4f7a, 0x4a3a6b]
+export const SKIN = [0xe0b894, 0xd1a07a, 0xb98760, 0x8d5f3f, 0xf0cfb0]
+export const HAIR = [0x1d1612, 0x3a2a1c, 0x5a4026, 0x8a6a3a, 0x7a7a78, 0x2a1d14]
 
-const EMOTION_COLORS: Record<EmotionalState, number> = {
+export const EMOTION_COLORS: Record<EmotionalState, number> = {
   [EmotionalState.HAPPY]: 0x4caf50,
   [EmotionalState.NEUTRAL]: 0x999999,
   [EmotionalState.SAD]: 0x2196f3,
@@ -28,10 +28,10 @@ const EMOTION_COLORS: Record<EmotionalState, number> = {
   [EmotionalState.DETERMINED]: 0x00bfa5,
 }
 
-type Hat = 'none' | 'fedora' | 'bowler' | 'flatcap' | 'cloche' | 'straw' | 'constable' | 'hood' | 'broad' | 'helm' | 'kerchief'
+export type Hat = 'none' | 'fedora' | 'bowler' | 'flatcap' | 'cloche' | 'straw' | 'constable' | 'hood' | 'broad' | 'helm' | 'kerchief'
 type Prop = 'none' | 'hammer' | 'saw' | 'baton' | 'bag' | 'pitchfork' | 'book' | 'staff' | 'sword' | 'tankard' | 'ledger' | 'lantern'
 
-interface Outfit {
+export interface Outfit {
   coat?: number
   hat: Hat
   hatColor?: number
@@ -43,7 +43,7 @@ interface Outfit {
   collar?: boolean
 }
 
-const JOB_OUTFITS: Record<string, Outfit> = {
+export const JOB_OUTFITS: Record<string, Outfit> = {
   Blacksmith: { coat: 0x4a4038, hat: 'flatcap', hatColor: 0x2a2a2a, prop: 'hammer', apron: 0x2a1f18 },
   Carpenter: { coat: 0x7a6a4a, hat: 'flatcap', hatColor: 0x5a4a32, prop: 'saw', apron: 0x8a7a58 },
   Merchant: { coat: 0x3a3048, hat: 'bowler', hatColor: 0x1d1a1f, prop: 'bag' },
@@ -226,8 +226,7 @@ export class AgentView {
   }
 
   private civilian(h: number): Outfit {
-    const hats: Hat[] = ['fedora', 'flatcap', 'cloche', 'bowler', 'kerchief', 'none']
-    return { hat: hats[h % hats.length], hatColor: [0x3a352f, 0x4a4036, 0x2d3a4a, 0x5a3a3a, 0x3d4a3a][(h >>> 4) % 5], prop: 'none', longCoat: (h >>> 7) % 3 === 0 }
+    return civilianOutfit(h)
   }
 
   private addHat(head: THREE.Group, o: Outfit): void {
@@ -692,4 +691,10 @@ function nearestDoor(doors: Map<string, DoorState> | undefined, x: number, z: nu
     }
   }
   return best
+}
+
+// Everyone without a trade dresses from their name alone.
+export function civilianOutfit(h: number): Outfit {
+  const hats: Hat[] = ['fedora', 'flatcap', 'cloche', 'bowler', 'kerchief', 'none']
+  return { hat: hats[h % hats.length], hatColor: [0x3a352f, 0x4a4036, 0x2d3a4a, 0x5a3a3a, 0x3d4a3a][(h >>> 4) % 5], prop: 'none', longCoat: (h >>> 7) % 3 === 0 }
 }
