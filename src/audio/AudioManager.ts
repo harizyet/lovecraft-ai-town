@@ -8,6 +8,7 @@
 
 export interface AudioSample {
   hour: number
+  day: number
   paused: boolean
   weather: 'clear' | 'cloudy' | 'rain' | 'storm'
   /** 0..1 */
@@ -42,6 +43,14 @@ const PROGRESSION: number[][] = [
   [-2, 5, 10, 14],  // G  D  G  B
 ]
 const SCALE = [0, 2, 3, 5, 7, 8, 10] // natural minor degrees
+const PENTATONIC = [0, 3, 5, 7, 10] // gentle and consonant: the village at peace
+// Chords for a village coming apart: a flat second, a diminished triad, a minor chord over the wrong bass.
+const DARK_CHORDS: number[][] = [
+  [1, 8, 13, 16],   // Bb  F  Bb  D   (the flat second)
+  [0, 3, 6, 12],    // A dim
+  [-1, 6, 11, 14],  // G# dim over A
+  [0, 6, 12, 15],   // A with the tritone
+]
 
 function loadSettings(): Settings {
   const fallback: Settings = { muted: false, music: 0.55, sfx: 0.7 }
@@ -82,7 +91,10 @@ export class AudioManager {
   private chord = 0
   private lastNote = 4
   private nextAmbientAt = 0
-  private tension = 0
+  private tension = 0 // moment to moment mood (night, storm, a crisis)
+  private dread = 0 // how far the village has fallen: rises with the story, and only slowly recedes
+  private peakAlive = 0
+  private nextBeatAt = 0
   private sample: AudioSample | null = null
   private prev: AudioSample | null = null
   private lastSampleAt = 0
@@ -254,10 +266,14 @@ export class AudioManager {
   private setChord(index: number): void {
     const ctx = this.ctx!
     const t = ctx.currentTime
-    const chord = PROGRESSION[index]
+    const d = this.dread
+    // The darker the village, the more often the harmony slips into the wrong chords.
+    const chord = d > 0.3 && Math.random() < (d - 0.2) * 1.1
+      ? DARK_CHORDS[Math.floor(Math.random() * DARK_CHORDS.length)]
+      : PROGRESSION[index]
     this.pad.forEach((p, i) => p.osc.frequency.setTargetAtTime(semis(A2, chord[i]), t, 2.2))
     this.drone.frequency.setTargetAtTime(semis(A2, chord[0]) / 2, t, 1.5)
-    this.dissonance.frequency.setTargetAtTime(semis(A2, chord[0] + (this.tension > 0.6 ? 1 : 6)), t, 3)
+    this.dissonance.frequency.setTargetAtTime(semis(A2, chord[0] + (d > 0.6 ? 1 : 6)), t, 3)
   }
 
   /** A soft plucked, music-box style note. */
@@ -286,36 +302,75 @@ export class AudioManager {
     if (!s) return
     const night = s.hour >= 20 || s.hour < 6
     const t = this.ctx!.currentTime
-    // Tension (0 calm .. 1 dread) eases towards its target.
-    const target = Math.min(1,
-      s.corruption * 0.8 + (s.crisis ? 0.3 : 0) + (s.demon ? 0.5 : 0) + (s.weather === 'storm' ? 0.15 : 0) + (night ? 0.1 : 0)
-      + Math.min(0.3, s.madCount * 0.1))
-    this.tension += (target - this.tension) * 0.08
-    const darkness = night ? 0.5 : 0
-    const cutoff = (s.paused ? 380 : 1900) - 1200 * this.tension - 500 * darkness
-    this.musicFilter.frequency.setTargetAtTime(Math.max(260, cutoff), t, 0.6)
-    this.dissonanceGain.gain.setTargetAtTime(Math.max(0, this.tension - 0.3) * 0.07, t, 1.5)
-    this.droneGain.gain.setTargetAtTime(0.14 + this.tension * 0.12, t, 1.5)
+    this.peakAlive = Math.max(this.peakAlive, s.alive)
+    const deaths = this.peakAlive > 0 ? 1 - s.alive / this.peakAlive : 0
+    // How far the story has gone. It climbs with the corruption, the dead, the mad, the Entity and
+    // the days, and it falls back only very slowly, so the score keeps getting worse.
+    const story = Math.min(1,
+      s.corruption * 0.55 + deaths * 0.5 + Math.min(0.3, s.madCount * 0.1)
+      + (s.demon ? 0.3 : 0) + (s.crisis ? 0.08 : 0) + Math.min(0.12, s.day * 0.008))
+    this.dread += story > this.dread ? (story - this.dread) * 0.05 : (story - this.dread) * 0.004
+    // The mood of the moment: a smaller, quicker swing that never adds dissonance.
+    const mood = (s.weather === 'storm' ? 0.4 : s.weather === 'rain' ? 0.15 : 0) + (night ? 0.25 : 0)
+    this.tension += (mood - this.tension) * 0.1
+    const d = this.dread
+
+    const cutoff = (s.paused ? 380 : 2400) - 1500 * d - 600 * this.tension
+    this.musicFilter.frequency.setTargetAtTime(Math.max(240, cutoff), t, 0.8)
+    // Grit: the saw voices and the detune spread only arrive as dread does.
+    this.pad.forEach((p, i) => {
+      const saw = i % 2 === 1
+      p.osc.detune.setTargetAtTime((i - 1.5) * (3 + 45 * d * d) - 70 * d * d, t, 2)
+      p.gain.gain.cancelScheduledValues(t)
+      p.gain.gain.setTargetAtTime(saw ? 0.012 + 0.05 * d : 0.05 - 0.015 * d, t, 2)
+    })
+    this.dissonanceGain.gain.setTargetAtTime(Math.max(0, d - 0.25) * 0.11, t, 2)
+    this.droneGain.gain.setTargetAtTime(0.1 + d * 0.2, t, 2)
 
     if (now >= this.nextChordAt) {
       this.chord = (this.chord + 1) % PROGRESSION.length
       this.setChord(this.chord)
-      this.nextChordAt = now + 14 + Math.random() * 6
+      this.nextChordAt = now + 14 + Math.random() * 6 + d * 8
     }
     if (now >= this.nextNoteAt && !s.paused) {
-      // Walk the scale in small steps, higher by day; sparser as dread builds.
+      // At peace: a few warm pentatonic notes that cannot clash. Later the full minor scale, then wrong notes.
+      const scale = d < 0.3 ? PENTATONIC : SCALE
+      const len = scale.length
       const step = [-2, -1, -1, 0, 1, 1, 2][Math.floor(Math.random() * 7)]
-      this.lastNote = Math.min(13, Math.max(0, this.lastNote + step))
-      const degree = SCALE[this.lastNote % 7] + 12 * Math.floor(this.lastNote / 7)
+      this.lastNote = Math.min(2 * len - 1, Math.max(0, this.lastNote + step))
+      const degree = scale[this.lastNote % len] + 12 * Math.floor(this.lastNote / len)
       const base = night ? semis(A2, 12) : semis(A2, 24)
-      const jitter = this.tension > 0.65 && Math.random() < 0.3 ? 1 : 0
-      this.note(semis(base, degree + jitter), this.ctx!.currentTime + 0.02, night ? 0.1 : 0.13)
-      const gap = (night ? 5.5 : 3.8) + this.tension * 4 + Math.random() * 3.5
+      let bend = 0
+      if (d > 0.45 && Math.random() < (d - 0.4) * 0.8) bend = Math.random() < 0.5 ? 1 : 6 // a semitone or tritone off
+      else if (d > 0.7 && Math.random() < 0.3) bend = 0.5 // out of tune
+      this.note(semis(base, degree + bend), this.ctx!.currentTime + 0.02, (night ? 0.1 : 0.13) * (1 + d * 0.2))
+      const gap = (night ? 5 : 3.5) + Math.random() * 3.5 + d * 3
       this.nextNoteAt = now + gap
-      if (Math.random() < 0.28 - this.tension * 0.2) {
+      if (d < 0.5 && Math.random() < 0.3 - d * 0.4) {
         this.note(semis(base, degree + 7), this.ctx!.currentTime + 0.45, 0.07)
       }
     }
+    // A slow heartbeat under it all once things are truly wrong, quickening towards the end.
+    if (d > 0.5 && now >= this.nextBeatAt && !s.paused) {
+      const at = this.ctx!.currentTime + 0.02
+      this.thump(at, 0.18 * (d - 0.4))
+      this.thump(at + 0.28, 0.12 * (d - 0.4))
+      this.nextBeatAt = now + 1.7 - d * 0.8
+    }
+  }
+
+  private thump(when: number, vol: number): void {
+    const ctx = this.ctx!
+    const o = ctx.createOscillator()
+    o.type = 'sine'
+    o.frequency.setValueAtTime(70, when)
+    o.frequency.exponentialRampToValueAtTime(38, when + 0.18)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(vol, when)
+    g.gain.exponentialRampToValueAtTime(0.0005, when + 0.3)
+    o.connect(g).connect(this.musicBus)
+    o.start(when)
+    o.stop(when + 0.35)
   }
 
   // ------------------------------------------------------------ ambience
@@ -359,7 +414,7 @@ export class AudioManager {
     const t = this.ctx!.currentTime
     const rainy = s.weather === 'rain' ? 0.12 : s.weather === 'storm' ? 0.22 : 0
     this.rain.gain.setTargetAtTime(rainy, t, 1.2)
-    const windy = 0.035 + (s.weather === 'storm' ? 0.12 : s.weather === 'cloudy' ? 0.03 : 0) + this.tension * 0.05
+    const windy = 0.035 + (s.weather === 'storm' ? 0.12 : s.weather === 'cloudy' ? 0.03 : 0) + (this.tension * 0.05 + this.dread * 0.06)
     this.wind.gain.gain.setTargetAtTime(windy, t, 1.5)
     if (now < this.nextAmbientAt || s.paused) return
     const night = s.hour >= 20 || s.hour < 5

@@ -816,6 +816,7 @@ export class SimulationManager {
     const moments = this.agentManager?.getStoryMoments() ?? []
     audio.update({
       hour: this.dayNight.hour,
+      day: this.dayNight.day,
       paused: this.paused,
       weather: this.weather.condition,
       corruption: this.audioCorruption,
