@@ -6,7 +6,7 @@ import type { GameRenderer, TownSceneSimulationState } from '@/rendering/Rendere
 import { Terrain } from './Terrain'
 import { Atmosphere } from './Atmosphere'
 import { buildBuilding, BuildingView } from './Buildings'
-import { AgentsLayer } from './Agents'
+import { AgentsLayer, DoorState } from './Agents'
 import { Labels } from './Labels'
 import { glowTexture } from './util'
 
@@ -175,7 +175,7 @@ export class Renderer3D implements GameRenderer {
       this.atmosphere.setCorruption(Math.min(1, corrupt / 250))
       void count
       this.atmosphere.update(dt, t, this.focus, visibleTiles * 0.62, snap.dayNight, snap.weather.condition)
-      const { anchors, dead } = this.agentsLayer.update(snap.agents, dt, t, this.selectedId, snap.weather.condition)
+      const { anchors, dead } = this.agentsLayer.update(snap.agents, dt, t, this.selectedId, snap.weather.condition, this.doorStates())
       for (const a of anchors) a.view.root.userData.agentId = a.agent.id
       for (const b of this.buildings.values()) b.tick?.(t, this.atmosphere.darkness)
       this.syncRelics(t)
@@ -221,6 +221,12 @@ export class Renderer3D implements GameRenderer {
   }
 
   // Buildings can be raised (cult shrines) or torn down during play.
+  private doorStates(): Map<string, DoorState> {
+    const out = new Map<string, DoorState>()
+    for (const [id, b] of this.buildings) out.set(id, b.door)
+    return out
+  }
+
   private syncBuildings(): void {
     if (!this.terrain) return
     for (const b of this.world.buildings.values()) {

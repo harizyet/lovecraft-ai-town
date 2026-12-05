@@ -20,7 +20,7 @@ export interface GameRenderer {
 function webglAvailable(): boolean {
   try {
     const c = document.createElement('canvas')
-    return !!(c.getContext('webgl2') || c.getContext('webgl'))
+    return !!c.getContext('webgl2') // Three.js 0.180 needs WebGL 2 (iOS 15+)
   } catch {
     return false
   }

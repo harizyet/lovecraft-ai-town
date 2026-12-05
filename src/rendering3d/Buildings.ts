@@ -22,6 +22,8 @@ export interface BuildingView {
   top: number // world y just above the roof, for labels
   openAir: boolean // villagers stay visible inside the footprint
   tick?: (t: number, darkness: number) => void
+  // Where villagers go in and out. `pivot` is the hinged leaf, if the building has one.
+  door: { x: number; z: number; pivot?: THREE.Object3D; open: number }
 }
 
 const OPEN_AIR = new Set<BuildingType>([BuildingType.TOWN_SQUARE, BuildingType.PARK, BuildingType.MARKET, BuildingType.FARM, BuildingType.CULT_SHRINE, BuildingType.CARPENTER_WORKSHOP])
@@ -177,8 +179,15 @@ function addWindow(g: THREE.Group, ctx: BuildCtx, x: number, y: number, z: numbe
 
 function addDoor(g: THREE.Group, x: number, z: number, rnd: () => number, w = 0.42, h = 0.78): void {
   g.add(box(w + 0.14, h + 0.1, 0.05, mat(PAL.trim), x, 0, z))
-  g.add(box(w, h, 0.07, mat(pick(PAL.door, rnd)), x, 0, z + 0.02))
-  g.add(box(0.05, 0.05, 0.09, mat(0xb08d3a, { metal: 0.6 }), x + w * 0.3, h * 0.45, z + 0.04))
+  g.add(box(w, h, 0.06, mat(0x0c0907), x, 0, z + 0.015)) // the dark doorway behind the leaf
+  // The leaf hangs from a hinge on its left edge and swings outward when opened.
+  const pivot = new THREE.Group()
+  pivot.position.set(x - w / 2, 0, z + 0.05)
+  pivot.userData.keep = true
+  pivot.add(box(w, h, 0.05, mat(pick(PAL.door, rnd)), w / 2, 0, 0))
+  pivot.add(box(0.05, 0.05, 0.08, mat(0xb08d3a, { metal: 0.6 }), w * 0.8, h * 0.45, 0.02))
+  g.add(pivot)
+  if (!g.userData.door) g.userData.door = { x, z, pivot }
 }
 
 function chimney(g: THREE.Group, ctx: BuildCtx, x: number, y: number, z: number, h: number): void {
@@ -731,7 +740,9 @@ export function buildBuilding(b: Building, ctx: BuildCtx): BuildingView {
   }
 
   mergeStatic(g)
-  return { group: g, top, openAir: isOpenAir(b.type), tick }
+  const d = g.userData.door as { x: number; z: number; pivot?: THREE.Object3D } | undefined
+  const door = { x: g.position.x + (d?.x ?? 0), z: g.position.z + (d?.z ?? frontZ), pivot: d?.pivot, open: 0 }
+  return { group: g, top, openAir: isOpenAir(b.type), tick, door }
 }
 
 // A building is dozens of tiny boxes; draw them as a handful of meshes, one per
