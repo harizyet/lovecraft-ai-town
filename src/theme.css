@@ -318,11 +318,13 @@ html.mobile #world-hud {
 }
 #debug-overlay .agent-bars {
   display: flex;
-  gap: 6px;
+  flex-direction: column;
+  gap: 3px;
   margin-top: 4px;
 }
 #debug-overlay .mini-bar {
-  flex: 1;
+  display: block;
+  width: 100%;
   height: 4px;
   background: rgba(255, 235, 190, 0.1);
   border-radius: 2px;
