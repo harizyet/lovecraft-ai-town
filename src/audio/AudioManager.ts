@@ -306,7 +306,19 @@ export class AudioManager {
     this.dissonance.frequency.value = semis(A2, 6)
     this.dissonanceGain = ctx.createGain()
     this.dissonanceGain.gain.value = 0
-    this.dissonance.connect(this.dissonanceGain).connect(this.musicBus)
+    // Softened and made to swell and recede, so it is felt as a dark undertow rather than a held note.
+    const dFilter = ctx.createBiquadFilter()
+    dFilter.type = 'lowpass'
+    dFilter.frequency.value = 520
+    const swell = ctx.createGain()
+    swell.gain.value = 0.35
+    const swellLfo = ctx.createOscillator()
+    swellLfo.frequency.value = 0.045
+    const swellDepth = ctx.createGain()
+    swellDepth.gain.value = 0.35
+    swellLfo.connect(swellDepth).connect(swell.gain)
+    swellLfo.start()
+    this.dissonance.connect(dFilter).connect(swell).connect(this.dissonanceGain).connect(this.musicBus)
     this.dissonanceGain.connect(this.reverbSend)
     this.dissonance.start()
     // The organ: a full, reedy stack of harmonics, held in dark chords.
@@ -440,10 +452,10 @@ export class AudioManager {
       const saw = i % 2 === 1
       p.osc.detune.setTargetAtTime((i - 1.5) * (3 + 45 * d * d) - 70 * d * d, t, 2)
       p.gain.gain.cancelScheduledValues(t)
-      p.gain.gain.setTargetAtTime(Math.max(0, d - 0.1) * (saw ? 0.055 : 0.035), t, 2)
+      p.gain.gain.setTargetAtTime(Math.max(0, d - 0.1) * (saw ? 0.03 : 0.025), t, 2)
     })
-    this.dissonanceGain.gain.setTargetAtTime(Math.max(0, d - 0.25) * 0.11, t, 2)
-    this.droneGain.gain.setTargetAtTime(Math.max(0, d - 0.1) * 0.22, t, 2)
+    this.dissonanceGain.gain.setTargetAtTime(Math.max(0, d - 0.3) * 0.07, t, 2)
+    this.droneGain.gain.setTargetAtTime(Math.max(0, d - 0.1) * 0.15, t, 2)
     this.padLfo.gain.setTargetAtTime(Math.max(0, d - 0.1) * 0.02, t, 2)
 
     if (now >= this.nextChordAt) {
