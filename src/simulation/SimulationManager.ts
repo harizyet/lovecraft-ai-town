@@ -372,24 +372,29 @@ export class SimulationManager {
     canvas.addEventListener('pointercancel', endTouch)
   }
 
-  // Waiting villagers -> clock factor, with a gap between slowing down and speeding
-  // back up so the clock does not flutter around a threshold.
+  // The clock follows what the model can bear. Faster time means villagers finish tasks (and ask the model
+  // what to do next) that many times sooner, but the model does not get any faster, so a high speed
+  // swamps it. This is a closed loop on the number of villagers waiting for an answer:
+  //   - over the request pool: cut the clock at once, in proportion to how far over (at most by half per check),
+  //   - comfortably under it: win the clock back a little at a time,
+  //   - in between: hold.
+  // The old thresholds scaled with the pool (6) rather than the number of villagers (10), so with a full
+  // queue they never got past a 25% slowdown and a high speed was never actually held back.
   private updateLoadThrottle(now: number): void {
-    if (now - this.loadThrottleCheckedAt < 500) return
+    if (now - this.loadThrottleCheckedAt < 250) return
     this.loadThrottleCheckedAt = now
     const load = this.autoThrottle ? this.agentManager?.getLLMLoad() : null
     const waiting = load?.waiting ?? 0
-    // Thresholds scale with the request pool: a full pool plus a short queue is normal.
-    const capacity = load?.capacity ?? 1
+    const capacity = Math.max(1, load?.capacity ?? 1)
     const current = this.loadThrottle
     let target = current
-    if (waiting >= capacity * 3) target = 0.25
-    else if (waiting >= capacity * 2) target = Math.min(current, 0.5)
-    else if (waiting >= capacity + 2) target = Math.min(current, 0.75)
-    else if (waiting <= capacity) target = 1
-    // Slow quickly, recover gradually.
-    this.loadThrottle = target < current ? target : Math.min(target, current + 0.05)
+    if (!load) target = 1
+    else if (waiting > capacity) target = Math.max(SimulationManager.MIN_THROTTLE, current * Math.max(0.5, capacity / waiting))
+    else if (waiting <= capacity * 0.5) target = Math.min(1, current + 0.04)
+    this.loadThrottle = target
   }
+
+  private static readonly MIN_THROTTLE = 0.1
 
   private setupDebugControls(): void {
     window.addEventListener('debug-pause', () => {
@@ -399,7 +404,11 @@ export class SimulationManager {
     window.addEventListener('debug-speed', (event) => {
       const requestedSpeed = (event as CustomEvent<{ multiplier?: number }>).detail?.multiplier
       if (requestedSpeed && SIMULATION_SPEEDS.some((speed) => speed === requestedSpeed)) {
+        // Speeding up must not be a step: keep the time the villagers actually live at for now and let the
+        // load loop above win the extra speed back as the model keeps up, so the queue is never hit all at once.
+        const livedSpeed = this.speedMultiplier * this.loadThrottle
         this.speedMultiplier = requestedSpeed
+        if (this.autoThrottle) this.loadThrottle = Math.min(this.loadThrottle, Math.max(SimulationManager.MIN_THROTTLE, Math.min(1, livedSpeed / requestedSpeed)))
       }
     })
 
