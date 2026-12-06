@@ -13,6 +13,8 @@ import {
   PolicySession,
   StoryMoment,
   SimulationEvent,
+  IllustrationShot,
+  BuildingType,
 } from '@/types'
 import { AIProvider, LLMPerformanceStats, LLMQueryStats, PropheticTask } from '@/ai/AIProvider'
 import { PromptBuilder } from '@/ai/PromptBuilder'
@@ -20,7 +22,7 @@ import { EventBus } from '@/interaction/EventBus'
 import { AgentInteraction } from '@/interaction/AgentInteraction'
 import { WorldInteraction } from '@/interaction/WorldInteraction'
 import { ConversationManager } from '@/interaction/ConversationManager'
-import { SystemDeps } from '@/agent/systems/SystemDeps'
+import { SystemDeps, ShotCandidates } from '@/agent/systems/SystemDeps'
 import { StorySystem, createStoryState } from '@/agent/systems/StorySystem'
 import { PoliticalSystem, createPoliticalState } from '@/agent/systems/PoliticalSystem'
 import { JusticeSystem, createCourtState } from '@/agent/systems/JusticeSystem'
@@ -57,6 +59,8 @@ export class AgentManager {
   private worldInteraction: WorldInteraction
   private conversationManager: ConversationManager
   private storySystem!: StorySystem
+  // Set by the simulation when the 3D renderer is in use: takes a picture for a chronicle story.
+  private illustrator: ((shot: IllustrationShot) => Promise<string | null>) | null = null
   private politicalSystem!: PoliticalSystem
   private justiceSystem!: JusticeSystem
   private rumourSystem!: RumourSystem
@@ -99,6 +103,8 @@ export class AgentManager {
     const scheduleState = createScheduleState()
     const decisionEngineState = createDecisionEngineState()
     const deps: SystemDeps = {
+      getIllustrator: () => this.illustrator,
+      getShotCandidates: () => this.buildShotCandidates(),
       getAgents: () => this.agents,
       world: this.world,
       eventBus: this.eventBus,
@@ -564,6 +570,34 @@ export class AgentManager {
 
   public getWorldEventVisual(): { kind: string; level: number; site?: { x: number; y: number } } | null {
     return this.narrativeSystem.getVisualState()
+  }
+
+  public setIllustrator(fn: ((shot: IllustrationShot) => Promise<string | null>) | null): void {
+    this.illustrator = fn
+  }
+
+  // Everything the picture editor may point the camera at: the buildings, and the villagers (with where they are).
+  private buildShotCandidates(): ShotCandidates {
+    const buildings = Array.from(this.world.buildings.values()).map((b) => ({
+      id: b.id,
+      name: b.name,
+      type: b.type,
+      x: b.position.x + b.size.x / 2 - 0.5,
+      z: b.position.y + b.size.y / 2 - 0.5,
+      size: Math.max(b.size.x, b.size.y) / 2,
+    }))
+    const villagers = this.agents.filter((a) => a.state.alive).map((a) => {
+      const inside = this.world.getBuildingAt(Math.round(a.state.position.x), Math.round(a.state.position.y))
+      return {
+        id: a.state.id,
+        name: a.state.name,
+        job: a.state.currentJob ?? 'villager',
+        x: a.state.position.x,
+        z: a.state.position.y,
+        buildingId: inside && inside.type !== BuildingType.TOWN_SQUARE && inside.type !== BuildingType.PARK && inside.type !== BuildingType.MARKET ? inside.id : undefined,
+      }
+    })
+    return { buildings, villagers }
   }
 
   public getNarrativeSystem(): NarrativeSystem {

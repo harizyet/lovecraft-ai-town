@@ -57,6 +57,35 @@ export interface NarrativeText {
   rejected: string
 }
 
+// The LLM's direction for the picture that goes with a chronicle story: what to photograph, from where,
+// when, and the caption. It names its subject from a list the game supplies.
+export interface ShotDirection {
+  subject: string
+  alsoInFrame: string[]
+  framing: 'close-up' | 'medium' | 'wide'
+  angle: 'low' | 'eye' | 'high'
+  side: 'front' | 'left' | 'right' | 'back'
+  time: 'dawn' | 'day' | 'dusk' | 'night'
+  weather: 'clear' | 'cloudy' | 'rain' | 'storm'
+  caption: string
+}
+
+const SHOT_SCHEMA = {
+  type: 'object',
+  properties: {
+    subject: { type: 'string' },
+    alsoInFrame: { type: 'array', maxItems: 3, items: { type: 'string' } },
+    framing: { type: 'string', enum: ['close-up', 'medium', 'wide'] },
+    angle: { type: 'string', enum: ['low', 'eye', 'high'] },
+    side: { type: 'string', enum: ['front', 'left', 'right', 'back'] },
+    time: { type: 'string', enum: ['dawn', 'day', 'dusk', 'night'] },
+    weather: { type: 'string', enum: ['clear', 'cloudy', 'rain', 'storm'] },
+    caption: { type: 'string' },
+  },
+  required: ['subject', 'alsoInFrame', 'framing', 'angle', 'side', 'time', 'weather', 'caption'],
+  additionalProperties: false,
+}
+
 const NARRATIVE_SCHEMA = {
   type: 'object',
   properties: {
@@ -163,6 +192,7 @@ export interface AIProvider {
   voteOnPolicy(agentName: string, prompt: string): Promise<Omit<PolicyVote, 'agentId'>>
   generatePoliticalEventText(prompt: string): Promise<{ question: string; description: string }>
   generateNarrativeText(prompt: string): Promise<NarrativeText>
+  directIllustration(prompt: string): Promise<ShotDirection>
   commentOnCourtOutcome(agentName: string, prompt: string): Promise<string>
   interpretDivineRevelation(agentName: string, prompt: string): Promise<PropheticInterpretation>
   generateDailyPropheticClaim(agentName: string, prompt: string): Promise<string>
@@ -1118,6 +1148,45 @@ Return ONLY valid JSON: {"forbidden": true|false, "severity": 0-100, "category":
       question: String(parsed.question ?? '').trim().slice(0, 200),
       passed: String(parsed.passed ?? '').trim().slice(0, 300),
       rejected: String(parsed.rejected ?? '').trim().slice(0, 300),
+    }
+  }
+
+  // Directs the photograph for a chronicle story. The model chooses from what the game offers it.
+  public async directIllustration(prompt: string): Promise<ShotDirection> {
+    if (!this.available) throw new Error('LLM not available')
+    this.queryStats.made++
+    const response = await this.postStructured(
+      {
+        model: this.config.model,
+        messages: [
+          {
+            role: 'system',
+            content: 'You are the picture editor of a small New England newspaper in the 1920s, choosing the photograph that will run beside a story from the village chronicle. You decide what the photographer points the camera at, from which side and angle, at what hour and in what weather, and you write the caption. You may only photograph a subject from the list you are given, named exactly as listed. Pick the shot that best tells THIS story: a looming building for dread, a lone figure for a personal tragedy, a crowd or a square for a public turn, night for secrets, storm for omens. Return ONLY JSON.',
+          },
+          { role: 'user', content: prompt },
+        ],
+        temperature: this.config.dialogueTemperature,
+        stream: false,
+      },
+      'shot_direction',
+      SHOT_SCHEMA
+    )
+    if (!response.ok) throw new Error(`LLM error: ${response.status}`)
+    const data = await response.json()
+    const parsed = this.parseJSONObject(String(data.choices?.[0]?.message?.content ?? '{}'))
+    const subject = String(parsed.subject ?? '').trim()
+    if (!subject) throw new Error('[AI] Shot direction incomplete')
+    const oneOf = <T extends string>(value: unknown, options: readonly T[], fallback: T): T => (options as readonly string[]).includes(String(value)) ? (value as T) : fallback
+    this.queryStats.successful++
+    return {
+      subject,
+      alsoInFrame: Array.isArray(parsed.alsoInFrame) ? parsed.alsoInFrame.map((n: unknown) => String(n).trim()).filter(Boolean).slice(0, 3) : [],
+      framing: oneOf(parsed.framing, ['close-up', 'medium', 'wide'] as const, 'medium'),
+      angle: oneOf(parsed.angle, ['low', 'eye', 'high'] as const, 'eye'),
+      side: oneOf(parsed.side, ['front', 'left', 'right', 'back'] as const, 'front'),
+      time: oneOf(parsed.time, ['dawn', 'day', 'dusk', 'night'] as const, 'day'),
+      weather: oneOf(parsed.weather, ['clear', 'cloudy', 'rain', 'storm'] as const, 'clear'),
+      caption: String(parsed.caption ?? '').trim().replace(/^["“]|["”]$/g, '').slice(0, 160),
     }
   }
 

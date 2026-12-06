@@ -600,6 +600,28 @@ export interface StoryMoment {
   status: 'pending' | 'ready' | 'failed'
   createdAtMinute: number
   sourceEventId: string
+  // A picture rendered from the game's own scene for this story (3D view only): the LLM directs the
+  // shot, the engine takes it. The image itself lives in ChronicleImages, keyed by the moment id.
+  illustration?: {
+    status: 'pending' | 'ready' | 'failed'
+    caption: string
+  }
+}
+
+// A camera shot of the village, as the engine will take it.
+export interface IllustrationShot {
+  subjectLabel: string
+  x: number // tile coordinates of the point of interest
+  z: number
+  buildingId?: string
+  size: number // radius of the subject in tiles (a building's footprint, or a person)
+  agentIds: string[] // villagers to keep in frame
+  framing: 'close-up' | 'medium' | 'wide'
+  angle: 'low' | 'eye' | 'high'
+  side: 'front' | 'left' | 'right' | 'back'
+  time: 'dawn' | 'day' | 'dusk' | 'night' | 'now'
+  weather: 'clear' | 'cloudy' | 'rain' | 'storm' | 'now'
+  caption: string
 }
 
 export interface SimulationEvent {

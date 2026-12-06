@@ -461,6 +461,13 @@ The event queues an LLM reaction for affected agents
 
 - **View switch**: the Options screen offers 3D / 2D. `switchRenderer(kind)` (`rendering/Renderer.ts`) stores the choice in `localStorage` (`ai-town-renderer`), clears the `r3dFailed` flag and reloads with `?renderer=` set; the village is saved on `pagehide` and restored on load. `?renderer=` overrides the stored choice; `getActiveRenderer()` reports which renderer is drawing.
 
+### Chronicle Illustrations (`StorySystem.illustrate`, `Renderer3D.captureShot`, `rendering/ChronicleImages.ts`)
+- Runs after a story moment's narration is ready (inside the same narration chain, so LLM requests stay ordered). Only when `deps.getIllustrator()` is non-null, i.e. the 3D renderer is in use (`SimulationManager` hands `renderer.captureShot` to `AgentManager.setIllustrator`).
+- **Direction**: `AIProvider.directIllustration(prompt)` (guided JSON, `SHOT_SCHEMA`) returns a `ShotDirection`: subject, up to three `alsoInFrame` villagers, framing (close-up / medium / wide), angle (low / eye / high), side (front / left / right / back), time (dawn / day / dusk / night), weather and a caption. The prompt gives the story and lists the real buildings and villagers (`ShotCandidates`, built by `AgentManager.buildShotCandidates`), and the model may only name those.
+- **Resolution**: `StorySystem.resolveShot` maps names to an `IllustrationShot` (a villager indoors becomes their building); if the model fails or names something unknown it falls back to the villager the story is about, a building suited to the story kind, or the town square.
+- **Capture**: `Renderer3D.captureShot` queues the shot; at the start of the next frame `renderShot` resizes the canvas to 880×560, overrides the camera, the hour and the weather (atmosphere, lamps, lanterns, full level of detail, thinner fog), renders, reads the JPEG, then restores the player's camera, size and lighting before the normal frame runs.
+- **Developing**: `developPlate` auto-exposes dark shots, applies sepia, contrast, grain and vignette per pixel. Images are kept in memory by moment id (`chronicleImages`) beside the entry; `StoryMoment.illustration` holds the status (`pending` / `ready` / `failed`) and caption, and `chronicle-illustration` window events tell `StoryNarrationPanel` and `StoryLogPanel` to refresh.
+
 ### Mobile Layout (`mobile/`)
 - On narrow or touch screens (`(max-width: 820px)`, `(max-width: 1100px) and (pointer: coarse)`, or a short coarse-pointer landscape) `<html>` gets a `mobile` class: panels become bottom sheets chosen from a nav bar, the map keeps the screen, and pinching zooms the map.
 

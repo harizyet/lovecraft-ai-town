@@ -1,6 +1,8 @@
 import { Agent } from '@/agent/Agent'
-import { ActionType, StoryMoment, StoryMomentKind } from '@/types'
-import { SystemDeps } from './SystemDeps'
+import { ActionType, BuildingType, IllustrationShot, StoryMoment, StoryMomentKind } from '@/types'
+import { ShotDirection } from '@/ai/AIProvider'
+import { chronicleImages } from '@/rendering/ChronicleImages'
+import { ShotCandidates, SystemDeps } from './SystemDeps'
 
 export interface StoryState {
   storyMoments: StoryMoment[]
@@ -249,7 +251,7 @@ export class StorySystem {
       return
     }
     this.state.pendingStoryMomentNarrations++
-    const gotSlot = await this.waitForLLMSlot()
+    let gotSlot = await this.waitForLLMSlot()
     this.state.pendingStoryMomentNarrations--
     // A story moment must eventually narrate rather than silently drop: an
     // ordinary request can legitimately run for many minutes against a slow
@@ -279,6 +281,9 @@ export class StorySystem {
       moment.status = 'ready'
       const preview = moment.narrative.length > 120 ? `${moment.narrative.slice(0, 120)}...` : moment.narrative
       this.logStoryMomentEvent(moment, agentId, 'ready', `Story moment narrated: ${moment.kind} (${moment.title}) -- headline "${moment.headline}" -- "${preview}"`)
+      // the entry is already readable; its picture follows (the chain keeps the LLM requests in order)
+      if (gotSlot) { this.deps.setLLMRequestInFlight(false); gotSlot = false }
+      await this.illustrate(moment, facts, agentId)
     } catch (error) {
       if (!this.deps.isAgentRefreshCancellation(error)) {
         console.warn('[AgentManager] Story moment narration failed.', error)
@@ -289,5 +294,122 @@ export class StorySystem {
     } finally {
       if (gotSlot) this.deps.setLLMRequestInFlight(false)
     }
+  }
+
+  // ---- the picture for a story --------------------------------------------------------------
+  // After a story is narrated, the model acts as picture editor: it picks what to photograph (from
+  // the buildings and villagers that actually exist), the angle, the hour, the weather and the caption.
+  // The 3D engine then takes the photograph, and it is developed into a period plate.
+
+  private async illustrate(moment: StoryMoment, facts: string, agentId: string): Promise<void> {
+    const illustrator = this.deps.getIllustrator()
+    if (!illustrator) return // 2D view: nothing to photograph with
+    moment.illustration = { status: 'pending', caption: '' }
+    chronicleImages.announce(moment.id)
+    try {
+      const candidates = this.deps.getShotCandidates()
+      let direction: ShotDirection | null = null
+      if (this.deps.aiProvider?.isAvailable()) {
+        const gotSlot = await this.waitForLLMSlot()
+        if (gotSlot) this.deps.setLLMRequestInFlight(true)
+        try {
+          const prompt = this.buildShotPrompt(moment, facts, candidates)
+          direction = await this.deps.runLLMRequestWithRetry(agentId, 'story illustration', () => this.deps.aiProvider!.directIllustration(prompt), 2)
+        } catch (error) {
+          if (!this.deps.isAgentRefreshCancellation(error)) console.warn('[StorySystem] The picture editor failed; using a default shot.', error)
+        } finally {
+          if (gotSlot) this.deps.setLLMRequestInFlight(false)
+        }
+      }
+      const shot = this.resolveShot(direction, candidates, moment, agentId)
+      const image = await illustrator(shot)
+      if (!image) throw new Error('the renderer returned no image')
+      chronicleImages.put(moment.id, image)
+      moment.illustration = { status: 'ready', caption: shot.caption }
+      this.logStoryMomentEvent(moment, agentId, 'illustrated', `Story moment illustrated: ${moment.kind} (${moment.title}) -- ${shot.subjectLabel}, ${shot.framing}, ${shot.angle}, ${shot.time} -- "${shot.caption}"`)
+    } catch (error) {
+      moment.illustration = { status: 'failed', caption: '' }
+      this.logStoryMomentEvent(moment, agentId, 'illustration_failed', `Story moment picture failed: ${moment.kind} (${moment.title}) -- ${error instanceof Error ? error.message : String(error)}`)
+    }
+    chronicleImages.announce(moment.id)
+  }
+
+  private buildShotPrompt(moment: StoryMoment, facts: string, c: ShotCandidates): string {
+    const weather = this.deps.simManager.getWeather().condition
+    const hour = Math.floor(this.deps.getMinuteOfDay() / 60)
+    const buildingName = (id?: string): string | undefined => c.buildings.find((b) => b.id === id)?.name
+    const buildings = c.buildings.map((b) => `${b.name} (${b.type})`).join('; ')
+    const villagers = c.villagers.map((v) => `${v.name} (${v.job}, ${v.buildingId ? `indoors at ${buildingName(v.buildingId)}` : 'outdoors'})`).join('; ')
+    return `The story that is to be illustrated.
+Headline: ${moment.headline || moment.title}
+What happened: ${facts}
+The story as printed: ${moment.narrative.slice(0, 700)}
+
+It is now ${hour}:00 on day ${this.deps.getCurrentDay()}, and the weather is ${weather}.
+
+You may photograph ONLY these subjects, named exactly as listed.
+Buildings: ${buildings}
+Villagers: ${villagers}
+
+Choose: "subject" (one exact name from above), "alsoInFrame" (up to three villager names who should be in the picture: only people who are outdoors and close to the subject), "framing" (close-up, medium or wide), "angle" (low looks up and makes things loom, eye, or high looks down on a scene), "side" (a building's front, with its door, faces south; the others show its flanks or back), "time" (dawn, day, dusk or night: choose what suits the story, not necessarily the present hour), "weather" (clear, cloudy, rain or storm), and "caption": one sentence in the voice of a 1920s newspaper cutline, no quotation marks, which describes the picture without spoiling more than the story already says.`
+  }
+
+  // Turns the editor's direction (or, failing that, a sensible default) into a shot the renderer can take.
+  private resolveShot(d: ShotDirection | null, c: ShotCandidates, moment: StoryMoment, agentId: string): IllustrationShot {
+    const find = <T extends { name: string }>(list: T[], name: string): T | undefined => {
+      const n = name.trim().toLowerCase()
+      if (!n) return undefined
+      return list.find((x) => x.name.toLowerCase() === n) ?? list.find((x) => x.name.toLowerCase().includes(n) || n.includes(x.name.toLowerCase()))
+    }
+    const shot: IllustrationShot = {
+      subjectLabel: '', x: 0, z: 0, size: 1, agentIds: [],
+      framing: d?.framing ?? 'medium', angle: d?.angle ?? 'eye', side: d?.side ?? 'front',
+      time: d?.time ?? 'now', weather: d?.weather ?? 'now',
+      caption: d?.caption || moment.headline || moment.title,
+    }
+    const aimAtBuilding = (b: ShotCandidates['buildings'][number]): void => {
+      shot.subjectLabel = b.name
+      shot.x = b.x
+      shot.z = b.z
+      shot.size = b.size
+      shot.buildingId = b.id
+    }
+    const aimAtVillager = (v: ShotCandidates['villagers'][number]): void => {
+      const home = v.buildingId ? c.buildings.find((b) => b.id === v.buildingId) : undefined
+      if (home) { aimAtBuilding(home); return }
+      shot.subjectLabel = v.name
+      shot.x = v.x
+      shot.z = v.z
+      shot.size = 0.8
+      shot.agentIds = [v.id]
+    }
+    // the model's subject, if it named one that exists
+    let aimed = false
+    if (d) {
+      const b = find(c.buildings, d.subject)
+      const v = find(c.villagers, d.subject)
+      if (b) { aimAtBuilding(b); aimed = true } else if (v) { aimAtVillager(v); aimed = true }
+    }
+    // otherwise the villager the story is about, then the building its kind suggests, then the square
+    if (!aimed) {
+      const v = c.villagers.find((x) => x.id === agentId)
+      const typeFor: Partial<Record<StoryMomentKind, BuildingType>> = {
+        church_corrupted: BuildingType.CHURCH, priest_corrupted: BuildingType.CHURCH, flock_corrupted: BuildingType.CHURCH,
+        investigator_called: BuildingType.GUARDHOUSE, examiner_called: BuildingType.CHURCH, alderman_named: BuildingType.TOWN_SQUARE,
+      }
+      const wanted = typeFor[moment.kind]
+      const b = wanted ? c.buildings.find((x) => x.type === wanted) : undefined
+      const square = c.buildings.find((x) => x.type === BuildingType.TOWN_SQUARE) ?? c.buildings[0]
+      if (v) aimAtVillager(v)
+      else if (b) aimAtBuilding(b)
+      else if (square) aimAtBuilding(square)
+    }
+    if (d) {
+      for (const name of d.alsoInFrame) {
+        const v = find(c.villagers, name)
+        if (v && !v.buildingId && !shot.agentIds.includes(v.id)) shot.agentIds.push(v.id)
+      }
+    }
+    return shot
   }
 }

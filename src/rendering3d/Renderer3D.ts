@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { AgentState, DayNightCycle, SimulationConfig, Vector2, WeatherState } from '@/types'
+import { AgentState, DayNightCycle, IllustrationShot, SimulationConfig, Vector2, WeatherState } from '@/types'
 import { World } from '@/world/World'
 import { Camera } from '@/rendering/Camera'
 import type { GameRenderer, TownSceneSimulationState } from '@/rendering/Renderer'
@@ -9,6 +9,7 @@ import { buildBuilding, BuildingView } from './Buildings'
 import { AgentsLayer, DoorState } from './Agents'
 import { groundHeight } from './util'
 import { EventVisuals, WorldEventKind } from './EventVisuals'
+import { developPlate } from '@/rendering/ChronicleImages'
 import { Wetness } from './Wetness'
 import { showRendererNotice } from '@/rendering/RendererNotice'
 import { Labels } from './Labels'
@@ -52,6 +53,7 @@ export class Renderer3D implements GameRenderer {
   private focusY = 0 // eased ground height under the camera target
   private seatedVersion = -1
   private tmp = new THREE.Vector3()
+  private captureQueue: { shot: IllustrationShot; resolve: (url: string | null) => void }[] = []
 
   constructor(container: HTMLElement, private world: World, private camera: Camera, config: SimulationConfig) {
     this.tile = config.tileSize
@@ -200,6 +202,7 @@ export class Renderer3D implements GameRenderer {
     const dt = Math.min(0.1, (now - this.last) / 1000)
     this.last = now
     const t = now / 1000
+    if (this.captureQueue.length) this.runCapture(this.captureQueue.shift()!, t)
     this.syncCamera()
     this.syncWorld()
     this.syncBuildings()
@@ -258,6 +261,108 @@ export class Renderer3D implements GameRenderer {
       })
     }
     this.gl.render(this.scene, this.cam)
+  }
+
+  // ---- chronicle pictures ----
+  // Take a picture from a directed angle. The shot is taken at the start of the next frame, before the
+  // normal view is set up, so the player's view is untouched (the normal frame re-applies everything).
+  captureShot(shot: IllustrationShot): Promise<string | null> {
+    return new Promise((resolve) => {
+      const entry = { shot, resolve: (url: string | null) => { clearTimeout(timer); resolve(url) } }
+      const timer = window.setTimeout(() => {
+        this.captureQueue = this.captureQueue.filter((q) => q !== entry)
+        resolve(null)
+      }, 20000)
+      this.captureQueue.push(entry)
+    })
+  }
+
+  private runCapture(job: { shot: IllustrationShot; resolve: (url: string | null) => void }, t: number): void {
+    let raw: string | null = null
+    try {
+      raw = this.renderShot(job.shot, t)
+    } catch (err) {
+      console.warn('[Renderer3D] Chronicle picture failed.', err)
+    }
+    if (!raw) {
+      job.resolve(null)
+      return
+    }
+    developPlate(raw).then(job.resolve, () => job.resolve(null))
+  }
+
+  private renderShot(shot: IllustrationShot, t: number): string | null {
+    const snap = this.snapshot
+    if (!snap || !this.terrain) return null
+    const W = 880
+    const H = 560
+
+    // where the camera looks: the subject, widened to take in anyone who should be in the picture
+    const points: { x: number; z: number }[] = [{ x: shot.x + 0.5, z: shot.z + 0.5 }]
+    for (const id of shot.agentIds) {
+      const v = this.agentsLayer.views.get(id)
+      if (v && v.inside < 0.5) points.push({ x: v.x, z: v.z })
+    }
+    if (shot.buildingId === undefined && points.length > 1) points.shift() // a person is the subject: use where they are now
+    const cx = points.reduce((a, p) => a + p.x, 0) / points.length
+    const cz = points.reduce((a, p) => a + p.z, 0) / points.length
+    const spread = Math.max(0, ...points.map((p) => Math.hypot(p.x - cx, p.z - cz)))
+    const base = { 'close-up': 3.2, medium: 6.5, wide: 14 }[shot.framing]
+    const reach = { 'close-up': 1.3, medium: 1.5, wide: 2.4 }[shot.framing]
+    const dist = Math.max(base, (shot.size + spread) * reach)
+    const pitch = THREE.MathUtils.degToRad({ low: 10, eye: 19, high: 46 }[shot.angle])
+    const az = THREE.MathUtils.degToRad({ front: 22, left: -68, right: 68, back: 158 }[shot.side])
+    const gy = groundHeight(cx, cz)
+    const lookY = gy + (shot.buildingId ? Math.min(1.6, 0.5 + shot.size * 0.35) : 0.55)
+
+    // the hour and the weather the picture asks for
+    const hours = { dawn: 6.2, day: 12, dusk: 18.4, night: 23 }
+    const brightness = { dawn: 0.62, day: 1, dusk: 0.55, night: 0.2 }
+    const dn: DayNightCycle = shot.time === 'now'
+      ? snap.dayNight
+      : { hour: Math.floor(hours[shot.time]), minute: Math.round((hours[shot.time] % 1) * 60), day: snap.dayNight.day, isDaytime: shot.time !== 'night', brightness: brightness[shot.time] }
+    const weather = shot.weather === 'now' ? snap.weather.condition : shot.weather
+    const focusVec = new THREE.Vector3(cx, gy, cz)
+    const extent = Math.max(14, dist * 1.4)
+    const eventLook = this.eventVis.look.kind ? { kind: this.eventVis.look.kind, level: this.eventVis.look.level } : null
+
+    // keep the player's camera and canvas to restore afterwards
+    const prevSize = this.gl.getSize(new THREE.Vector2())
+    const prevRatio = this.gl.getPixelRatio()
+    const saved = { fov: this.cam.fov, aspect: this.cam.aspect }
+    const savedPos = this.cam.position.clone()
+    const savedQuat = this.cam.quaternion.clone()
+    let url: string | null = null
+    try {
+      this.terrain.setDetail(12) // full detail, however far out the player is zoomed
+      this.atmosphere.update(0.3, t, focusVec, extent, dn, weather, 0, this.eventVis.look)
+      // a camera close to its subject needs far less haze than the game's wide view
+      if (this.scene.fog instanceof THREE.FogExp2) this.scene.fog.density *= 0.45
+      this.agentsLayer.update(snap.agents, 0.001, t, undefined, weather, this.doorStates(), eventLook, this.atmosphere.darkness, focusVec)
+      this.gl.setPixelRatio(1)
+      this.gl.setSize(W, H, false)
+      this.cam.fov = 34
+      this.cam.aspect = W / H
+      this.cam.position.set(cx + Math.sin(az) * Math.cos(pitch) * dist, lookY + Math.sin(pitch) * dist, cz + Math.cos(az) * Math.cos(pitch) * dist)
+      this.cam.position.y = Math.max(this.cam.position.y, groundHeight(this.cam.position.x, this.cam.position.z) + 0.35)
+      this.cam.lookAt(cx, lookY, cz)
+      this.cam.updateMatrixWorld()
+      this.cam.updateProjectionMatrix()
+      this.gl.render(this.scene, this.cam)
+      url = this.canvas.toDataURL('image/jpeg', 0.92)
+    } finally {
+      this.gl.setPixelRatio(prevRatio)
+      this.gl.setSize(prevSize.x, prevSize.y, false)
+      this.cam.fov = saved.fov
+      this.cam.aspect = saved.aspect
+      this.cam.position.copy(savedPos)
+      this.cam.quaternion.copy(savedQuat)
+      this.cam.updateProjectionMatrix()
+      // put the lights and the lanterns back where the player's view wants them
+      this.atmosphere.update(0.3, t, this.focus, Math.max(this.width, this.height) / (this.camera.zoom * this.tile) * 0.62, snap.dayNight, snap.weather.condition, 0, this.eventVis.look)
+      this.agentsLayer.update(snap.agents, 0.001, t, this.selectedId, snap.weather.condition, this.doorStates(), eventLook, this.atmosphere.darkness, this.focus)
+    }
+    return url
   }
 
   // The map is generated after the renderer exists, and again on a village reset.

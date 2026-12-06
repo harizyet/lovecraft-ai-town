@@ -1,4 +1,5 @@
 import { StoryMoment } from '@/types'
+import { CHRONICLE_ILLUSTRATION_EVENT, chronicleImages } from './ChronicleImages'
 
 export class StoryLogPanel {
   private container: HTMLDivElement
@@ -44,12 +45,15 @@ export class StoryLogPanel {
     this.list = this.container.querySelector<HTMLDivElement>('#story-log-list')!
     this.container.querySelector<HTMLButtonElement>('#story-log-close')!.addEventListener('click', () => this.hide())
     window.addEventListener('debug-toggle-story-log', () => this.toggle())
+    window.addEventListener(CHRONICLE_ILLUSTRATION_EVENT, () => { if (this.visible) this.render(this.lastMoments) })
     document.body.appendChild(this.container)
   }
 
   public update(moments: StoryMoment[]): void {
     this.lastMoments = moments
-    if (this.visible) this.render(moments)
+    // the entries carry pictures now: only redraw when something about them changed
+    const sig = moments.map((m) => `${m.id}:${m.status}:${m.illustration?.status ?? ''}`).join('|')
+    if (this.visible && sig !== this.renderedSig) this.render(moments)
   }
 
   private toggle(): void {
@@ -68,7 +72,10 @@ export class StoryLogPanel {
     this.container.style.display = 'none'
   }
 
+  private renderedSig = ''
+
   private render(moments: StoryMoment[]): void {
+    this.renderedSig = moments.map((m) => `${m.id}:${m.status}:${m.illustration?.status ?? ''}`).join('|')
     const readyMoments = moments.filter((moment) => moment.status === 'ready')
     const count = this.container.querySelector<HTMLElement>('#story-log-count')
     if (count) count.textContent = `${readyMoments.length} ${readyMoments.length === 1 ? 'entry' : 'entries'} recorded`
@@ -81,10 +88,18 @@ export class StoryLogPanel {
             <span style="color:#6f7a5f;font-size:10px;font-family:'Consolas','Monaco',monospace;white-space:nowrap;">minute ${moment.createdAtMinute}</span>
           </div>
           <div style="color:#6f7a5f;font-size:10px;font-family:'Consolas','Monaco',monospace;margin-bottom:5px;">${this.escapeHtml(moment.kind)} -- ${this.escapeHtml(moment.title)}</div>
+          ${this.renderFigure(moment)}
           ${this.renderParagraphs(moment.narrative)}
         </div>
       `).join('')
       : '<div style="color:#555;text-align:center;padding:30px 0;">No stories have been chronicled yet.</div>'
+  }
+
+  private renderFigure(moment: StoryMoment): string {
+    const ill = moment.illustration
+    const src = chronicleImages.get(moment.id)
+    if (!ill || ill.status !== 'ready' || !src) return ''
+    return `<figure style="margin:8px 0 4px;"><img alt="${this.escapeHtml(ill.caption)}" src="${src}" style="display:block;width:100%;max-width:440px;height:auto;border:1px solid #5a4a30;box-shadow:0 2px 8px rgba(0,0,0,.55);"><figcaption style="margin-top:4px;font-style:italic;font-size:11px;color:#a89f82;max-width:440px;">${this.escapeHtml(ill.caption)}</figcaption></figure>`
   }
 
   private renderParagraphs(narrative: string): string {
