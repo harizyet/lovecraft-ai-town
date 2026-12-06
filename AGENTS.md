@@ -516,3 +516,6 @@ npm run preview  # Serve production build
 
 ### Road traffic (`rendering3d/Vehicles.ts`)
 Render-only. Spawns at the map-edge ends of road tiles (max 4, 2 on low-power), cart/tourer/lorry/coupé, moves tile to tile along `TileType.ROAD` (bends via `roadWarp`, right-hand lane offset, straight 72% at junctions), yields to living agents within ~1.5 tiles ahead and to vehicles ahead (gives up after 14 s), slows in rain, no spawns in storms or after dark. Own geometry per vehicle, disposed on despawn. Not in the simulation state or saves.
+
+### Assembly votes are not pure bloc votes
+Camps lean, they don't bind. Crisis votes: camp stance gives p=0.72/0.28 (not 0.75/0.25), a quarter of voters decide for themselves (p=0.5), and each voter is swayed by the tally so far (±0.35 × (support share − 0.5)). Wealth votes: gentry lean −0.28 (was −0.4). The LLM prompt says camp loyalty is not binding. A tied hall (not Alderman grants) is decided by the convener's casting vote (a coin flip if the convener didn't vote) and the report says so. With two evenly split camps taking opposite stances a measure now passes about half the time (it was about a third).

@@ -343,7 +343,7 @@ export class PoliticalSystem {
       const bloc = this.voteBiasFor?.(voter.state.politicalCamp?.id)
       effectContext = `${session.effectSummary ?? ''}${
         stance && stance !== 'split'
-          ? ` Your camp, the ${voter.state.politicalCamp!.name}, is inclined to ${stance} this.`
+          ? ` Your camp, the ${voter.state.politicalCamp!.name}, tends to ${stance} this, but camp loyalty does not bind you: weigh the merits, your own interests, and the arguments already made, and be willing to break with your camp or be won over if the case is good.`
           : ''
       }${bloc ? ` Your camp's leaders have privately agreed that everyone in it will vote to ${bloc} at this assembly, and breaking ranks would cost you their goodwill.` : ''}`
     } else if (effect === 'propose_alderman') {
@@ -434,8 +434,16 @@ export class PoliticalSystem {
   private buildNarrativeVote(voter: Agent, session: PolicySession): Omit<PolicyVote, 'agentId'> {
     const camp = voter.state.politicalCamp?.id as 'gentry' | 'commons' | undefined
     const stance = (camp && session.narrativeStances?.[camp]) || 'split'
-    let p = stance === 'support' ? 0.75 : stance === 'oppose' ? 0.25 : 0.5
+    let p = stance === 'support' ? 0.72 : stance === 'oppose' ? 0.28 : 0.5
+    // Camps are not blocs: about one in four weighs the question for themselves, whatever their camp says.
+    if (Math.random() < 0.25) p = 0.5
     p += (voter.state.personality.friendliness - 0.5) * 0.2
+    // ...and people are swayed by how the room is going: a measure that already has most of the hall behind it
+    // (or against it) draws the undecided.
+    if (session.votes.length >= 2) {
+      const share = session.votes.filter((v) => v.choice === 'support').length / session.votes.length
+      p += (share - 0.5) * 0.35
+    }
     const bloc = this.voteBiasFor?.(camp)
     if (bloc) p = bloc === 'support' ? Math.max(p, 0.85) : Math.min(p, 0.15)
     const choice: PolicyVote['choice'] = Math.random() < p ? 'support' : 'oppose'
@@ -507,7 +515,7 @@ export class PoliticalSystem {
     // Spending the village's funds cuts against gentry instincts regardless of who benefits;
     // they mainly come around when the spending directly lines their own pocket (selfInterestBoost below).
     const campLean = camp === 'gentry'
-      ? -0.4
+      ? -0.28
       : camp === 'commons'
         ? (session.targetJob === 'Merchant' ? -0.15 : 0.15)
         : 0
@@ -663,6 +671,10 @@ export class PoliticalSystem {
     const aldermanVote = votingAlderman
       ? session.votes.find((vote) => vote.agentId === votingAlderman.state.id)
       : undefined
+    // A hall split exactly down the middle is decided by the convener's casting vote.
+    const tied = session.effect !== 'propose_alderman' && session.votes.length > 0 && supportVotes * 2 === session.votes.length
+    const convenerVote = session.votes.find((vote) => vote.agentId === session.convenerAgentId)
+    const casting = tied ? (convenerVote ? convenerVote.choice === 'support' : Math.random() < 0.5) : undefined
     const passed = session.effect === 'propose_alderman'
       // The office of Alderman must be granted unanimously by every living
       // voter, not merely by majority: one dissenting vote defeats it.
@@ -671,7 +683,9 @@ export class PoliticalSystem {
         supportVotes === session.votes.length
       : aldermanVote
         ? aldermanVote.choice === 'support'
-        : session.votes.length > 0 && supportVotes >= majority
+        : casting !== undefined
+          ? casting
+          : session.votes.length > 0 && supportVotes >= majority
     session.status = 'resolved'
     session.outcome = passed ? 'passed' : 'rejected'
 
@@ -762,6 +776,9 @@ export class PoliticalSystem {
       }
     }
 
+    if (tied && !aldermanVote && session.resolution) {
+      session.resolution = `The count was tied, ${supportVotes} to ${session.votes.length - supportVotes}, and ${session.convenerName ?? 'the convener'} cast the deciding vote. ${session.resolution}`
+    }
     if (votingAlderman && session.resolution) {
       session.resolution = `By decree of Alderman ${votingAlderman.state.name}: ${session.resolution}`
     }
