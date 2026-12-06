@@ -21,8 +21,6 @@ export interface AudioSample {
   /** The Church of Christ has been turned: its flock are cultists now. */
   churchConverted: boolean
   policyCount: number
-  /** living villagers who have taken up a hidden cult (not the ordinary Church) */
-  cultists: number
 }
 
 export type Sfx =
@@ -120,7 +118,6 @@ export class AudioManager {
   private lastNote = 4
   private nextAmbientAt = 0
   private tension = 0 // moment to moment mood (night, storm, a crisis)
-  private occult = 0
   /** Debug: music layers silenced to track down a sound. `?mute=jazz,pad,drone,dissonance,organ,choir,notes,beat` or `__muteAudio('jazz')`. */
   private off = new Set<string>(
     typeof location !== 'undefined' ? (new URLSearchParams(location.search).get('mute') ?? '').split(',').filter(Boolean) : [],
@@ -318,19 +315,7 @@ export class AudioManager {
     this.dissonance.frequency.value = semis(A2, 6)
     this.dissonanceGain = ctx.createGain()
     this.dissonanceGain.gain.value = 0
-    // Softened and made to swell and recede, so it is felt as a dark undertow rather than a held note.
-    const dFilter = ctx.createBiquadFilter()
-    dFilter.type = 'lowpass'
-    dFilter.frequency.value = 520
-    const swell = ctx.createGain()
-    swell.gain.value = 0.35
-    const swellLfo = ctx.createOscillator()
-    swellLfo.frequency.value = 0.045
-    const swellDepth = ctx.createGain()
-    swellDepth.gain.value = 0.35
-    swellLfo.connect(swellDepth).connect(swell.gain)
-    swellLfo.start()
-    this.dissonance.connect(dFilter).connect(swell).connect(this.dissonanceGain).connect(this.musicBus)
+    this.dissonance.connect(this.dissonanceGain).connect(this.musicBus)
     this.dissonanceGain.connect(this.reverbSend)
     this.dissonance.start()
     // The organ: a full, reedy stack of harmonics, held in dark chords.
@@ -441,20 +426,15 @@ export class AudioManager {
     // the days, and it falls back only very slowly, so the score keeps getting worse.
     let story = Math.min(1,
       s.corruption * 0.55 + deaths * 0.5 + Math.min(0.3, s.madCount * 0.1)
-      + (s.demon ? 0.3 : 0) + (s.crisis ? 0.05 : 0) + Math.min(0.1, Math.max(0, s.day - 2) * 0.006))
+      + (s.demon ? 0.3 : 0) + (s.crisis ? 0.08 : 0) + Math.min(0.12, s.day * 0.008))
     // A turned church is a drastic change to the world: from then on the score is never lighter than this.
     if (s.churchConverted) story = Math.max(story, 0.62)
     this.conv += ((s.churchConverted ? 1 : 0) - this.conv) * (s.churchConverted ? 0.22 : 0.02)
-    // Slow to rise (about forty seconds to take hold, since this runs four times a second): the music
-    // must not turn the moment something stirs, only as the world really goes bad.
-    this.dread += story > this.dread ? (story - this.dread) * 0.006 : (story - this.dread) * 0.004
+    this.dread += story > this.dread ? (story - this.dread) * 0.05 : (story - this.dread) * 0.004
     // The mood of the moment: a smaller, quicker swing that never adds dissonance.
     const mood = (s.weather === 'storm' ? 0.4 : s.weather === 'rain' ? 0.15 : 0) + (night ? 0.25 : 0)
     this.tension += (mood - this.tension) * 0.1
-    // Nothing sinister is scored until there are cultists to hear it: the dread is held back to a quarter
-    // while the village is still innocent, and takes hold as the first few join.
-    this.occult += (Math.min(1, s.cultists / 3) - this.occult) * 0.01
-    const d = this.dread * (0.25 + 0.75 * this.occult)
+    const d = this.dread
     const cv = this.conv
     this.organGain.gain.setTargetAtTime(this.off.has('organ') ? 0 : cv * 0.085, t, 0.7)
     this.choirGain.gain.setTargetAtTime(this.off.has('choir') ? 0 : cv * 0.05, t, 1.4)
@@ -472,10 +452,10 @@ export class AudioManager {
       const saw = i % 2 === 1
       p.osc.detune.setTargetAtTime((i - 1.5) * (3 + 45 * d * d) - 70 * d * d, t, 2)
       p.gain.gain.cancelScheduledValues(t)
-      p.gain.gain.setTargetAtTime(Math.max(0, d - 0.1) * (saw ? 0.03 : 0.025) * (this.off.has('pad') ? 0 : 1), t, 2)
+      p.gain.gain.setTargetAtTime(Math.max(0, d - 0.1) * (saw ? 0.055 : 0.035) * (this.off.has('pad') ? 0 : 1), t, 2)
     })
-    this.dissonanceGain.gain.setTargetAtTime(this.off.has('dissonance') ? 0 : Math.max(0, d - 0.35) * 0.04, t, 2)
-    this.droneGain.gain.setTargetAtTime(this.off.has('drone') ? 0 : Math.max(0, d - 0.1) * 0.15, t, 2)
+    this.dissonanceGain.gain.setTargetAtTime(this.off.has('dissonance') ? 0 : Math.max(0, d - 0.25) * 0.11, t, 2)
+    this.droneGain.gain.setTargetAtTime(this.off.has('drone') ? 0 : Math.max(0, d - 0.1) * 0.22, t, 2)
     this.padLfo.gain.setTargetAtTime(Math.max(0, d - 0.1) * 0.02, t, 2)
 
     if (now >= this.nextChordAt) {
