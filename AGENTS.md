@@ -453,6 +453,8 @@ The event queues an LLM reaction for affected agents
 - **Effects** (`audio.play(name)`): click, open, close, toggle, error, select, pause, resume, speed, confirm, gavel, toll, gong, madness, demon, chronicle, dawn. A delegated pointer listener plays UI sounds for buttons automatically (override with `data-sfx`).
 - Settings (mute, music and effects volume) are stored in `localStorage` (`ai-town-audio`). `M` toggles mute. They are changed in the Options screen (`rendering/OptionsPanel.ts`, opened by the Options button in the simulation controls or by dispatching `open-options`); elements marked `data-self-sound` make their own sounds, and `data-sfx="name"` picks a UI sound for a button.
 
+- **View switch**: the Options screen offers 3D / 2D. `switchRenderer(kind)` (`rendering/Renderer.ts`) stores the choice in `localStorage` (`ai-town-renderer`), clears the `r3dFailed` flag and reloads with `?renderer=` set; the village is saved on `pagehide` and restored on load. `?renderer=` overrides the stored choice; `getActiveRenderer()` reports which renderer is drawing.
+
 ### Mobile Layout (`mobile/`)
 - On narrow or touch screens (`(max-width: 820px)`, `(max-width: 1100px) and (pointer: coarse)`, or a short coarse-pointer landscape) `<html>` gets a `mobile` class: panels become bottom sheets chosen from a nav bar, the map keeps the screen, and pinching zooms the map.
 

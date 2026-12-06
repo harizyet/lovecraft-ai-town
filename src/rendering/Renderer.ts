@@ -30,10 +30,42 @@ function webglAvailable(): boolean {
   }
 }
 
-// 3D by default; `?renderer=2d` (or a browser without WebGL) gets the original Phaser view.
+export type RendererKind = '2d' | '3d'
+const PREF_KEY = 'ai-town-renderer'
+let activeKind: RendererKind = '3d'
+
+/** Which renderer is actually drawing the town. */
+export function getActiveRenderer(): RendererKind {
+  return activeKind
+}
+
+/** The renderer the player chose in the options screen, if any. */
+export function getRendererPreference(): RendererKind | null {
+  try {
+    const v = localStorage.getItem(PREF_KEY)
+    return v === '2d' || v === '3d' ? v : null
+  } catch {
+    return null
+  }
+}
+
+/** Remember the choice and reload: the village is saved on page hide and restored on load. */
+export function switchRenderer(kind: RendererKind): void {
+  try {
+    localStorage.setItem(PREF_KEY, kind)
+    sessionStorage.removeItem('r3dFailed') // choosing 3D means trying it again
+  } catch {
+    // storage unavailable: the address parameter below still does the job
+  }
+  const url = new URL(window.location.href)
+  url.searchParams.set('renderer', kind)
+  window.location.replace(url.toString())
+}
+
+// 3D by default; the player's choice in the options screen (or `?renderer=2d|3d`) overrides; (or a browser without WebGL) gets the original Phaser view.
 export function createRenderer(container: HTMLElement, world: World, camera: Camera, config: SimulationConfig): GameRenderer {
   const params = new URLSearchParams(window.location.search)
-  const want = params.get('renderer')
+  const want = params.get('renderer') ?? getRendererPreference()
   let reason = ''
   let failedBefore = false
   try {
@@ -50,7 +82,9 @@ export function createRenderer(container: HTMLElement, world: World, camera: Cam
       try {
         if (params.get('capture') === '1' && params.get('forcefail') === '1') throw new Error('forced failure (test)')
         ;(window as unknown as { __r3dPlain?: boolean }).__r3dPlain = plain
-        return new Renderer3D(container, world, camera, config)
+        const r3d = new Renderer3D(container, world, camera, config)
+        activeKind = '3d'
+        return r3d
       } catch (err) {
         console.warn(`3D renderer failed${plain ? ' (plain)' : ''}`, err)
         container.replaceChildren() // drop whatever the failed attempt left behind
@@ -62,6 +96,7 @@ export function createRenderer(container: HTMLElement, world: World, camera: Cam
     // wait for the page so the notice is not lost
     window.setTimeout(() => showRendererNotice(reason), 600)
   }
+  activeKind = '2d'
   return new Renderer(container, world, camera, config)
 }
 

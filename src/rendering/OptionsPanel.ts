@@ -1,4 +1,5 @@
 import { audio } from '@/audio/AudioManager'
+import { getActiveRenderer, switchRenderer, RendererKind } from './Renderer'
 
 // The options screen: a dialog over the map, opened from the Options button in the simulation
 // controls (or by dispatching `open-options`). Sound lives here rather than among the
@@ -39,6 +40,15 @@ export class OptionsPanel {
         <h3 style="margin:0;font-size:22px;">Options</h3>
         <button id="options-close" data-sfx="close" aria-label="Close options" style="border:0;background:transparent;color:inherit;font-size:22px;line-height:1;cursor:pointer;padding:4px 8px;">×</button>
       </div>
+      <h4 style="margin:6px 0 10px;font-size:15px;">Graphics</h4>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px;">
+        <span>View</span>
+        <span role="group" aria-label="View" style="display:inline-flex;">
+          <button id="options-view-3d" data-view="3d" style="padding:5px 18px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px 0 0 3px;min-width:64px;">3D</button>
+          <button id="options-view-2d" data-view="2d" style="padding:5px 18px;cursor:pointer;border:1px solid #8a6f36;border-left:0;border-radius:0 3px 3px 0;min-width:64px;">2D</button>
+        </span>
+      </div>
+      <p style="margin:0 0 16px;font-size:12px;opacity:0.7;">Switching reloads the page. Your village is kept.</p>
       <h4 style="margin:6px 0 10px;font-size:15px;">Sound</h4>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;">
         <span>Sound</span>
@@ -65,6 +75,12 @@ export class OptionsPanel {
     this.musicValue = this.card.querySelector('#options-music-value') as HTMLElement
     this.sfxValue = this.card.querySelector('#options-sfx-value') as HTMLElement
 
+    for (const btn of Array.from(this.card.querySelectorAll<HTMLButtonElement>('[data-view]'))) {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.view as RendererKind
+        if (kind !== getActiveRenderer()) switchRenderer(kind)
+      })
+    }
     this.muteBtn.addEventListener('click', () => audio.setMuted(!audio.muted))
     this.music.addEventListener('input', () => audio.setMusicVolume(Number(this.music.value) / 100))
     this.sfx.addEventListener('input', () => audio.setSfxVolume(Number(this.sfx.value) / 100))
@@ -96,6 +112,13 @@ export class OptionsPanel {
   }
 
   private sync(): void {
+    const current = getActiveRenderer()
+    for (const btn of Array.from(this.card.querySelectorAll<HTMLButtonElement>('[data-view]'))) {
+      const on = btn.dataset.view === current
+      btn.setAttribute('aria-pressed', String(on))
+      btn.style.background = on ? '#6d5d32' : '#2b2216'
+      btn.style.color = on ? '#fff' : '#cdbf9b'
+    }
     this.muteBtn.textContent = audio.muted ? 'Off' : 'On'
     this.muteBtn.setAttribute('aria-pressed', String(audio.muted))
     this.muteBtn.style.background = audio.muted ? '#555' : '#6d5d32'
