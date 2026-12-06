@@ -21,87 +21,8 @@ import {
 import { World } from '@/world/World'
 import { SimulationManager } from '@/simulation/SimulationManager'
 import { AStarPathfinder } from '@/utils/AStarPathfinder'
-import { FEMALE_FIRST_NAMES, Gender, inferGender, MALE_FIRST_NAMES } from '@/utils/Gender'
+import { FEMALE_FIRST_NAMES, Gender, inferGender, LAST_NAMES, MALE_FIRST_NAMES } from '@/utils/Gender'
 
-const LAST_NAMES = [
-  // Occupational
-  'Smith',
-  'Baker',
-  'Miller',
-  'Fletcher',
-  'Cooper',
-  'Carter',
-  'Fisher',
-  'Taylor',
-  'Weaver',
-  'Mason',
-  'Carpenter',
-  'Shepherd',
-  'Cook',
-  'Brewer',
-  'Tanner',
-  'Hunter',
-  'Forester',
-  'Turner',
-  'Wright',
-  'Chandler',
-
-  // Geographic / settlement
-  'Hill',
-  'Wood',
-  'Ford',
-  'Brook',
-  'Field',
-  'Marsh',
-  'Green',
-  'Stone',
-  'Vale',
-  'Meadow',
-  'Bridge',
-  'Well',
-  'Grove',
-  'Heath',
-  'Dale',
-  'Atwood',
-  'Underhill',
-  'Westbrook',
-  'Eastwood',
-  'Northfield',
-
-  // Descriptive / medieval-fantasy style
-  'Strong',
-  'Long',
-  'Little',
-  'White',
-  'Black',
-  'Brown',
-  'Grey',
-  'Goodman',
-  'Hardy',
-  'Swift',
-  'Stern',
-  'Fair',
-  'Young',
-  'Elder',
-
-  // Slightly more atmospheric
-  'Ash',
-  'Thorn',
-  'Hawke',
-  'Flint',
-  'Oakley',
-  'Raven',
-  'Wolf',
-  'Fox',
-  'Crow',
-  'Hart',
-  'Rowan',
-  'Blackwood',
-  'Oakwood',
-  'Ashford',
-  'Redbrook',
-  'Greenwood',
-]
 
 export const JOBS: readonly Job[] = ALL_JOBS
 
@@ -690,7 +611,7 @@ export class Agent {
     const genderPlan: Gender[] = shuffle(Array.from({ length: count }, (_, i) => (i < womenCount ? 'female' : 'male') as Gender))
     const maleNames = shuffle(MALE_FIRST_NAMES)
     const femaleNames = shuffle(FEMALE_FIRST_NAMES)
-    const availableLastNames = [...LAST_NAMES]
+    const availableLastNames = shuffle(LAST_NAMES)
     const shuffledJobs = [...JOBS]
     for (let i = shuffledJobs.length - 1; i > 0; i--) {
       const swapIndex = Math.floor(Math.random() * (i + 1))
