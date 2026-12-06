@@ -93,7 +93,7 @@ export class StoryNarrationPanel {
     // narration first can otherwise jump the queue and bump an older,
     // still-unacknowledged popup off screen.
     const moment = moments.find((candidate) =>
-      candidate.status === 'ready' && !this.acknowledgedIds.has(candidate.id)
+      (candidate.format ?? 'chronicle') === 'chronicle' && candidate.status === 'ready' && !this.acknowledgedIds.has(candidate.id)
     )
     if (!moment) return
     if (this.displayedId === moment.id) return

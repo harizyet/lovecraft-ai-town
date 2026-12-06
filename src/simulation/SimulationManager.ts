@@ -22,6 +22,7 @@ import { PolicyPanel } from '@/rendering/PolicyPanel'
 import { DeityChatPanel } from '@/rendering/DeityChatPanel'
 import { StoryNarrationPanel } from '@/rendering/StoryNarrationPanel'
 import { StoryLogPanel } from '@/rendering/StoryLogPanel'
+import { GazettePanel } from '@/rendering/GazettePanel'
 import { RelicInfoPanel } from '@/rendering/RelicInfoPanel'
 import { LLMErrorPanel } from '@/rendering/LLMErrorPanel'
 import { EventBus } from '@/interaction/EventBus'
@@ -51,6 +52,7 @@ export class SimulationManager {
   private deityChatPanel: DeityChatPanel
   private storyNarrationPanel: StoryNarrationPanel
   private storyLogPanel: StoryLogPanel
+  private gazettePanel: GazettePanel
   private relicInfoPanel: RelicInfoPanel
   private deityChatAutoPaused: boolean
   private eventBus: EventBus
@@ -136,6 +138,11 @@ export class SimulationManager {
     this.deityChatPanel = new DeityChatPanel()
     this.storyNarrationPanel = new StoryNarrationPanel()
     this.storyLogPanel = new StoryLogPanel()
+    this.gazettePanel = new GazettePanel()
+    this.gazettePanel.onUnreadChange((n) => {
+      const b = document.getElementById('debug-gazette')
+      if (b) b.textContent = n > 0 ? `Gazette (${n})` : 'Gazette'
+    })
     this.relicInfoPanel = new RelicInfoPanel()
     this.llmErrorPanel = new LLMErrorPanel(() => {
       window.dispatchEvent(new CustomEvent('debug-refresh-agents'))
@@ -843,7 +850,7 @@ export class SimulationManager {
       demon,
       alive,
       madCount: mad,
-      storyReady: moments.filter((m) => m.status === 'ready').length,
+      storyReady: moments.filter((m) => m.status === 'ready' && (m.format ?? 'chronicle') === 'chronicle').length,
       churchConverted,
       policyCount: this.agentManager?.getPolicySessions().length ?? 0,
     })
@@ -886,6 +893,7 @@ export class SimulationManager {
     this.policyPanel.update(this.agentManager.getPolicySessions(), this.getAgentsArray())
     this.storyNarrationPanel.update(this.agentManager.getStoryMoments())
     this.storyLogPanel.update(this.agentManager.getStoryMoments())
+    this.gazettePanel.update(this.agentManager.getStoryMoments())
   }
 
   private updateSelectedAgentFollow(): void {

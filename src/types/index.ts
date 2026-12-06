@@ -585,6 +585,7 @@ export interface Rumour {
 }
 
 export type StoryMomentKind = 'cult_formed' | 'prophet_appointed' | 'demon_created' | 'priest_corrupted' | 'cult_leader_corrupted' | 'church_corrupted' | 'flock_corrupted' | 'first_cultist_recruited' | 'believer_poached' | 'deity_ability_first_used' | 'land_corrupted' | 'eldritch_blight' | 'forbidden_relic_created' | 'deity_relic_created' | 'alderman_named' | 'investigator_called' | 'examiner_called' | 'investigator_killed' | 'examiner_killed' | 'only_cultists_survive' | 'cult_leader_sole_survivor' | 'cults_extinguished' | 'cult_scheme_relic_planted' | 'cult_scheme_influence_spread' | 'world_event' | 'faction_plot'
+  | 'news_council' | 'news_verdict' | 'news_event' | 'news_arrival' | 'news_obituary' | 'news_tabloid' | 'news_notices'
 
 export interface StoryMoment {
   id: string
@@ -600,6 +601,13 @@ export interface StoryMoment {
   status: 'pending' | 'ready' | 'failed'
   createdAtMinute: number
   sourceEventId: string
+  // The village paper: most entries are chronicle prose (the omniscient Lovecraftian narrator); the rest are
+  // newspaper articles written in a house style from what the village publicly knows.
+  format?: 'chronicle' | 'news' | 'tabloid' | 'obituary' | 'notices'
+  deck?: string
+  byline?: string
+  pullQuote?: string
+  edition?: number // the game day it ran
   // A picture rendered from the game's own scene for this story (3D view only): the LLM directs the
   // shot, the engine takes it. The image itself lives in ChronicleImages, keyed by the moment id.
   illustration?: {

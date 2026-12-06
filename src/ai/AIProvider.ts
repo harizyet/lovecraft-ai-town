@@ -70,6 +70,36 @@ export interface ShotDirection {
   caption: string
 }
 
+// An article for the village paper.
+export type ArticleFormat = 'news' | 'tabloid' | 'obituary' | 'notices'
+export interface ArticleDraft {
+  headline: string
+  deck: string
+  byline: string
+  paragraphs: string[]
+  pullQuote: string
+}
+
+const ARTICLE_SCHEMA = {
+  type: 'object',
+  properties: {
+    headline: { type: 'string' },
+    deck: { type: 'string' },
+    byline: { type: 'string' },
+    paragraphs: { type: 'array', minItems: 1, maxItems: 7, items: { type: 'string' } },
+    pullQuote: { type: 'string' },
+  },
+  required: ['headline', 'deck', 'byline', 'paragraphs', 'pullQuote'],
+  additionalProperties: false,
+}
+
+const ARTICLE_STYLES: Record<ArticleFormat, string> = {
+  news: 'You write for the village newspaper, a sober small-town weekly of the 1920s in the hill country of New England. Write a straight news report: a plain declarative headline, a one-line deck, the most important fact first, then the detail, with quotations attributed to named villagers, and an even, civic tone. Report only what the village can publicly know and never speculate about causes beyond what is stated; where something is unexplained, say so soberly and move on.',
+  tabloid: 'You write for the sensational end of the village press, a penny sheet of the 1920s. Write a tabloid piece: a screaming headline, a breathless deck, hyperbole, unnamed "sources close to the matter", "it is whispered" and "your correspondent can reveal", and a knowing wink at the reader. The story is a rumour that has gone round the whole village, so present it as talk of the town, not as fact: mark what is unconfirmed, and never state the rumour as proven.',
+  obituary: 'You write the obituaries for the village newspaper of the 1920s. Write a dignified notice of a death: a plain headline, a one-line deck, a short life in a few paragraphs from the facts given (trade, family and friends, character), and the customary euphemisms. Where the death was violent or strange, state the bare facts and no more.',
+  notices: 'You compile the notices and advertisements column of the village newspaper of the 1920s. Write four to six short, separate items in period voice, each as one paragraph beginning with its label in capitals (CHURCH NOTICE, FOR SALE, LOST, WANTED, FROM THE MARKET, TOWN NOTICE...), using only the villagers and places given. Keep them mundane and specific; one may carry a faint unease. The headline is the column title.',
+}
+
 const SHOT_SCHEMA = {
   type: 'object',
   properties: {
@@ -193,6 +223,7 @@ export interface AIProvider {
   generatePoliticalEventText(prompt: string): Promise<{ question: string; description: string }>
   generateNarrativeText(prompt: string): Promise<NarrativeText>
   directIllustration(prompt: string): Promise<ShotDirection>
+  writeArticle(format: ArticleFormat, prompt: string): Promise<ArticleDraft>
   commentOnCourtOutcome(agentName: string, prompt: string): Promise<string>
   interpretDivineRevelation(agentName: string, prompt: string): Promise<PropheticInterpretation>
   generateDailyPropheticClaim(agentName: string, prompt: string): Promise<string>
@@ -1148,6 +1179,39 @@ Return ONLY valid JSON: {"forbidden": true|false, "severity": 0-100, "category":
       question: String(parsed.question ?? '').trim().slice(0, 200),
       passed: String(parsed.passed ?? '').trim().slice(0, 300),
       rejected: String(parsed.rejected ?? '').trim().slice(0, 300),
+    }
+  }
+
+  // Writes an article for the village newspaper in a house style (news, tabloid, obituary, notices).
+  public async writeArticle(format: ArticleFormat, prompt: string): Promise<ArticleDraft> {
+    if (!this.available) throw new Error('LLM not available')
+    this.queryStats.made++
+    const response = await this.postStructured(
+      {
+        model: this.config.model,
+        messages: [
+          { role: 'system', content: `${ARTICLE_STYLES[format]} Return ONLY JSON: {"headline":"","deck":"","byline":"","paragraphs":["..."],"pullQuote":"one short line from the piece, or empty"}. The byline is a plausible period byline such as "By our Correspondent" or "From a Special Correspondent". Never use quotation marks around the whole article.` },
+          { role: 'user', content: prompt },
+        ],
+        temperature: Math.min(1, this.config.dialogueTemperature + 0.1),
+        stream: false,
+      },
+      'gazette_article',
+      ARTICLE_SCHEMA
+    )
+    if (!response.ok) throw new Error(`LLM error: ${response.status}`)
+    const data = await response.json()
+    const parsed = this.parseJSONObject(String(data.choices?.[0]?.message?.content ?? '{}'))
+    const paragraphs = (Array.isArray(parsed.paragraphs) ? parsed.paragraphs : []).map((x: unknown) => String(x).trim()).filter(Boolean).slice(0, 7)
+    const headline = String(parsed.headline ?? '').trim().slice(0, 140)
+    if (!headline || paragraphs.length === 0) throw new Error('[AI] Article incomplete')
+    this.queryStats.successful++
+    return {
+      headline,
+      deck: String(parsed.deck ?? '').trim().slice(0, 240),
+      byline: String(parsed.byline ?? '').trim().slice(0, 80),
+      paragraphs,
+      pullQuote: String(parsed.pullQuote ?? '').trim().slice(0, 200),
     }
   }
 

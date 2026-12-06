@@ -52,6 +52,11 @@ Inspired by the research paper [Generative Agents: Interactive Simulacra of Huma
 * **Targeted Preaching** — A cult member's `preach` action now actively seeks out and approaches the nearest convertible villager rather than only sermonizing at the shrine, closing the gap before beginning the pitch.
 * **Belief-Consistent Sentencing** — A non-cultist resolution-court voter can no longer vote to punish an accusation they don't actually believe, and can only vote to execute (rather than exile) when they hold a firm, high-confidence belief in a genuinely grave claim.
 
+### 📰 The Village Gazette
+* **A newspaper in the village's own voice** — Alongside the omniscient, Lovecraftian chronicle (which tells what is really going on), the village has a newspaper that prints only what the village itself could know. Open it with the **Gazette** button (a count shows unread items). It is set out as a 1920s broadsheet, one edition per game day.
+* **LLM-written in house styles** — The model writes each piece in the right register from a set of public facts: **news reports** for assembly votes, court verdicts, crises that have ended and the arrival of an Investigator or Examiner; **obituaries** for every villager who dies; **tabloid pieces** for a rumour that has gone round nearly the whole village (screaming headline, "it is whispered", "sources close to the matter", never stated as fact); and a **daily column of notices and advertisements** (church notices, things for sale, lost and found) built from the villagers' real trades and places. Pieces get a headline, deck, byline and pull quote, and a photograph from the same picture-editor pipeline as the chronicle. Without the model the paper still comes out, in plain templates.
+* **World-building by contrast** — Because the paper cannot print secrets, the gap between the Gazette and the Chronicle is part of the story: a priest's quiet corruption is a hidden chronicle entry while the Gazette runs a notice for evening prayers.
+
 ### 📜 Story Narration
 * **Chronicle photographs** — In the 3D view every chronicle story gets a picture taken from the game's own scene. After the story is narrated, the LLM acts as the picture editor: it chooses what to photograph (from the buildings and villagers that actually exist), who else stands in frame, the framing, the angle (a low angle for looming dread, a high one for a scene), which side of a building, the hour, the weather and a newspaper-style caption. The engine then renders that shot, lifts it for exposure, and develops it into a sepia photograph with grain and a vignette. The picture appears in the story popup (a "developing the plate" placeholder first) and in the Village Chronicle log. The 2D view has no camera to direct, so it shows text only. A story that ends up with no picture says so in the chronicle log, with the reason and a **Take picture** button.
 * **Village Chronicle Moments** — Beyond cult foundings, corruptions, and blights, the chronicle now narrates a deity-placed relic's manifestation, a cult leader's unanimous election as Alderman (with the dramatic irony of a village unknowingly elevating a hidden cultist), an Investigator or Examiner's arrival and death, the village's last unconverted soul disappearing (**The Village That Remains**), a cult leader left as the sole living survivor, and the extinction of every cult that ever rose in the village.
@@ -205,6 +210,7 @@ ai-town/
 │   │       ├── PoliticalSystem.ts     # Gentry/Commons camps, policy votes, Alderman, bribery
 │   │       ├── NarrativeSystem.ts     # World events (famine, drought...) and faction plots
 │   │       ├── MythosEvents.ts        # The Mythos events: shared dreams, the Stranger, the Gate, the Colour, the Wrong Mind, the Tide's Bargain
+│   │       ├── NewsDesk.ts            # The village paper's newsroom: what is news, and what the public knows
 │   │       ├── MadnessSystem.ts       # The d10 madness table for those who see the Entity
 │   │       ├── ScheduleSystem.ts      # Daily plans, activity blocks, idle/weather/exhaustion handling
 │   │       ├── DecisionEngine.ts      # LLM decision queue & the action dispatcher
@@ -239,7 +245,7 @@ ai-town/
 │   │   ├── DebugOverlay.ts            # Agent cards, controls, whispers & JSON/CSV log export
 │   │   ├── avatar.ts                  # Procedural villager portraits
 │   │   ├── ConversationPanel.ts, CourtPanel.ts, PolicyPanel.ts
-│   │   ├── StoryNarrationPanel.ts, StoryLogPanel.ts, RelicInfoPanel.ts
+│   │   ├── StoryNarrationPanel.ts, StoryLogPanel.ts, GazettePanel.ts, RelicInfoPanel.ts
 │   │   ├── ChronicleImages.ts         # Chronicle picture store and the photographic "developing" step
 │   │   └── LLMErrorPanel.ts, DeityChatPanel.ts
 │   ├── audio/AudioManager.ts          # Synthesised UI sounds, adaptive jazz score, ambience

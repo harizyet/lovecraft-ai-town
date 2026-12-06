@@ -348,6 +348,18 @@ export class NarrativeSystem {
     return { kind: e.kind, level: eased, site: e.data?.site }
   }
 
+  // The public facts of a world event that has ended, for the newspaper (never the secret truth behind it).
+  public publicFacts(kind: string): string | null {
+    const e = [...this.state.events].reverse().find((x) => x.kind === kind)
+    if (!e) return null
+    const answer = e.noVote ? 'The assembly was never called; nobody could think what to put to a vote.'
+      : e.outcome === 'passed' ? `The assembly voted yes: ${e.passText}` : `The assembly voted no: ${e.failText}`
+    const result = e.revealed && e.fate && e.fate !== 'helps' && e.fate !== 'unanswered'
+      ? e.fate === 'backfire' ? ' The measure, it was later found, had made matters worse.' : ' The measure, it was later found, had changed nothing.'
+      : ''
+    return `${e.title}: ${e.description}\nIt ran from day ${e.startedDay} to day ${e.endsDay}.\n${answer}${result}`
+  }
+
   // The camp members' agreed line for the next assembly vote, if a plot has set one.
   public getVoteBias(camp: string | undefined): 'support' | 'oppose' | null {
     const b = this.state.voteBias
