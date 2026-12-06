@@ -818,3 +818,50 @@ Two long-run outcomes are checked every tick against the current set of living v
 - **The Last Cult Falls**: after at least one cult has existed at some point in the game, every cult (and every leader who ever led one) is gone — to death, exile, or plain abandonment — leaving no altar tended and no congregation left anywhere in the village. This never fires for a fresh village that never had a cult in the first place.
 
 Both checks re-derive the village's current composition from the living-agent list rather than hooking into any specific death, exile, or defection event, since a villager can stop being alive or stop belonging to a cult through many different paths.
+
+## Madness: what the Entity does to a mind
+
+Anyone who sees a living Entity in the open (within 10 tiles, not behind the walls of a closed building) is broken: sanity drops to zero and the insanity is permanent. How they break is a d10 roll on a table, shown in the event log and as a tag on their card:
+
+| Roll | Affliction | How they behave |
+|------|-----------|-----------------|
+| 1 | Amnesia | forgets who they are, their trade and everyone they know |
+| 2 | Catatonia | cannot move or speak |
+| 3 | Hysteria | screaming, sobbing and wild laughter |
+| 4 | Paralysing terror | flees from anything that moves, hides, trembles |
+| 5 | Mania | an endless compulsive task |
+| 6 | Paranoia | certain everyone is one of its servants; accuses and warns |
+| 7 | Homicidal rage | sees enemies in every face |
+| 8 | Worship frenzy | prays to and preaches about the Entity |
+| 9 | Suicidal despair | hollow and without hope |
+| 10 | Hallucination | speaks to people who are not there |
+
+The affliction's description is fed into the villager's LLM prompts so they are played accordingly. Cultists and the already insane are not re-rolled.
+
+## World events and the community vote
+
+A narrative director (`NarrativeSystem`) advances the story. From day 3, when no crisis, court or assembly is under way, an event begins every three or more days: **famine, drought, plague, harsh winter, an omen, or a bountiful harvest** (a harvest tends to follow a hard time, famine is likelier when the village is hungry, omens when the corruption is high). The title, description and question are written by the LLM when it is available, from plain templates when it is not.
+
+The village votes on how to respond. Camps lean by stance (for example, the Gentry may resist spending the village's funds). The outcome sets village-wide conditions for the duration of the crisis:
+
+- how fast hunger rises and energy falls,
+- how much a meal helps,
+- how fast fed and rested villagers heal,
+- an hourly drain on health and sanity,
+
+and may give small one-off effects to wealth, hunger, social standing or sanity. The renderer shows the crisis (snow, dust, spores, crows, wisps or golden motes, plus tints) and the HUD shows a crisis line.
+
+## Faction plots
+
+From day 2, every couple of days, the most ambitious member of one political camp schemes against the other camp's most respected member:
+
+- **Smear** — starts a malicious rumour (fed into the ordinary rumour system), costs the victim reputation and sours relations.
+- **Sabotage** — quietly takes wealth from the victim, part of which the plotter keeps.
+- **Vote rigging** — binds the plotter's camp to vote as a bloc at the next assembly.
+
+Each plot is recorded in the Village Chronicle as a "faction plot" moment.
+
+## Needs, health and recovery
+
+Hunger and energy rise and fall over the day. A villager who is fed (hunger below 60) and rested (energy above 25) regenerates about 1 HP per game hour; hunger and exhaustion are what wear a body down. Meals come from the tavern (10), the market (5) or the farm (free), and are scaled by the current food situation. World events change these rates through the village-wide conditions above.
+
