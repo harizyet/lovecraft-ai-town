@@ -52,6 +52,8 @@ export class StorySystem {
   // prophet's birth, a demon's first ritual). Best-effort: if the LLM is
   // busy or unavailable, the moment simply never becomes 'ready' and the
   // narration panel never shows it, without blocking the triggering event.
+  private facts = new Map<string, { facts: string; agentId: string }>()
+
   public queueStoryMoment(kind: StoryMomentKind, title: string, facts: string, agentId: string, sourceEventId: string): void {
     const moment: StoryMoment = {
       // Includes a timestamp, not just the per-session counter: the counter
@@ -69,6 +71,7 @@ export class StorySystem {
       sourceEventId,
     }
     this.state.storyMoments.push(moment)
+    this.facts.set(moment.id, { facts, agentId })
     this.logStoryMomentEvent(moment, agentId, 'triggered', `Story moment triggered: ${kind} (${title}).`)
     // Chained rather than fired concurrently: story moments are often queued
     // several at once from a single trigger (e.g. a Priest's corruption also
@@ -303,7 +306,7 @@ export class StorySystem {
 
   private async illustrate(moment: StoryMoment, facts: string, agentId: string): Promise<void> {
     const illustrator = this.deps.getIllustrator()
-    if (!illustrator) return // 2D view: nothing to photograph with
+    if (!illustrator) return // 2D view: nothing to photograph with (a story told then has no picture; see retryIllustration)
     moment.illustration = { status: 'pending', caption: '' }
     chronicleImages.announce(moment.id)
     try {
@@ -322,16 +325,31 @@ export class StorySystem {
         }
       }
       const shot = this.resolveShot(direction, candidates, moment, agentId)
-      const image = await illustrator(shot)
-      if (!image) throw new Error('the renderer returned no image')
+      // a missed shot is tried again a couple of times (a busy or hidden renderer can fail one)
+      let image: string | null = null
+      for (let attempt = 0; attempt < 3 && !image; attempt++) {
+        if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 4000))
+        image = await illustrator(shot)
+      }
+      if (!image) throw new Error('the renderer could not take the picture after three tries')
       chronicleImages.put(moment.id, image)
       moment.illustration = { status: 'ready', caption: shot.caption }
       this.logStoryMomentEvent(moment, agentId, 'illustrated', `Story moment illustrated: ${moment.kind} (${moment.title}) -- ${shot.subjectLabel}, ${shot.framing}, ${shot.angle}, ${shot.time} -- "${shot.caption}"`)
     } catch (error) {
-      moment.illustration = { status: 'failed', caption: '' }
-      this.logStoryMomentEvent(moment, agentId, 'illustration_failed', `Story moment picture failed: ${moment.kind} (${moment.title}) -- ${error instanceof Error ? error.message : String(error)}`)
+      const reason = error instanceof Error ? error.message : String(error)
+      moment.illustration = { status: 'failed', caption: '', reason }
+      this.logStoryMomentEvent(moment, agentId, 'illustration_failed', `Story moment picture failed: ${moment.kind} (${moment.title}) -- ${reason}`)
     }
     chronicleImages.announce(moment.id)
+  }
+
+  // Take the picture for a story that has none (it failed, or the 3D view was not running when it was told).
+  public retryIllustration(momentId: string): boolean {
+    const moment = this.state.storyMoments.find((m) => m.id === momentId)
+    const saved = this.facts.get(momentId)
+    if (!moment || moment.status !== 'ready' || moment.illustration?.status === 'pending') return false
+    void this.illustrate(moment, saved?.facts ?? moment.title, saved?.agentId ?? 'narrative')
+    return true
   }
 
   private buildShotPrompt(moment: StoryMoment, facts: string, c: ShotCandidates): string {
