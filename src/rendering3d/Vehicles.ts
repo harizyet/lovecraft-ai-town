@@ -95,7 +95,8 @@ export class Vehicles {
   }
 
   private isRoad(x: number, y: number): boolean {
-    return this.world.tiles[y]?.[x]?.type === TileType.ROAD
+    const t = this.world.tiles[y]?.[x]
+    return t?.type === TileType.ROAD && !t.cobble // cars keep to the tarmac; cobbled lanes are for feet and the odd cart-track
   }
 
   private inside(x: number, y: number): boolean {

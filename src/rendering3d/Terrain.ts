@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TileType } from '@/types'
 import { World } from '@/world/World'
-import { asphaltTextures, dirtTextures, vergeTexture } from './PathTextures'
+import { asphaltTextures, cobbleTextures, dirtTextures, vergeTexture } from './PathTextures'
 import { hash2, valueNoise, mulberry, hashString, tileType, roadWarp, setWarpClearance, setHeightField, groundHeight, heightAtCorner, forestDensity, getStreams, BRIDGE_LIFT } from './util'
 
 // Ground, water, trees and the creeping-corruption layer. Palette is deliberately
@@ -199,7 +199,8 @@ export class Terrain {
   corruptionMesh: THREE.Mesh
   private normalMap: THREE.Texture
   private grain: THREE.Texture
-  private cobbleTex = asphaltTextures()
+  private tarmacTex = asphaltTextures()
+  private cobbleTex = cobbleTextures()
   private dirtTex = dirtTextures()
   private vergeTex = vergeTexture()
   private corruptionGeo!: THREE.PlaneGeometry
@@ -504,6 +505,7 @@ export class Terrain {
     // Every corner is pushed through roadWarp so the carriageway bends and its edges are a
     // little ragged. The texture is mapped in world space, so stones run on across tiles.
     type Surf = { pos: number[]; uv: number[]; col: number[] }
+    const tarmac: Surf = { pos: [], uv: [], col: [] }
     const cobble: Surf = { pos: [], uv: [], col: [] }
     const earth: Surf = { pos: [], uv: [], col: [] }
     const vergePos: number[] = []
@@ -539,14 +541,15 @@ export class Terrain {
         const t = type(x, y)
         if (t !== TileType.ROAD && t !== TileType.PATH) continue
         const lift = this.world.tiles[y][x].bridge ? BRIDGE_LIFT : 0
-        const surf = t === TileType.ROAD ? cobble : earth
+        const isTarmac = t === TileType.ROAD && !this.world.tiles[y][x].cobble
+        const surf = isTarmac ? tarmac : t === TileType.ROAD ? cobble : earth
         for (let sy = 0; sy < 2; sy++) {
           for (let sx = 0; sx < 2; sx++) {
-            if (!lift) vergeQuad(x - 0.5 + sx * 0.5, y - 0.5 + sy * 0.5, 1.5, 0.02)
+            if (!lift) { if (isTarmac) vergeQuad(x - 0.5 + sx * 0.5, y - 0.5 + sy * 0.5, 1.5, 0.02); else vergeQuad(x - 0.25 + sx * 0.5, y - 0.25 + sy * 0.5, 1.0, 0.02) }
             // a carriageway wide enough for a motor car: each tile of road spreads a little onto the
             // verge on any side that has no road beside it (so neighbouring road tiles never overlap)
             const WIDEN = 0.32
-            const grow = t === TileType.ROAD && !lift
+            const grow = isTarmac && !lift
               ? {
                   l: sx === 0 && type(x - 1, y) !== TileType.ROAD ? WIDEN : 0,
                   r: sx === 1 && type(x + 1, y) !== TileType.ROAD ? WIDEN : 0,
@@ -564,7 +567,7 @@ export class Terrain {
     }
     // the white-and-faded centre line down the middle of a straight stretch of road (not at junctions)
     const linePos: number[] = []
-    const roadAt = (x: number, y: number): boolean => type(x, y) === TileType.ROAD
+    const roadAt = (x: number, y: number): boolean => type(x, y) === TileType.ROAD && !this.world.tiles[y]?.[x]?.cobble
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         if (!roadAt(x, y)) continue
@@ -596,7 +599,9 @@ export class Terrain {
       m.receiveShadow = true
       return m
     }
-    const cobbleMesh = mkSurface(cobble, this.cobbleTex, 0.7, 0.6)
+    const tarmacMesh = mkSurface(tarmac, this.tarmacTex, 0.7, 0.6)
+    const cobbleMesh = mkSurface(cobble, this.cobbleTex, 0.85, 2.2)
+    if (tarmacMesh) this.dynamic.add(tarmacMesh)
     const earthMesh = mkSurface(earth, this.dirtTex, 0.95, 1.4)
     if (cobbleMesh) this.dynamic.add(cobbleMesh)
     if (linePos.length) {
