@@ -5,7 +5,7 @@ import { MS_PER_GAME_HOUR, resetWorldConditions, worldConditions, WorldCondition
 import type { PoliticalSystem } from './PoliticalSystem'
 import type { RumourSystem } from './RumourSystem'
 import { SystemDeps } from './SystemDeps'
-import { isMythos, MythosData, MythosEvents, MythosKind } from './MythosEvents'
+import { Fate, isMythos, MythosData, MythosEvents, MythosKind } from './MythosEvents'
 
 // The narrative director. It advances the story of the village on its own: now and then a
 // calamity (famine, drought, sickness...) or a stroke of fortune befalls the whole community
@@ -217,6 +217,18 @@ const TEMPLATES: Record<NarrativeKind, Template> = {
   },
 }
 
+// A measure that backfires leaves things worse than if nothing had been done.
+function worsened(m: WorldConditionMods): WorldConditionMods {
+  return {
+    ...m,
+    hungerRate: m.hungerRate ? m.hungerRate * 1.2 : m.hungerRate,
+    energyRate: m.energyRate ? m.energyRate * 1.2 : m.energyRate,
+    foodRelief: m.foodRelief ? m.foodRelief * 0.85 : m.foodRelief,
+    drainPerHour: (m.drainPerHour ?? 0) * 1.5 + 0.2,
+    sanityDrainPerHour: (m.sanityDrainPerHour ?? 0) * 1.5 + 0.2,
+  }
+}
+
 export interface NarrativeEvent {
   id: string
   kind: NarrativeKind
@@ -232,6 +244,12 @@ export interface NarrativeEvent {
   mods: WorldConditionMods
   proposalId: string
   data?: MythosData
+  // The Mythos events: what the village's answer really amounted to (see MythosEvents), when it learns that,
+  // and whether the assembly was ever asked.
+  fate?: Fate
+  revealAtMinute?: number
+  revealed?: boolean
+  noVote?: boolean
 }
 
 export interface FactionPlot {
@@ -314,7 +332,11 @@ export class NarrativeSystem {
     const day = this.deps.getCurrentDay()
     const total = Math.max(1, e.endsDay - e.startedDay)
     const left = Math.max(0, e.endsDay - day)
-    const stage = e.status === 'voting' ? 'assembly deciding' : e.outcome === 'passed' ? 'response agreed' : 'unanswered'
+    const stage = e.status === 'voting' ? 'assembly deciding'
+      : e.noVote ? 'no answer to be found'
+      : e.revealed && e.fate === 'backfire' ? 'the measure made it worse'
+      : e.revealed && (e.fate === 'futile' || e.fate === 'twist') ? 'the measure failed'
+      : e.outcome === 'passed' ? 'response agreed' : 'unanswered'
     return `${e.title} — ${Math.min(total, total - left + 1)}/${total} days · ${stage}`
   }
 
@@ -322,7 +344,7 @@ export class NarrativeSystem {
   public getVisualState(): { kind: NarrativeKind; level: number; site?: { x: number; y: number } } | null {
     const e = this.getActiveEvents()[0]
     if (!e) return null
-    const eased = e.status === 'active' && e.outcome === 'passed' && e.kind !== 'bountiful_harvest' ? 0.6 : 1
+    const eased = e.status === 'active' && e.outcome === 'passed' && e.kind !== 'bountiful_harvest' && (!isMythos(e.kind) || e.fate === 'helps') ? 0.6 : 1
     return { kind: e.kind, level: eased, site: e.data?.site }
   }
 
@@ -486,6 +508,27 @@ export class NarrativeSystem {
       for (const a of this.deps.getAgents().filter((x) => x.state.alive)) a.addRecentMemory(logged)
       this.deps.story.queueStoryMoment('world_event', event.title, `${event.description} ${event.question}`, 'narrative', logged.id)
 
+      // Some of the old things do not wait to be asked: the assembly is never even convened.
+      if (isMythos(kind) && this.mythos.rollNoVote(kind)) {
+        event.noVote = true
+        event.status = 'active'
+        event.outcome = 'rejected'
+        event.mods = tpl.ifRejected
+        this.mythos.resolve(event, false)
+        this.applyConditions()
+        this.deps.eventBus.emit({
+          type: 'world_event',
+          agentId: 'world',
+          actionType: ActionType.IDLE,
+          outcome: `${kind}_no_assembly`,
+          description: `${event.title}: nobody could think what to put to a vote. The assembly was never called.`,
+          causationIds: [logged.id],
+          worldStateDelta: { kind },
+          observers: this.deps.getAgents().filter((a) => a.state.alive).map((a) => a.state.id),
+        })
+        return
+      }
+
       const proposal: PolicyProposal = {
         id: event.id,
         question: event.question,
@@ -513,7 +556,12 @@ export class NarrativeSystem {
     event.mods = passed ? tpl.ifPassed : tpl.ifRejected
     const instant = passed ? tpl.passedInstant : tpl.rejectedInstant
     if (instant) this.applyInstant(instant)
-    if (isMythos(event.kind)) this.mythos.resolve(event, passed)
+    if (isMythos(event.kind)) {
+      // what the assembly decided is only half of it: the real outcome is rolled apart from the vote
+      const fate = this.mythos.resolve(event, passed)
+      event.mods = fate === 'helps' ? tpl.ifPassed : fate === 'backfire' ? worsened(tpl.ifRejected) : tpl.ifRejected
+      this.applyConditions()
+    }
     this.applyConditions()
     return passed ? event.passText : event.failText
   }

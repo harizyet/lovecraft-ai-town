@@ -19,12 +19,37 @@ export type MythosKind = 'shared_dreams' | 'the_stranger' | 'the_gate' | 'the_co
 export const MYTHOS_KINDS: readonly MythosKind[] = ['shared_dreams', 'the_stranger', 'the_gate', 'the_colour', 'wrong_mind', 'tide_pact']
 export const isMythos = (kind: string): kind is MythosKind => (MYTHOS_KINDS as readonly string[]).includes(kind)
 
+// How the village's answer actually turns out. The cosmos does not negotiate: whatever the assembly
+// votes, the real outcome is rolled apart from it, and the village only learns it some hours later.
+//   helps       the measure works (for the few events where anything can)
+//   futile      the measure changes nothing
+//   backfire    the measure makes it worse
+//   twist       something stranger than either happens instead
+//   unanswered  nobody answered at all (the vote was refused, or the village never met)
+export type Fate = 'helps' | 'futile' | 'backfire' | 'twist' | 'unanswered'
+
+// noVote: the chance that the assembly is never even asked (nobody knows what to put to a vote).
+// The rest: the odds of each fate when the village does vote to act.
+const FATES: Record<MythosKind, { noVote: number; helps: number; futile: number; backfire: number; twist: number }> = {
+  shared_dreams: { noVote: 0.3, helps: 0.2, futile: 0.4, backfire: 0.4, twist: 0 },
+  the_stranger: { noVote: 0.1, helps: 0.2, futile: 0.35, backfire: 0.25, twist: 0.2 },
+  the_gate: { noVote: 1, helps: 0.1, futile: 0.5, backfire: 0.4, twist: 0 },
+  the_colour: { noVote: 0.25, helps: 0.15, futile: 0.4, backfire: 0.45, twist: 0 },
+  wrong_mind: { noVote: 0.15, helps: 0.25, futile: 0.25, backfire: 0, twist: 0.5 },
+  tide_pact: { noVote: 0, helps: 0, futile: 0, backfire: 0, twist: 0 }, // accepting or refusing, the sea takes its due
+}
+
 export interface MythosData {
   site?: { x: number; y: number }
   startedMinute?: number
   expelled?: boolean // the_stranger: driven out
   vigil?: boolean // shared_dreams: the village kept watch together
   victimId?: string // wrong_mind
+  victimIds?: string[] // wrong_mind: everyone the mind has worn so far
+  louder?: boolean // shared_dreams: the vigil made the dreaming worse
+  widened?: boolean // the_gate: the fence only made the opening wider
+  boost?: number // the_colour: extra reach from the ash of the burning
+  imposeAtMinute?: number // tide_pact: when the sea takes its tithe after being refused
   warpedAt?: Record<string, number> // the_gate: agent id -> minute last moved
 }
 
@@ -89,7 +114,24 @@ export class MythosEvents {
 
   // How strongly an event is being resisted: 1 = unanswered, lower once the village has answered it.
   private pressure(e: NarrativeEvent): number {
-    return e.status === 'voting' ? 0.7 : e.outcome === 'passed' ? 0.25 : 1
+    if (e.status === 'voting') return 0.7
+    if (e.fate === 'helps') return 0.25
+    if (e.fate === 'backfire') return 1.4
+    return 1 // futile, unanswered or twisted: the measure made no difference
+  }
+
+  public rollNoVote(kind: MythosKind): boolean {
+    return Math.random() < FATES[kind].noVote
+  }
+
+  private rollFate(kind: MythosKind): Fate {
+    const f = FATES[kind]
+    let r = Math.random()
+    for (const fate of ['helps', 'futile', 'backfire', 'twist'] as const) {
+      r -= f[fate]
+      if (r < 0) return fate
+    }
+    return 'futile'
   }
 
   private camp(a: Agent): 'gentry' | 'commons' | undefined {
@@ -131,33 +173,41 @@ export class MythosEvents {
     }
   }
 
-  public resolve(e: NarrativeEvent, passed: boolean): void {
+  // The assembly has voted (or never met). What it decided is `passed`; what actually happens is the fate.
+  public resolve(e: NarrativeEvent, passed: boolean): Fate {
     const day = this.deps.getCurrentDay()
+    const now = this.deps.getAbsoluteMinute()
+    const fate: Fate = e.kind === 'tide_pact'
+      ? (passed ? 'helps' : 'twist')
+      : passed ? this.rollFate(e.kind as MythosKind) : 'unanswered'
+    e.fate = fate
+    // the village believes its answer worked until it finds out otherwise
+    e.revealAtMinute = now + (3 + Math.random() * 5) * 60
     switch (e.kind) {
       case 'shared_dreams':
-        e.data = { ...e.data, vigil: passed }
+        e.data = { ...e.data, vigil: fate === 'helps', louder: fate === 'backfire' || fate === 'twist' }
         break
       case 'the_stranger':
-        e.data = { ...e.data, expelled: passed }
-        if (passed) {
+        e.data = { ...e.data, expelled: fate === 'helps' }
+        if (fate === 'helps') {
           e.endsDay = Math.min(e.endsDay, day + 1)
           this.emit('stranger_expelled', 'The village turned the stranger out. Some say he laughed as he went, and that his footprints stopped at the edge of the road.')
+        } else if (passed) {
+          // he agrees, with a smile, and the village goes to bed believing it is done
+          this.emit('stranger_expelled', 'The village turned the stranger out. He bowed, thanked them for their hospitality, and was seen walking off down the road.')
         }
         break
       case 'wrong_mind': {
         const victim = this.deps.getAgents().find((a) => a.state.id === e.data?.victimId)
         if (!victim) break
-        if (passed) {
+        if (fate === 'helps') {
           e.endsDay = Math.min(e.endsDay, day + 2)
           victim.state.health = Math.min(100, victim.state.health + 15)
           this.emit('wrong_mind_watched', `${victim.state.name} is being watched over and cared for, and speaks to no-one of what they remember.`)
+        } else if (passed) {
+          this.emit('wrong_mind_watched', `${victim.state.name} is being watched over and cared for, and speaks to no-one of what they remember.`)
         } else {
-          const text = `${victim.state.name} is not ${victim.state.name} any longer: something else is wearing their face.`
-          const rumour = this.rumours.createRumour(text, 'invented', undefined, undefined, 0.65)
-          for (const hearer of this.living().filter((a) => a !== victim).sort(() => Math.random() - 0.5).slice(0, 3)) {
-            this.rumours.deliverRumour(rumour, hearer, 'world', [])
-          }
-          victim.state.reputation = Math.max(0, victim.state.reputation - 10)
+          this.sowWrongMindRumour(victim)
         }
         break
       }
@@ -165,14 +215,100 @@ export class MythosEvents {
         if (passed) {
           this.host.signPact(day)
           this.transformOne(true)
+        } else {
+          // refusing changes nothing but the plenty: the sea does not take no
+          e.data = { ...e.data, imposeAtMinute: now + 36 * 60 }
         }
         break
+      default: break
+    }
+    return fate
+  }
+
+  private sowWrongMindRumour(victim: Agent): void {
+    const text = `${victim.state.name} is not ${victim.state.name} any longer: something else is wearing their face.`
+    const rumour = this.rumours.createRumour(text, 'invented', undefined, undefined, 0.65)
+    for (const hearer of this.living().filter((a) => a !== victim).sort(() => Math.random() - 0.5).slice(0, 3)) {
+      this.rumours.deliverRumour(rumour, hearer, 'world', [])
+    }
+    victim.state.reputation = Math.max(0, victim.state.reputation - 10)
+  }
+
+  // Some hours after the vote the village finds out what its answer was worth.
+  private reveal(e: NarrativeEvent): void {
+    e.revealed = true
+    const fate = e.fate
+    switch (e.kind) {
+      case 'shared_dreams':
+        if (fate === 'futile') this.emit('answer_futile', 'The vigil was kept, the whole village asleep in the church side by side, and every one of them dreamed it again.')
+        else if (e.data?.louder) {
+          this.emit('answer_backfired', 'Together in one room, the dreamers dreamed louder. Several woke screaming the same word, and none will say what it was.')
+          for (const a of this.living()) if (!a.state.permanentInsanity) a.state.sanity = Math.max(25, a.state.sanity - 6)
+        }
+        break
+      case 'the_stranger': {
+        const target = this.living().reduce<Agent | undefined>((best, a) => (!best || a.state.reputation > best.state.reputation ? a : best), undefined)
+        if (fate === 'futile') {
+          this.emit('answer_futile', 'The stranger was shown the road and watched to the hill. He was at the inn this morning, shaving, as though he had never left.')
+        } else if (fate === 'backfire' && target) {
+          this.emit('answer_backfired', `The stranger has not forgotten who spoke against him. ${target.state.name} has had cause to regret it already.`)
+          target.state.reputation = Math.max(0, target.state.reputation - 20)
+          const folk = this.living().filter((a) => a !== target)
+          for (const a of folk) this.host.worsen(a, target, 12)
+          const rumour = this.rumours.createRumour(`${target.state.name} has been seen doing things at night that nobody will describe.`, 'invented', undefined, undefined, 0.6)
+          for (const hearer of folk.sort(() => Math.random() - 0.5).slice(0, 3)) this.rumours.deliverRumour(rumour, hearer, 'world', [])
+        } else if (fate === 'twist' && target) {
+          // he is gone, and a villager has his smile and his voice
+          this.emit('answer_twisted', `The stranger is gone for good, the village says. But ${target.state.name} has begun to speak in his soft voice, and to know what you most want to hear.`)
+          target.state.personality.aggression = Math.min(1, target.state.personality.aggression + 0.4)
+          target.state.personality.friendliness = Math.max(0, target.state.personality.friendliness - 0.4)
+          for (const r of target.state.relationships) r.strength = Math.max(0, r.strength - 20)
+          e.data = { ...e.data, expelled: false }
+        }
+        break
+      }
+      case 'the_gate':
+        if (fate === 'futile') this.emit('answer_futile', 'The place was fenced and marked, and the next morning another villager was found miles from where they had been.')
+        else if (fate === 'backfire') {
+          this.emit('answer_backfired', 'The fence was the threshold the place had waited for. The open ground has doubled, and the posts lean inwards.')
+          e.data = { ...e.data, widened: true }
+          const site = e.data?.site
+          if (site) this.deps.setCorruptionAnomaly(e.id, site.x, site.y, 6, 0.7, 'the Gate')
+        }
+        break
+      case 'the_colour':
+        if (fate === 'futile') this.emit('answer_futile', 'The harvest was burned and the farm fenced, and the flames burned the wrong colour. The ground is just as it was.')
+        else if (fate === 'backfire') {
+          this.emit('answer_backfired', 'The ash lifted on the wind and settled on the neighbouring fields, and wherever it fell the grass has turned the colour of the stone.')
+          e.data = { ...e.data, boost: 3 }
+        }
+        break
+      case 'wrong_mind': {
+        if (fate === 'twist') {
+          // the mind has moved on to one of those who were watching it
+          const victim = this.deps.getAgents().find((a) => a.state.id === e.data?.victimId)
+          if (victim) {
+            const watchers = this.living().filter((a) => a !== victim && !a.state.displaced && !a.state.cult && !a.state.permanentInsanity && Math.hypot(a.state.position.x - victim.state.position.x, a.state.position.y - victim.state.position.y) < 14)
+            const next = this.pick(watchers) ?? this.pick(this.living().filter((a) => a !== victim && !a.state.displaced && !a.state.permanentInsanity))
+            this.restore(victim)
+            if (next) {
+              this.displaceAgent(e, next)
+              this.emit('answer_twisted', `${victim.state.name} woke themselves again, weeping, and could not say where they had been. By evening ${next.state.name}, who had sat by their bed all night, did not know their own name.`)
+            }
+          }
+        } else if (fate === 'futile') {
+          this.emit('answer_futile', 'They kept the afflicted at the apothecary and watched them day and night. It made no difference; they are as far away as ever.')
+        }
+        break
+      }
       default: break
     }
   }
 
   public hourly(e: NarrativeEvent, hour: number): void {
-    const p = this.pressure(e)
+    const now = this.deps.getAbsoluteMinute()
+    if (e.fate && !e.revealed && e.fate !== 'helps' && e.fate !== 'unanswered' && e.revealAtMinute !== undefined && now >= e.revealAtMinute) this.reveal(e)
+    const p = this.pressure(e) * (e.data?.widened ? 1.8 : 1)
     switch (e.kind) {
       case 'shared_dreams':
         if (hour === 2) this.plantDreams(e) // the dream comes again every night
@@ -191,6 +327,13 @@ export class MythosEvents {
         this.spreadColour(e)
         break
       case 'tide_pact':
+        if (e.data?.imposeAtMinute !== undefined && now >= e.data.imposeAtMinute) {
+          e.data.imposeAtMinute = undefined
+          this.host.signPact(this.deps.getCurrentDay())
+          const logged = this.emit('tide_imposed', 'The village refused, and it made no difference. At dawn the nets were full of drowned things, and the first villager walked into the surf and came back changed. The sea does not take no.')
+          this.transformOne(true)
+          this.deps.story.queueStoryMoment('world_event', 'The Sea Takes No', 'The village voted to refuse the sea\'s bargain. The sea took its price regardless, and none of the abundance it had offered came with it.', 'narrative', logged.id)
+        }
         break
       default: break
     }
@@ -202,7 +345,7 @@ export class MythosEvents {
         if (e.data?.vigil) {
           for (const a of this.living()) if (!a.state.permanentInsanity) a.state.sanity = Math.min(100, a.state.sanity + 8)
           this.emit('dream_ends', 'The dreaming stops. The village slept, for once, until morning.')
-        } else this.convertDreamers()
+        } else this.convertDreamers(e.data?.louder ? 0.6 : 0.4)
         break
       case 'the_stranger':
         if (!e.data?.expelled) this.collapse()
@@ -212,11 +355,12 @@ export class MythosEvents {
       case 'the_colour':
         this.deps.clearCorruptionAnomaly(e.id)
         break
-      case 'wrong_mind': {
-        const victim = this.deps.getAgents().find((a) => a.state.id === e.data?.victimId)
-        if (victim) this.restore(victim)
+      case 'wrong_mind':
+        for (const id of e.data?.victimIds ?? [e.data?.victimId]) {
+          const victim = this.deps.getAgents().find((a) => a.state.id === id)
+          if (victim) this.restore(victim)
+        }
         break
-      }
       default: break
     }
   }
@@ -236,11 +380,11 @@ export class MythosEvents {
     if (count) this.emit('shared_dream', `The whole village dreamed the same dream last night: ${DREAM_TEXT}`)
   }
 
-  private convertDreamers(): void {
+  private convertDreamers(share = 0.4): void {
     const eligible = this.living().filter((a) =>
       !a.state.cult && a.state.beliefSystem.religiousStance !== 'atheist' && !a.state.permanentInsanity && a.state.sanity < 75)
     if (!eligible.length) return
-    const converts = eligible.sort((a, b) => a.state.sanity - b.state.sanity).slice(0, Math.max(1, Math.ceil(eligible.length * 0.4)))
+    const converts = eligible.sort((a, b) => a.state.sanity - b.state.sanity).slice(0, Math.max(1, Math.ceil(eligible.length * share)))
     let cult = this.deps.getAgents().find((a) => a.state.alive && a.state.cult && !a.state.cult.id.startsWith('cult_christian_') && (a.state.cult.role === 'leader' || a.state.cult.role === 'founder'))?.state.cult
     const now = this.deps.getAbsoluteMinute()
     converts.forEach((a, i) => {
@@ -336,7 +480,8 @@ export class MythosEvents {
     const site = e.data?.site
     if (!site) return
     const hours = this.hoursSince(e)
-    const radius = Math.min(9, 2 + hours * 0.4 * (e.outcome === 'passed' ? 0.5 : e.outcome === 'rejected' ? 1.5 : 1))
+    const rate = e.fate === 'helps' ? 0.5 : e.fate === 'backfire' ? 1.8 : e.fate === 'unanswered' ? 1.5 : 1
+    const radius = Math.min(11, 2 + hours * 0.4 * rate + (e.data?.boost ?? 0))
     this.deps.setCorruptionAnomaly(e.id, site.x, site.y, radius, 0.9, 'the Colour')
     for (const a of this.living()) {
       if (Math.hypot(a.state.position.x - site.x, a.state.position.y - site.y) > radius + 1) continue
@@ -352,6 +497,11 @@ export class MythosEvents {
     const pool = this.living().filter((a) => !a.state.cult && !a.state.permanentInsanity && !a.state.displaced && a.state.currentJob !== 'Prophet')
     const victim = this.pick(pool)
     if (!victim) return
+    this.displaceAgent(e, victim)
+  }
+
+  // Put another mind in this villager's place (also used when the mind jumps to someone new).
+  private displaceAgent(e: NarrativeEvent, victim: Agent): void {
     const s = victim.state
     s.displaced = {
       sinceMinute: this.deps.getAbsoluteMinute(),
@@ -360,7 +510,7 @@ export class MythosEvents {
       originalPersonality: { curiosity: s.personality.curiosity, caution: s.personality.caution, friendliness: s.personality.friendliness },
       originalRelationships: s.relationships.map((r) => ({ ...r })),
     }
-    e.data = { ...e.data, victimId: s.id }
+    e.data = { ...e.data, victimId: e.data?.victimId ?? s.id, victimIds: [...(e.data?.victimIds ?? []), s.id] }
     // a different life, and nobody is remembered
     s.memory.recent = []
     for (const r of s.relationships) { r.strength = 8; r.type = RelationshipType.NEUTRAL }
