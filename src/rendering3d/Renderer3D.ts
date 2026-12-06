@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { applyToonShading } from './toonShading'
 import { AgentState, DayNightCycle, IllustrationShot, SimulationConfig, Vector2, WeatherState } from '@/types'
 import { World } from '@/world/World'
 import { Camera } from '@/rendering/Camera'
@@ -84,6 +85,7 @@ export class Renderer3D implements GameRenderer {
       showRendererNotice('The graphics context was lost (the device ran out of graphics memory). Reload the page to continue.')
     })
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.lowPower ? 1.25 : 2))
+    applyToonShading()
     this.gl.shadowMap.enabled = shadows
     this.gl.shadowMap.type = THREE.PCFSoftShadowMap
     this.gl.toneMapping = THREE.ACESFilmicToneMapping
