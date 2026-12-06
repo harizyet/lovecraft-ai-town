@@ -189,23 +189,14 @@ export class World {
     }
   }
 
+  // One tarmac road runs through the village, edge to edge; everything else is reached by cobbled footpaths.
   private generateRoads(): void {
-    const centerX = Math.floor(this.width / 2)
-    const centerY = Math.floor(this.height / 2)
-
-    this.createRoad(centerX, 0, centerX, this.height - 1)
-    this.createRoad(0, centerY, this.width - 1, centerY)
-
-    // a side road or two, tarmac like the main ones; the footpaths come later, once the buildings are placed
-    const extraRoads = 1 + (Math.random() < 0.5 ? 1 : 0)
-    for (let i = 0; i < extraRoads; i++) {
-      if (Math.random() > 0.5) {
-        const y = Math.floor(Math.random() * this.height)
-        this.createRoad(0, y, this.width - 1, y)
-      } else {
-        const x = Math.floor(Math.random() * this.width)
-        this.createRoad(x, 0, x, this.height - 1)
-      }
+    if (Math.random() < 0.65) {
+      const y = Math.floor(this.height / 2)
+      this.createRoad(0, y, this.width - 1, y)
+    } else {
+      const x = Math.floor(this.width / 2)
+      this.createRoad(x, 0, x, this.height - 1)
     }
   }
 
@@ -259,7 +250,7 @@ export class World {
       if (roadPositions.length === 0) break
 
       const size = this.footprintFor(buildingType)
-      const attempts = 250
+      const attempts = 500
       let placed = false
       // The pier is built on the shore: of every spot that fits beside a road, the one nearest the water wins.
       if (buildingType === BuildingType.PIER) {
@@ -284,8 +275,11 @@ export class World {
         }
       }
       for (let i = 0; i < attempts && !placed; i++) {
-        const roadPos =
-          roadPositions[Math.floor(Math.random() * roadPositions.length)]
+        // with a single road the houses would string out along all of it: favour the middle, so there is a village
+        const pickA = roadPositions[Math.floor(Math.random() * roadPositions.length)]
+        const pickB = roadPositions[Math.floor(Math.random() * roadPositions.length)]
+        const mid = { x: this.width / 2, y: this.height / 2 }
+        const roadPos = i < 150 && Math.hypot(pickA.x - mid.x, pickA.y - mid.y) > Math.hypot(pickB.x - mid.x, pickB.y - mid.y) ? pickB : pickA
         const side = Math.random() > 0.5 ? 1 : -1
         const offsetAxis = Math.random() > 0.5
 
