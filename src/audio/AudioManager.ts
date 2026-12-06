@@ -45,16 +45,16 @@ const PROGRESSION: number[][] = [
 const SCALE = [0, 2, 3, 5, 7, 8, 10] // natural minor degrees
 // A 1940s swing band on "rhythm changes" in Bb: two beats to a chord, eight chords to the cycle.
 // Semitones above C (bass: pitch classes for the two walking notes; comp: piano and horn voicing above C3).
-interface JazzChord { bass: [number, number]; comp: number[] }
+interface JazzChord { bass: [number, number]; comp: number[]; tones: number[] }
 const JAZZ: JazzChord[] = [
-  { bass: [10, 2], comp: [2, 5, 7, 12] },     // Bb6   (D F G C)
-  { bass: [7, 11], comp: [5, 11, 14, 16] },   // G7    (F B D E)
-  { bass: [0, 3], comp: [3, 7, 10, 14] },     // Cm7   (Eb G Bb D)
-  { bass: [5, 9], comp: [3, 9, 12, 15] },     // F7    (Eb A C Eb)
-  { bass: [2, 5], comp: [5, 9, 12, 16] },     // Dm7   (F A C E)
-  { bass: [7, 11], comp: [5, 11, 14, 16] },   // G7
-  { bass: [0, 3], comp: [3, 7, 10, 14] },     // Cm7
-  { bass: [5, 9], comp: [3, 9, 12, 15] },     // F7
+  { bass: [10, 2], comp: [2, 5, 7, 12], tones: [10, 2, 5, 7] },     // Bb6   (D F G C)
+  { bass: [7, 11], comp: [5, 11, 14, 16], tones: [7, 11, 2, 5] },   // G7    (F B D E)
+  { bass: [0, 3], comp: [3, 7, 10, 14], tones: [0, 3, 7, 10] },     // Cm7   (Eb G Bb D)
+  { bass: [5, 9], comp: [3, 9, 12, 15], tones: [5, 9, 0, 3] },     // F7    (Eb A C Eb)
+  { bass: [2, 5], comp: [5, 9, 12, 16], tones: [2, 5, 9, 0] },     // Dm7   (F A C E)
+  { bass: [7, 11], comp: [5, 11, 14, 16], tones: [7, 11, 2, 5] },   // G7
+  { bass: [0, 3], comp: [3, 7, 10, 14], tones: [0, 3, 7, 10] },     // Cm7
+  { bass: [5, 9], comp: [3, 9, 12, 15], tones: [5, 9, 0, 3] },     // F7
 ]
 const KEY = 10 // Bb
 const BLUES = [0, 3, 5, 6, 7, 10, 12, 15, 17, 18, 19, 22] // the blues scale over two octaves, from the key note
@@ -119,6 +119,8 @@ export class AudioManager {
   private dread = 0 // how far the village has fallen: rises with the story, and only slowly recedes
   private peakAlive = 0
   private nextBeatAt = 0
+  private padLfo!: GainNode
+  private pianoWave!: PeriodicWave
   // The jazz band: scheduled a little ahead on the audio clock, one beat (a pair of swung eighths) at a time.
   private pairStart = 0
   private beat = 0
@@ -263,7 +265,7 @@ export class AudioManager {
       osc.frequency.value = semis(A2, PROGRESSION[0][i])
       osc.detune.value = (i - 1.5) * 7
       const gain = ctx.createGain()
-      gain.gain.value = 0.05
+      gain.gain.value = 0
       osc.connect(gain).connect(this.musicBus)
       gain.connect(this.reverbSend)
       osc.start()
@@ -273,17 +275,21 @@ export class AudioManager {
     this.drone.type = 'sine'
     this.drone.frequency.value = A2 / 2
     this.droneGain = ctx.createGain()
-    this.droneGain.gain.value = 0.16
+    this.droneGain.gain.value = 0
     this.drone.connect(this.droneGain).connect(this.musicBus)
     this.drone.start()
     // Pad and drone: a slow breathing swell.
     const lfo = ctx.createOscillator()
     lfo.frequency.value = 0.07
     const lfoGain = ctx.createGain()
-    lfoGain.gain.value = 0.025
+    lfoGain.gain.value = 0
+    this.padLfo = lfoGain
     lfo.connect(lfoGain)
     for (const p of this.pad) lfoGain.connect(p.gain.gain)
     lfo.start()
+    // The piano's tone: a rich stack of harmonics (a plain triangle sounds like a toy).
+    const harm = [0, 1, 0.62, 0.5, 0.34, 0.27, 0.16, 0.12, 0.08, 0.05, 0.03]
+    this.pianoWave = ctx.createPeriodicWave(new Float32Array(harm.length), Float32Array.from(harm))
     // The wrong note: a tritone that fades in as things go bad.
     this.dissonance = ctx.createOscillator()
     this.dissonance.type = 'sawtooth'
@@ -354,10 +360,11 @@ export class AudioManager {
       const saw = i % 2 === 1
       p.osc.detune.setTargetAtTime((i - 1.5) * (3 + 45 * d * d) - 70 * d * d, t, 2)
       p.gain.gain.cancelScheduledValues(t)
-      p.gain.gain.setTargetAtTime(saw ? 0.004 + 0.05 * d : 0.012 + 0.03 * d, t, 2)
+      p.gain.gain.setTargetAtTime(Math.max(0, d - 0.1) * (saw ? 0.055 : 0.035), t, 2)
     })
     this.dissonanceGain.gain.setTargetAtTime(Math.max(0, d - 0.25) * 0.11, t, 2)
-    this.droneGain.gain.setTargetAtTime(0.02 + d * 0.28, t, 2)
+    this.droneGain.gain.setTargetAtTime(Math.max(0, d - 0.1) * 0.22, t, 2)
+    this.padLfo.gain.setTargetAtTime(Math.max(0, d - 0.1) * 0.02, t, 2)
 
     if (now >= this.nextChordAt) {
       this.chord = (this.chord + 1) % PROGRESSION.length
@@ -425,69 +432,97 @@ export class AudioManager {
     const chord = JAZZ[ci]
     const next = JAZZ[(ci + 1) % JAZZ.length]
     const inHalf = b % 2
-    // Bass: a walking line, two notes to a chord with a chromatic step into the next one.
+    const loose = () => (Math.random() - 0.5) * (0.014 + d * 0.05) // a human player is never exactly on the grid
+    // Upright bass: a walking line, a chromatic approach into the next chord.
     const bassSemi = inHalf === 1 ? next.bass[0] + (Math.random() < 0.5 ? -1 : 1) : chord.bass[Math.random() < 0.7 ? 0 : 1]
-    this.bass(C3 * 0.5 * Math.pow(2, this.wrong(bassSemi, d) / 12), tOn, 0.28 * band, pair * 0.95, d)
-    const chordNotes = (voices: number): number[] => chord.comp.slice(0, voices)
-    // Piano comping: short, punchy chords on the off-beats.
-    const comp = (t: number, vol: number): void => {
-      chordNotes(4).forEach((n, i) => this.piano(C3 * Math.pow(2, this.wrong(n, d * 1.2) / 12), t + i * 0.01, vol * band, 0.5 + d * 2.8, d))
-      if (d > 0.55) this.piano(C3 * Math.pow(2, (chord.comp[3] + 1) / 12), t, 0.05 * band, 3, d) // a cluster
+    this.bass(C3 * 0.5 * Math.pow(2, this.wrong(bassSemi, d) / 12), tOn + loose(), (0.3 + Math.random() * 0.06) * band, pair * 0.92, d)
+    // Piano: sparse, syncopated comping in two-handed voicings, with the odd lazy fill.
+    const comp = (t: number, vol: number, voices: number): void => {
+      chord.comp.slice(0, voices).forEach((n, i) => this.piano(C3 * Math.pow(2, this.wrong(n, d * 1.2) / 12), t + i * 0.008 + loose(), vol * band * (0.8 + Math.random() * 0.4), d))
+      if (d > 0.55) this.piano(C3 * Math.pow(2, (chord.comp[3] + 1) / 12), t, 0.05 * band, d) // a cluster
     }
-    if (b === 0 || b === 2) { if (Math.random() < 0.8) comp(tOff, 0.05) }
-    else if (Math.random() < 0.75) comp(tOn, 0.045)
-    // The brass section: riffed stabs in three-part harmony, a different pattern each bar.
-    if (band > 0.35) {
+    if (b === 0 && Math.random() < 0.55) comp(tOff, 0.06, 4)
+    else if (b === 1 && Math.random() < 0.7) comp(tOn, 0.05, 3)
+    else if (b === 2 && Math.random() < 0.45) comp(tOff, 0.055, 4)
+    else if (b === 3 && Math.random() < 0.3) comp(tOn, 0.04, 3)
+    // A walking left-hand sting now and then: the chord's root, an octave up.
+    if (Math.random() < 0.08) this.piano(C3 * Math.pow(2, (chord.bass[0] + 12) / 12), tOn, 0.07 * band, d)
+    // The brass section answers the lead now and then with a soft riff.
+    if (band > 0.35 && d < 0.8) {
       for (const [rb, rh] of RIFFS[this.bar]) {
-        if (rb !== b || Math.random() > 0.9) continue
-        const t = rh ? tOff : tOn
-        chordNotes(3).forEach((n) => this.horn(C3 * 2 * Math.pow(2, this.wrong(n, d * 1.4) / 12), t, 0.06 * band, pair * 0.4, d))
+        if (rb !== b || Math.random() > 0.55) continue
+        const t = (rh ? tOff : tOn) + loose()
+        chord.comp.slice(0, 3).forEach((n) => this.horn(C3 * 2 * Math.pow(2, this.wrong(n, d * 1.4) / 12), t, 0.035 * band, pair * 0.45, d))
       }
     }
-    // Drums: driving four-on-the-floor feathered kick, ride, backbeat snare and foot-hat.
+    // Drums, played with brushes: the swung ride pattern (spang-a-lang), a chick of the hat on 2 and 4,
+    // a feathered kick you feel more than hear, a soft swish of snare, and the odd accent.
     if (drums > 0.02) {
-      this.kick(tOn, 0.16 * drums)
-      this.ride(tOn, 0.07 * drums)
-      if (b === 1 || b === 3) { this.ride(tOff, 0.055 * drums); this.snare(tOn, 0.13 * drums); this.hat(tOn, 0.09 * drums) }
-      else if (Math.random() < 0.35) this.ride(tOff, 0.05 * drums)
-      if (Math.random() < 0.2) this.snare(tOff, 0.06 * drums) // a ghost note
-      if (b === 3 && this.bar === 3 && Math.random() < 0.6) { this.snare(tOff, 0.12 * drums); this.snare(tOn + (tOff - tOn) * 0.5, 0.08 * drums) } // fill
+      this.ride(tOn + loose(), (b === 0 ? 0.075 : 0.065) * drums)
+      if (b === 1 || b === 3) { this.ride(tOff + loose(), 0.05 * drums); this.hat(tOn, 0.11 * drums) }
+      this.kick(tOn, 0.07 * drums)
+      this.brush(tOn + (tOff - tOn) * 0.3, 0.035 * drums)
+      if (Math.random() < 0.18) this.snare(tOff, 0.06 * drums) // a comped snare
+      if (b === 3 && this.bar === 3 && Math.random() < 0.5) { this.snare(tOff, 0.1 * drums); this.snare(tOn + (tOff - tOn) * 0.5, 0.07 * drums) } // fill at the turnaround
     }
-    // Clarinet-trumpet lead: a busy run of notes most bars, rarer and sourer as the village falls.
-    if (b === 0 && Math.random() < 0.7 * band) {
-      this.lead = []
-      let n = 4 + Math.floor(Math.random() * 5)
-      let pos = Math.floor(Math.random() * 2)
-      let idx = 4 + Math.floor(Math.random() * 5)
-      while (n-- > 0 && pos < 8) {
-        idx = Math.min(BLUES.length - 1, Math.max(0, idx + [-2, -1, -1, 1, 1, 2, 3][Math.floor(Math.random() * 7)]))
-        this.lead.push({ beat: Math.floor(pos / 2), half: pos % 2, semi: KEY + BLUES[idx], len: Math.random() < 0.25 ? 2.2 : 0.8 })
-        pos += Math.random() < 0.65 ? 1 : 2
-      }
-    }
+    // Old record: a faint crackle.
+    if (Math.random() < 0.18 * (1 - d)) this.crackle(tOn + Math.random() * pair)
+    // The lead: a phrase of a few bars' worth, built on the chords with chromatic passing notes.
+    if (b === 0 && Math.random() < 0.65 * band) this.newPhrase(JAZZ[this.bar * 2], JAZZ[this.bar * 2 + 1])
     for (const note of this.lead) {
-      if (note.beat === b) this.trumpet(C3 * 2 * Math.pow(2, this.wrong(note.semi, d) / 12), note.half ? tOff : tOn, 0.075 * band, pair * 0.5 * note.len, d)
+      if (note.beat === b) this.trumpet(C3 * 2 * Math.pow(2, this.wrong(note.semi, d) / 12), (note.half ? tOff : tOn) + loose(), 0.08 * band, pair * 0.5 * note.len, d)
+    }
+  }
+
+  /** A bebop-ish line: chord tones on the strong beats, chromatic and scale steps between them. */
+  private newPhrase(c0: JazzChord, c1: JazzChord): void {
+    this.lead = []
+    // Semitones above C4 (261.6 Hz).
+    let pitch = KEY + [0, 7, 12][Math.floor(Math.random() * 3)]
+    const dir0 = Math.random() < 0.5 ? 1 : -1
+    let dir = dir0
+    let pos = Math.random() < 0.5 ? 0 : 1
+    const count = 3 + Math.floor(Math.random() * 5)
+    const nearTone = (tones: number[], from: number): number => {
+      let best = from
+      let bestD = 99
+      for (let p = from - 5; p <= from + 5; p++) {
+        if (tones.includes(((p % 12) + 12) % 12) && Math.abs(p - from) < bestD) { bestD = Math.abs(p - from); best = p }
+      }
+      return best
+    }
+    for (let i = 0; i < count && pos < 8; i++) {
+      const chord = pos < 4 ? c0 : c1
+      if (pos % 2 === 0 || i === count - 1) pitch = nearTone(chord.tones, pitch + dir * (1 + Math.floor(Math.random() * 3)))
+      else pitch += dir * (Math.random() < 0.6 ? 1 : 2) // a passing note
+      if (Math.random() < 0.2) dir = -dir
+      if (pitch > KEY + 19) { pitch -= 12; dir = -1 }
+      if (pitch < KEY - 3) { pitch += 12; dir = 1 }
+      this.lead.push({ beat: Math.floor(pos / 2), half: pos % 2, semi: pitch, len: i === count - 1 ? 3 : Math.random() < 0.2 ? 1.6 : 0.75 })
+      pos += Math.random() < 0.7 ? 1 : 2
     }
   }
 
   private horn(freq: number, when: number, vol: number, dur: number, d: number): void {
     const ctx = this.ctx!
-    const len = Math.max(0.1, dur)
+    const len = Math.max(0.12, dur)
     const g = ctx.createGain()
     g.gain.setValueAtTime(0, when)
-    g.gain.linearRampToValueAtTime(vol, when + 0.02)
+    g.gain.linearRampToValueAtTime(vol, when + 0.035)
     g.gain.exponentialRampToValueAtTime(0.001, when + len)
     const f = ctx.createBiquadFilter()
     f.type = 'lowpass'
-    f.frequency.setValueAtTime(900 + 1600 * (1 - d), when)
-    f.frequency.exponentialRampToValueAtTime(500, when + len)
+    f.frequency.setValueAtTime(700 + 1300 * (1 - d), when)
+    f.frequency.linearRampToValueAtTime(1500, when + 0.06)
+    f.frequency.exponentialRampToValueAtTime(600, when + len)
     f.connect(g)
     g.connect(this.musicBus)
     g.connect(this.reverbSend)
-    for (const det of [-9, 9]) {
+    for (const det of [-8, 8]) {
       const o = ctx.createOscillator()
       o.type = 'sawtooth'
-      o.frequency.value = freq
+      o.frequency.setValueAtTime(freq * 0.97, when) // lip the note up
+      o.frequency.exponentialRampToValueAtTime(freq, when + 0.05)
       o.detune.value = det + (Math.random() - 0.5) * d * 70
       o.connect(f)
       o.start(when)
@@ -495,116 +530,165 @@ export class AudioManager {
     }
   }
 
-  private kick(when: number, vol: number): void {
-    const ctx = this.ctx!
-    const o = ctx.createOscillator()
-    o.type = 'sine'
-    o.frequency.setValueAtTime(110, when)
-    o.frequency.exponentialRampToValueAtTime(48, when + 0.08)
-    const g = ctx.createGain()
-    g.gain.setValueAtTime(vol, when)
-    g.gain.exponentialRampToValueAtTime(0.0005, when + 0.18)
-    o.connect(g).connect(this.drumBus)
-    o.start(when)
-    o.stop(when + 0.2)
-  }
-
-  private snare(when: number, vol: number): void {
-    const ctx = this.ctx!
-    const n = ctx.createBufferSource()
-    n.buffer = this.noise
-    const f = ctx.createBiquadFilter()
-    f.type = 'bandpass'
-    f.frequency.value = 2200
-    f.Q.value = 0.8
-    const g = ctx.createGain()
-    g.gain.setValueAtTime(vol, when)
-    g.gain.exponentialRampToValueAtTime(0.0005, when + 0.14)
-    n.connect(f).connect(g).connect(this.drumBus)
-    n.start(when, Math.random())
-    n.stop(when + 0.16)
-  }
-
+  /** Upright bass: a woody plucked fundamental with the finger snap on top. */
   private bass(freq: number, when: number, vol: number, dur: number, d: number): void {
     const ctx = this.ctx!
-    const o = ctx.createOscillator()
-    o.type = 'triangle'
-    o.frequency.setValueAtTime(freq, when)
-    o.detune.value = (Math.random() - 0.5) * d * 80
-    const g = ctx.createGain()
-    g.gain.setValueAtTime(0, when)
-    g.gain.linearRampToValueAtTime(vol, when + 0.012)
-    g.gain.exponentialRampToValueAtTime(0.001, when + Math.max(0.2, dur))
-    o.connect(g).connect(this.musicBus)
-    o.start(when)
-    o.stop(when + Math.max(0.2, dur) + 0.05)
+    const len = Math.max(0.22, dur)
+    const out = ctx.createGain()
+    out.gain.setValueAtTime(0, when)
+    out.gain.linearRampToValueAtTime(vol, when + 0.01)
+    out.gain.exponentialRampToValueAtTime(vol * 0.4, when + 0.14)
+    out.gain.exponentialRampToValueAtTime(0.001, when + len)
+    out.connect(this.musicBus)
+    const detune = (Math.random() - 0.5) * (6 + d * 80)
+    const sine = ctx.createOscillator()
+    sine.type = 'sine'
+    sine.frequency.value = freq
+    sine.detune.value = detune
+    sine.connect(out)
+    const saw = ctx.createOscillator()
+    saw.type = 'sawtooth'
+    saw.frequency.value = freq
+    saw.detune.value = detune
+    const lp = ctx.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.setValueAtTime(freq * 9, when)
+    lp.frequency.exponentialRampToValueAtTime(freq * 1.6, when + 0.12)
+    const sg = ctx.createGain()
+    sg.gain.value = 0.5
+    saw.connect(lp).connect(sg).connect(out)
+    for (const o of [sine, saw]) { o.start(when); o.stop(when + len + 0.05) }
+    // the finger on the string
+    const n = ctx.createBufferSource()
+    n.buffer = this.noise
+    const nf = ctx.createBiquadFilter()
+    nf.type = 'bandpass'
+    nf.frequency.value = 900
+    const ng = ctx.createGain()
+    ng.gain.setValueAtTime(vol * 0.4, when)
+    ng.gain.exponentialRampToValueAtTime(0.0005, when + 0.025)
+    n.connect(nf).connect(ng).connect(this.musicBus)
+    n.start(when, Math.random())
+    n.stop(when + 0.04)
   }
 
-  private piano(freq: number, when: number, vol: number, decay: number, d: number): void {
+  /** Piano: two slightly detuned strings with a harmonic-rich tone, a hammer thud, and a darkening decay. */
+  private piano(freq: number, when: number, vol: number, d: number): void {
     const ctx = this.ctx!
+    const decay = Math.max(0.35, 1.6 - freq / 700) + d * 1.2
+    vol *= 1 - 0.55 * d
     const g = ctx.createGain()
     g.gain.setValueAtTime(0, when)
-    g.gain.linearRampToValueAtTime(vol, when + 0.006)
-    g.gain.exponentialRampToValueAtTime(0.0008, when + decay)
+    g.gain.linearRampToValueAtTime(vol, when + 0.004)
+    g.gain.exponentialRampToValueAtTime(vol * 0.3, when + 0.22)
+    g.gain.exponentialRampToValueAtTime(0.0006, when + decay)
+    const lp = ctx.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.setValueAtTime(Math.min(9000, freq * 9), when)
+    lp.frequency.exponentialRampToValueAtTime(Math.max(500, freq * 2), when + decay * 0.7)
+    lp.connect(g)
     g.connect(this.musicBus)
     g.connect(this.reverbSend)
-    const detune = (Math.random() - 0.5) * d * 90 // an out-of-tune upright
-    for (const [m, a, type] of [[1, 1, 'triangle'], [2, 0.4, 'sine'], [3, 0.12, 'sine']] as const) {
+    const wander = (Math.random() - 0.5) * d * 90 // an out-of-tune upright
+    for (const det of [-4, 3]) {
       const o = ctx.createOscillator()
-      o.type = type
-      o.frequency.value = freq * m
-      o.detune.value = detune
-      const og = ctx.createGain()
-      og.gain.setValueAtTime(a, when)
-      og.gain.exponentialRampToValueAtTime(0.01, when + decay * (m === 1 ? 1 : 0.4))
-      o.connect(og).connect(g)
+      o.setPeriodicWave(this.pianoWave)
+      o.frequency.value = freq
+      o.detune.value = det + wander
+      o.connect(lp)
       o.start(when)
       o.stop(when + decay + 0.05)
     }
+    const n = ctx.createBufferSource()
+    n.buffer = this.noise
+    const nf = ctx.createBiquadFilter()
+    nf.type = 'lowpass'
+    nf.frequency.value = 1800
+    const ng = ctx.createGain()
+    ng.gain.setValueAtTime(vol * 0.35, when)
+    ng.gain.exponentialRampToValueAtTime(0.0005, when + 0.03)
+    n.connect(nf).connect(ng).connect(this.musicBus)
+    n.start(when, Math.random())
+    n.stop(when + 0.05)
   }
 
+  /** Muted trumpet: a reedy, nasal tone with a scoop into the note, late vibrato and a breath of air. */
   private trumpet(freq: number, when: number, vol: number, dur: number, d: number): void {
     const ctx = this.ctx!
+    const len = Math.max(0.14, dur)
     const o = ctx.createOscillator()
     o.type = 'sawtooth'
-    o.frequency.setValueAtTime(freq * (1 - 0.02), when)
-    o.frequency.linearRampToValueAtTime(freq, when + 0.05)
-    // Vibrato that wobbles more wildly as the player loses the thread.
+    o.frequency.setValueAtTime(freq * 0.94, when)
+    o.frequency.exponentialRampToValueAtTime(freq, when + 0.06)
     const v = ctx.createOscillator()
-    v.frequency.value = 5.2 + d * 2
+    v.frequency.value = 5 + d * 2.5
     const vg = ctx.createGain()
-    vg.gain.value = freq * (0.006 + d * 0.03)
+    vg.gain.setValueAtTime(0, when)
+    vg.gain.linearRampToValueAtTime(freq * (0.005 + d * 0.03), when + Math.min(0.3, len * 0.8))
     v.connect(vg).connect(o.frequency)
-    const f = ctx.createBiquadFilter()
-    f.type = 'bandpass'
-    f.frequency.value = 1100 - d * 500
-    f.Q.value = 2.5
+    // Harmon-mute resonances
+    const f1 = ctx.createBiquadFilter()
+    f1.type = 'bandpass'
+    f1.frequency.value = 1500 - d * 600
+    f1.Q.value = 3.2
+    const f2 = ctx.createBiquadFilter()
+    f2.type = 'peaking'
+    f2.frequency.value = 2600
+    f2.gain.value = 6
     const g = ctx.createGain()
-    const len = Math.max(0.12, dur)
     g.gain.setValueAtTime(0, when)
-    g.gain.linearRampToValueAtTime(vol, when + 0.03)
-    g.gain.setValueAtTime(vol * 0.85, when + len * 0.6)
+    g.gain.linearRampToValueAtTime(vol, when + 0.045)
+    g.gain.setValueAtTime(vol * 0.9, when + len * 0.65)
     g.gain.exponentialRampToValueAtTime(0.001, when + len)
-    o.connect(f).connect(g)
+    o.connect(f1).connect(f2).connect(g)
     g.connect(this.musicBus)
     g.connect(this.reverbSend)
     o.start(when); v.start(when)
     o.stop(when + len + 0.05); v.stop(when + len + 0.05)
+    // breath
+    const n = ctx.createBufferSource()
+    n.buffer = this.noise
+    const nf = ctx.createBiquadFilter()
+    nf.type = 'bandpass'
+    nf.frequency.value = 3000
+    const ng = ctx.createGain()
+    ng.gain.setValueAtTime(vol * 0.5, when)
+    ng.gain.exponentialRampToValueAtTime(0.0005, when + 0.08)
+    n.connect(nf).connect(ng).connect(this.musicBus)
+    n.start(when, Math.random())
+    n.stop(when + 0.1)
   }
 
+  /** A ride cymbal "ting": filtered noise over a few inharmonic partials, ringing briefly. */
   private ride(when: number, vol: number): void {
     const ctx = this.ctx!
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(vol, when)
+    g.gain.exponentialRampToValueAtTime(vol * 0.25, when + 0.07)
+    g.gain.exponentialRampToValueAtTime(0.0005, when + 0.5)
+    g.connect(this.drumBus)
     const n = ctx.createBufferSource()
     n.buffer = this.noise
     const f = ctx.createBiquadFilter()
     f.type = 'highpass'
-    f.frequency.value = 6500
-    const g = ctx.createGain()
-    g.gain.setValueAtTime(vol, when)
-    g.gain.exponentialRampToValueAtTime(0.0005, when + 0.22)
-    n.connect(f).connect(g).connect(this.drumBus)
+    f.frequency.value = 7000
+    n.connect(f).connect(g)
     n.start(when, Math.random())
-    n.stop(when + 0.25)
+    n.stop(when + 0.55)
+    for (const fr of [3100, 4350, 5870, 7300]) {
+      const o = ctx.createOscillator()
+      o.type = 'square'
+      o.frequency.value = fr * (0.98 + Math.random() * 0.04)
+      const og = ctx.createGain()
+      og.gain.value = 0.05
+      const bp = ctx.createBiquadFilter()
+      bp.type = 'bandpass'
+      bp.frequency.value = fr
+      bp.Q.value = 6
+      o.connect(bp).connect(og).connect(g)
+      o.start(when)
+      o.stop(when + 0.5)
+    }
   }
 
   private hat(when: number, vol: number): void {
@@ -613,13 +697,87 @@ export class AudioManager {
     n.buffer = this.noise
     const f = ctx.createBiquadFilter()
     f.type = 'bandpass'
-    f.frequency.value = 3200
+    f.frequency.value = 5200
+    f.Q.value = 1.2
     const g = ctx.createGain()
     g.gain.setValueAtTime(vol, when)
-    g.gain.exponentialRampToValueAtTime(0.0005, when + 0.06)
+    g.gain.exponentialRampToValueAtTime(0.0005, when + 0.05)
     n.connect(f).connect(g).connect(this.drumBus)
     n.start(when, Math.random())
-    n.stop(when + 0.08)
+    n.stop(when + 0.07)
+  }
+
+  /** The soft swish of a brush on the snare head. */
+  private brush(when: number, vol: number): void {
+    const ctx = this.ctx!
+    const n = ctx.createBufferSource()
+    n.buffer = this.noise
+    const f = ctx.createBiquadFilter()
+    f.type = 'bandpass'
+    f.frequency.value = 4200
+    f.Q.value = 0.5
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.0001, when)
+    g.gain.linearRampToValueAtTime(vol, when + 0.05)
+    g.gain.exponentialRampToValueAtTime(0.0005, when + 0.2)
+    n.connect(f).connect(g).connect(this.drumBus)
+    n.start(when, Math.random())
+    n.stop(when + 0.22)
+  }
+
+  private kick(when: number, vol: number): void {
+    const ctx = this.ctx!
+    const o = ctx.createOscillator()
+    o.type = 'sine'
+    o.frequency.setValueAtTime(95, when)
+    o.frequency.exponentialRampToValueAtTime(50, when + 0.09)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(vol, when)
+    g.gain.exponentialRampToValueAtTime(0.0005, when + 0.2)
+    o.connect(g).connect(this.drumBus)
+    o.start(when)
+    o.stop(when + 0.22)
+  }
+
+  private snare(when: number, vol: number): void {
+    const ctx = this.ctx!
+    const n = ctx.createBufferSource()
+    n.buffer = this.noise
+    const f = ctx.createBiquadFilter()
+    f.type = 'bandpass'
+    f.frequency.value = 2400
+    f.Q.value = 0.7
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(vol, when)
+    g.gain.exponentialRampToValueAtTime(0.0005, when + 0.13)
+    n.connect(f).connect(g).connect(this.drumBus)
+    n.start(when, Math.random())
+    n.stop(when + 0.15)
+    const o = ctx.createOscillator()
+    o.type = 'triangle'
+    o.frequency.value = 190
+    const og = ctx.createGain()
+    og.gain.setValueAtTime(vol * 0.6, when)
+    og.gain.exponentialRampToValueAtTime(0.0005, when + 0.08)
+    o.connect(og).connect(this.drumBus)
+    o.start(when)
+    o.stop(when + 0.1)
+  }
+
+  /** A pop from an old shellac record. */
+  private crackle(when: number): void {
+    const ctx = this.ctx!
+    const n = ctx.createBufferSource()
+    n.buffer = this.noise
+    const f = ctx.createBiquadFilter()
+    f.type = 'highpass'
+    f.frequency.value = 2500
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0.012 + Math.random() * 0.02, when)
+    g.gain.exponentialRampToValueAtTime(0.0003, when + 0.012)
+    n.connect(f).connect(g).connect(this.drumBus)
+    n.start(when, Math.random())
+    n.stop(when + 0.02)
   }
 
   private thump(when: number, vol: number): void {
