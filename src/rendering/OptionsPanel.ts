@@ -65,6 +65,13 @@ export class OptionsPanel {
         <span id="options-sfx-value" style="text-align:right;"></span>
       </label>
       <p style="margin:12px 0 0;font-size:12px;opacity:0.7;">Press M at any time to mute or unmute. Your choices are remembered.</p>
+      <h4 style="margin:18px 0 10px;font-size:15px;">Troubleshooting</h4>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button id="options-unstick" title="Break a stuck queue: cancel waiting requests and have waiting villagers carry on by habit" style="padding:5px 14px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#6b4a1d;color:#fff;">Unstick</button>
+        <button id="options-refresh-agents" title="Reset every villager's schedule, location and pending model requests" style="padding:5px 14px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#3c4a58;color:#fff;">Refresh Agents</button>
+      </div>
+      <div id="options-debug-status" aria-live="polite" style="min-height:14px;margin-top:6px;font-size:12px;color:#90caf9;"></div>
+      <p style="margin:6px 0 0;font-size:12px;opacity:0.7;">Unstick frees villagers waiting on a stalled model. Refresh Agents resets their schedules, locations and pending requests. Neither is needed in normal play.</p>
     `
     this.backdrop.appendChild(this.card)
     document.body.appendChild(this.backdrop)
@@ -85,6 +92,20 @@ export class OptionsPanel {
     this.music.addEventListener('input', () => audio.setMusicVolume(Number(this.music.value) / 100))
     this.sfx.addEventListener('input', () => audio.setSfxVolume(Number(this.sfx.value) / 100))
     this.sfx.addEventListener('change', () => audio.play('click'))
+    const status = this.card.querySelector('#options-debug-status') as HTMLElement
+    this.card.querySelector('#options-unstick')?.addEventListener('click', () => {
+      status.textContent = ''
+      window.dispatchEvent(new CustomEvent('debug-unstick'))
+    })
+    this.card.querySelector('#options-refresh-agents')?.addEventListener('click', () => {
+      status.textContent = ''
+      window.dispatchEvent(new CustomEvent('debug-refresh-agents'))
+    })
+    window.addEventListener('debug-refresh-agents-result', (event) => {
+      const result = (event as CustomEvent<{ success: boolean; message: string }>).detail
+      status.textContent = result.message
+      status.style.color = result.success ? '#90caf9' : '#ef9a9a'
+    })
     this.card.querySelector('#options-close')?.addEventListener('click', () => this.close())
     this.backdrop.addEventListener('pointerdown', (e) => { if (e.target === this.backdrop) this.close() })
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && this.isOpen()) { e.stopPropagation(); this.close() } }, true)
