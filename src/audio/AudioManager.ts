@@ -370,7 +370,12 @@ export class AudioManager {
     breath.frequency.value = 0.11
     const breathGain = ctx.createGain()
     breathGain.gain.value = 0.35
-    breath.connect(breathGain).connect(this.choirGain.gain)
+    // The breathing must act on its own stage, upstream of the level control. Wired straight into
+    // choirGain.gain it was added on top of the level, so the choir sounded all the time even at zero.
+    const choirBreath = ctx.createGain()
+    choirBreath.gain.value = 0.65
+    breath.connect(breathGain).connect(choirBreath.gain)
+    choirBreath.connect(this.choirGain)
     breath.start()
     for (let i = 0; i < 3; i++) {
       const osc = ctx.createOscillator()
@@ -383,7 +388,7 @@ export class AudioManager {
       vibGain.gain.value = 9
       vib.connect(vibGain).connect(osc.detune)
       vib.start()
-      osc.connect(this.choirGain)
+      osc.connect(choirBreath)
       osc.start()
       this.choir.push({ osc })
     }
