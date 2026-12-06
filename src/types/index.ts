@@ -63,6 +63,8 @@ export interface Tile {
   buildingId?: string
   // A road tile laid across water: a bridge or causeway. Walkable, drawn over the water.
   bridge?: boolean
+  // A road tile that is a cobbled lane rather than the tarmac highway (the main cross roads are tarmac).
+  cobble?: boolean
   // 0..1 intensity of environmental corruption bleeding from nearby cult
   // shrines, demons, or summoning rituals (see EnvironmentSystem). Absent
   // (rather than 0) on every tile the system has never touched, so save

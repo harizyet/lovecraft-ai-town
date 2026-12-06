@@ -525,3 +525,6 @@ Camps lean, they don't bind. Crisis votes: camp stance gives p=0.72/0.28 (not 0.
 
 ### Music dread is gradual
 `AudioSample.corruption` is the spread of corruption (sum of tile values / 160, capped at 1), not the worst single tile; one nightmare-struck tile used to push dread to ~0.55 at once. `dread` rises at 0.6% of the gap per 250 ms tick (about forty seconds to take hold), the day term starts only after day 2, and a crisis adds 0.05. Dissonance thresholds are unchanged (wrong notes and dark chords from d>0.3, dissonant saw from d>0.25), so a fresh village plays clean jazz until corruption has really spread. A church conversion still sets dread to at least 0.62 immediately.
+
+### Tarmac roads and cobbled lanes
+The two main cross roads are tarmac; each extra road has a 70% chance of being a cobbled lane (`Tile.cobble`, set by `World.createRoad`; a lane never downgrades tarmac where they cross). Both are `TileType.ROAD` (buildings, pathing and doors treat them alike). `Terrain` draws them as separate surfaces: tarmac is widened with a centre line, cobbles stay one tile wide with the narrow verge. Vehicles only drive on tarmac. Old saves have no `cobble` flag, so their roads stay all tarmac.

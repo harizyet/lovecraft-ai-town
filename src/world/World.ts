@@ -198,27 +198,33 @@ export class World {
     const extraRoads = 2 + Math.floor(Math.random() * 2)
     for (let i = 0; i < extraRoads; i++) {
       const horizontal = Math.random() > 0.5
+      // the two main roads are tarmac; most of the others are cobbled lanes
+      const cobbled = Math.random() < 0.7
       if (horizontal) {
         const y = Math.floor(Math.random() * this.height)
-        this.createRoad(0, y, this.width - 1, y)
+        this.createRoad(0, y, this.width - 1, y, cobbled)
       } else {
         const x = Math.floor(Math.random() * this.width)
-        this.createRoad(x, 0, x, this.height - 1)
+        this.createRoad(x, 0, x, this.height - 1, cobbled)
       }
     }
   }
 
-  private createRoad(x1: number, y1: number, x2: number, y2: number): void {
+  private createRoad(x1: number, y1: number, x2: number, y2: number, cobble = false): void {
     let x = x1
     let y = y1
 
     while (x !== x2 || y !== y2) {
       if (x >= 0 && x < this.width && y >= 0 && y < this.height) {
         const wasWater = this.tiles[y][x].type === TileType.WATER || !!this.tiles[y][x].bridge
+        const existing = this.tiles[y][x]
+        // a cobbled lane never downgrades a stretch that is already tarmac where they cross
+        const keepsTarmac = existing.type === TileType.ROAD && !existing.cobble
         this.tiles[y][x] = {
           type: TileType.ROAD,
           walkable: true,
-          ...(wasWater ? { bridge: true } : {}),
+          ...(wasWater || existing.bridge ? { bridge: true } : {}),
+          ...(cobble && !keepsTarmac ? { cobble: true } : {}),
         }
       }
 
