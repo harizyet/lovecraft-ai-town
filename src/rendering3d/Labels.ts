@@ -4,6 +4,7 @@ import { getJobIcon } from '@/utils/JobIcons'
 import { AgentAnchor } from './Agents'
 import { groundHeight } from './util'
 import { AgentState, Building } from '@/types'
+import { renderAvatar } from '@/rendering/avatar'
 
 // The DOM layer over the canvas: names, health, building signs and speech bubbles.
 // Elements are pooled and only touched when their content or position changes.
@@ -51,6 +52,7 @@ function setText(el: HTMLElement, text: string): void {
 
 interface AgentLabel { el: HTMLDivElement; job: HTMLSpanElement; name: HTMLSpanElement; rum: HTMLSpanElement; hp: HTMLElement }
 interface BuildingLabel { el: HTMLDivElement; name: HTMLDivElement; occ: HTMLDivElement }
+interface TrayEl { el: HTMLDivElement; key: string; items: Map<string, HTMLDivElement>; more: HTMLDivElement }
 interface BubbleEl { el: HTMLDivElement; text: string; w: number; h: number }
 interface RipLabel { el: HTMLDivElement }
 
@@ -73,6 +75,7 @@ export class Labels {
   private agents: Pool<AgentLabel>
   private buildings: Pool<BuildingLabel>
   private bubbles: Pool<BubbleEl>
+  private trays: Pool<TrayEl>
   private rips: Pool<RipLabel>
   private v = new THREE.Vector3()
   private o = new THREE.Vector3()
@@ -109,6 +112,11 @@ export class Labels {
       el.append(name, occ)
       return { el, name, occ }
     })
+    this.trays = new Pool(this.root, () => {
+      const el = div('bav')
+      const more = div('bav-more')
+      return { el, key: '', items: new Map(), more }
+    })
     this.bubbles = new Pool(this.root, () => ({ el: div('s3d'), text: '', w: 0, h: 0 }))
     this.rips = new Pool(this.root, () => ({ el: div('rip3d') }))
   }
@@ -118,6 +126,7 @@ export class Labels {
     this.agents.begin()
     this.buildings.begin()
     this.bubbles.begin()
+    this.trays.begin()
     this.rips.begin()
     const showDetail = f.zoom >= 0.45
     const onScreen = (x: number, y: number, m = 60): boolean => x > -m && x < f.width + m && y > -m && y < f.height + m
@@ -132,8 +141,12 @@ export class Labels {
       }
     }
 
-    // building signs
+    // building signs, and the portraits of whoever is inside
     const buildingScreen = new Map<string, { x: number; y: number }>()
+    const avatarAt = new Map<string, { x: number; y: number }>() // where each hidden villager's portrait sits
+    const AV = showDetail ? 34 : 26
+    const GAP = 3
+    const MAX_SHOWN = 4
     for (const { building, top } of f.buildings) {
       v.set(building.position.x + building.size.x / 2, top + groundHeight(building.position.x + building.size.x / 2, building.position.y + building.size.y / 2), building.position.y + building.size.y / 2)
       if (!f.project(v, o)) continue
@@ -144,14 +157,48 @@ export class Labels {
       const l = this.buildings.get(building.id)
       setText(l.name, building.name)
       l.el.classList.toggle('cult', building.type === 'cult_shrine')
-      if (people && showDetail) {
-        const shown = people.slice(0, 3).map((p) => (p.id === f.selectedId ? `<b>${esc(p.name)}</b>` : esc(p.name)))
-        const html = shown.join(', ') + (people.length > 3 ? ` +${people.length - 3}` : '')
-        if (l.occ.innerHTML !== html) l.occ.innerHTML = html
-        l.occ.style.display = ''
-      } else l.occ.style.display = 'none'
+      l.occ.style.display = 'none'
       l.el.style.display = showDetail ? '' : 'none'
       place(l.el, o.x, o.y, '-50%', '-100%')
+
+      if (people) {
+        // those speaking come first, then the one selected, so they are always among the portraits shown
+        const ordered = [...people].sort((a, b) => Number(!!f.dialogue[b.id]) - Number(!!f.dialogue[a.id]) || Number(b.id === f.selectedId) - Number(a.id === f.selectedId))
+        const shown = ordered.slice(0, MAX_SHOWN)
+        const extra = people.length - shown.length
+        const tray = this.trays.get(building.id)
+        const key = `${AV}|${shown.map((p) => `${p.id}:${p.emotionalState}:${p.currentJob ?? ''}:${p.demon ? 1 : 0}`).join(',')}|${extra}`
+        if (tray.key !== key) {
+          tray.key = key
+          tray.el.textContent = ''
+          tray.items.clear()
+          for (const p of shown) {
+            const it = document.createElement('div')
+            it.className = 'bav-item'
+            it.style.width = it.style.height = `${AV}px`
+            it.title = p.name
+            it.innerHTML = renderAvatar(p, AV)
+            tray.el.appendChild(it)
+            tray.items.set(p.id, it)
+          }
+          if (extra > 0) {
+            tray.more.textContent = `+${extra}`
+            tray.more.style.height = `${AV}px`
+            tray.el.appendChild(tray.more)
+          }
+        }
+        for (const p of shown) {
+          const it = tray.items.get(p.id)
+          if (!it) continue
+          it.classList.toggle('sel', p.id === f.selectedId)
+          it.classList.toggle('talking', !!f.dialogue[p.id])
+        }
+        const chip = extra > 0 ? 24 : 0
+        const width = shown.length * AV + (shown.length - 1) * GAP + (extra > 0 ? GAP + chip : 0)
+        const bottom = o.y - (showDetail ? 22 : 4)
+        place(tray.el, o.x, bottom, '-50%', '-100%')
+        shown.forEach((p, i) => avatarAt.set(p.id, { x: o.x - width / 2 + i * (AV + GAP) + AV / 2, y: bottom - AV - 3 }))
+      }
     }
 
     // villagers
@@ -161,8 +208,9 @@ export class Labels {
       let sx: number
       let sy: number
       if (a.insideClosed) {
-        const bs = a.buildingId ? buildingScreen.get(a.buildingId) : undefined
-        if (bs && f.dialogue[agent.id]) speakers.push({ id: agent.id, text: f.dialogue[agent.id], x: bs.x, y: bs.y - 34 })
+        // the bubble comes from the speaker's own portrait above the building
+        const at = avatarAt.get(agent.id)
+        if (at && f.dialogue[agent.id]) speakers.push({ id: agent.id, text: f.dialogue[agent.id], x: at.x, y: at.y })
         continue
       }
       v.set(view.x, view.root.position.y + view.height + 0.18, view.z)
@@ -245,6 +293,7 @@ export class Labels {
     this.agents.end()
     this.buildings.end()
     this.bubbles.end()
+    this.trays.end()
     this.rips.end()
   }
 }
