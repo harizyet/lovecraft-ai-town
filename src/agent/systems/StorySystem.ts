@@ -310,15 +310,15 @@ export class StorySystem {
       const candidates = this.deps.getShotCandidates()
       let direction: ShotDirection | null = null
       if (this.deps.aiProvider?.isAvailable()) {
-        const gotSlot = await this.waitForLLMSlot()
-        if (gotSlot) this.deps.setLLMRequestInFlight(true)
+        // A short request that must not hold the exclusive LLM slot: while that is held no villager can
+        // start a new plan or decision, so everyone who finishes a task stands still until it is released.
+        // It is also filed under its own name, not the story's villager, so that villager's own pending
+        // request is left alone.
         try {
           const prompt = this.buildShotPrompt(moment, facts, candidates)
-          direction = await this.deps.runLLMRequestWithRetry(agentId, 'story illustration', () => this.deps.aiProvider!.directIllustration(prompt), 2)
+          direction = await this.deps.runLLMRequestWithRetry('chronicle', 'story illustration', () => this.deps.aiProvider!.directIllustration(prompt), 2)
         } catch (error) {
           if (!this.deps.isAgentRefreshCancellation(error)) console.warn('[StorySystem] The picture editor failed; using a default shot.', error)
-        } finally {
-          if (gotSlot) this.deps.setLLMRequestInFlight(false)
         }
       }
       const shot = this.resolveShot(direction, candidates, moment, agentId)
