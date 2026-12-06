@@ -773,7 +773,7 @@ export class PoliticalSystem {
       outcome: session.outcome,
       description: session.resolution,
       causationIds: [],
-      worldStateDelta,
+      worldStateDelta: { ...worldStateDelta, ballot: this.ballotReport(session) },
       observers: session.participantIds,
     })
     for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive)) agent.addRecentMemory(event)
@@ -790,6 +790,23 @@ export class PoliticalSystem {
 
     this.state.activePolicySessionId = null
     this.deps.resumeSchedulesAfterCourt(session.participantIds)
+  }
+
+  /** What the village paper may know of a vote: the question, the count, and what each side said aloud. */
+  private ballotReport(session: PolicySession): string {
+    const who = (id: string) => this.deps.getAgents().find((a) => a.state.id === id)
+    const clip = (t: string) => t.replace(/\s+/g, ' ').trim().slice(0, 240)
+    const side = (choice: PolicyVote['choice']) => session.votes.filter((v) => v.choice === choice)
+    const quotes = (votes: PolicyVote[]) => votes.slice(0, 3).map((v) => {
+      const a = who(v.agentId)
+      return `${a?.state.name ?? 'A villager'}, ${(a?.state.currentJob ?? 'villager').toLowerCase()}, said: "${clip(v.statement)}"`
+    })
+    const forV = side('support')
+    const againstV = side('oppose')
+    return `The question put to the assembly: ${session.question}\nWhat it would do: ${session.description}\n` +
+      `The count: ${forV.length} for, ${againstV.length} against.\n` +
+      `Speaking for it:\n${quotes(forV).join('\n') || 'Nobody spoke for it.'}\n` +
+      `Speaking against it:\n${quotes(againstV).join('\n') || 'Nobody spoke against it.'}`
   }
 
   public canAttemptCultBribery(briber: Agent, target: Agent): boolean {
