@@ -409,6 +409,11 @@ export class SimulationManager {
       if (id) this.agentManager?.retryIllustration(id)
     })
 
+    window.addEventListener('debug-unstick', () => {
+      const r = this.agentManager?.breakLLMStall('asked to by the player')
+      if (r && r.released === 0) window.dispatchEvent(new CustomEvent('debug-refresh-agents-result', { detail: { success: true, message: 'Nobody was waiting on the model.' } }))
+    })
+
     window.addEventListener('debug-pause', () => {
       this.togglePaused()
     })

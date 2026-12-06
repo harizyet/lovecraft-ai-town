@@ -145,7 +145,11 @@ export class AgentManager {
       canStartSharedLLMRequest: () => this.decisionEngine.canStartSharedRequest(),
       beginSharedLLMRequest: () => { this.decisionEngine.state.sharedLLMRequests++ },
       endSharedLLMRequest: () => { this.decisionEngine.state.sharedLLMRequests = Math.max(0, this.decisionEngine.state.sharedLLMRequests - 1) },
-      setLLMRequestInFlight: (value) => { this.decisionEngine.state.llmRequestInFlight = value },
+      setLLMRequestInFlight: (value) => {
+        this.decisionEngine.state.llmRequestInFlight = value
+        this.exclusiveSince = value ? performance.now() : 0
+        if (!value) this.decisionEngine.state.progress++
+      },
 
       isCourtActive: () => this.justiceSystem.state.activeCourtRumourId !== null,
       isPolicyVoteActive: () => this.politicalSystem.state.activePolicySessionId !== null,
@@ -615,7 +619,104 @@ export class AgentManager {
     return this.narrativeSystem
   }
 
+  // ---- the stall watchdog ---------------------------------------------------------------------
+  // If every villager is waiting on the model and nothing has completed for a long while (a hung request, a
+  // model that has stopped answering, or the exclusive slot held by something that never returned), the whole
+  // village stands still. This breaks it: it cancels the stuck requests, resets the scheduler's bookkeeping,
+  // has most of the waiting villagers do something deterministic (eat, sleep, rest or work, by their needs), and
+  // then restarts the model's queue in stages.
+  private exclusiveSince = 0
+  private lastWatchdogAt = 0
+  private lastProgressSeen = -1
+  private lastProgressAt = performance.now()
+  public llmStallsBroken = 0
+  private static readonly STALL_MS = Math.max(20_000, Number(new URLSearchParams(window.location.search).get('stallMs')) || 90_000)
+  private static readonly EXCLUSIVE_MS = 150_000
+
+  private llmWatchdog(): void {
+    const now = performance.now()
+    if (now - this.lastWatchdogAt < 1000) return
+    this.lastWatchdogAt = now
+    const de = this.decisionEngine.state
+    if (de.progress !== this.lastProgressSeen) {
+      this.lastProgressSeen = de.progress
+      this.lastProgressAt = now
+    }
+    const living = this.agents.filter((a) => a.state.alive && !a.state.demon)
+    if (living.length === 0) return
+    const waiting = this.waitingAgents().length
+    const stalled = waiting >= Math.max(3, Math.ceil(living.length * 0.7)) && now - this.lastProgressAt > AgentManager.STALL_MS
+    const exclusiveStuck = this.exclusiveSince > 0 && now - this.exclusiveSince > AgentManager.EXCLUSIVE_MS
+    if (stalled || exclusiveStuck) {
+      this.breakLLMStall(stalled ? `all ${waiting} waiting villagers, no answer for ${Math.round((now - this.lastProgressAt) / 1000)}s` : 'the exclusive request slot was held too long')
+    }
+  }
+
+  private waitingAgents(): Agent[] {
+    const de = this.decisionEngine.state
+    return this.agents.filter((a) => {
+      if (!a.state.alive || a.state.demon) return false
+      const status = de.llmRequestStatuses.get(a.state.id)
+      return de.pendingDecisions.has(a.state.id) || status === 'pending' || status === 'retrying' || status === 'sent' ||
+        ((de.decisionQueue.get(a.state.id)?.length ?? 0) > 0 && !this.scheduleSystem.state.activeBlocks.has(a.state.id))
+    })
+  }
+
+  // What a villager does when the model cannot say: the first of their needs that presses.
+  private deterministicAction(agent: Agent): AgentAction {
+    const n = agent.state.needs
+    const hour = this.simManager.getDayNight().hour
+    const night = hour >= 21 || hour < 5
+    const make = (action: string, reasoning: string, minutes: number, target: string | null = null): AgentAction =>
+      ({ action, target, reasoning, dialogue: '', emotionalState: 'neutral', durationMinutes: minutes }) as AgentAction
+    if (n.hunger > 65) return make('eat', 'Hungry, and no word came from anywhere: getting something to eat.', 30)
+    if (night || n.energy < 30) return make('sleep', 'Tired, and no word came from anywhere: going home to sleep.', night ? 240 : 90)
+    if (n.energy < 50) return make('rest', 'Resting a while, as one does when there is nothing else to do.', 45)
+    return make('work', 'No word came from anywhere, so back to the usual work.', 60, this.findJobBuilding(agent)?.name ?? null)
+  }
+
+  /** Break a stalled queue. Returns how many villagers were given something to do. */
+  public breakLLMStall(reason: string): { released: number; acted: number } {
+    const de = this.decisionEngine.state
+    const waiting = this.waitingAgents()
+    // cancel what is stuck (callers ignore anything that finishes later) and reset the bookkeeping
+    de.queryEpoch++
+    de.counterEpoch++
+    de.llmRequestInFlight = false
+    this.exclusiveSince = 0
+    de.sharedLLMRequests = 0
+    de.pendingDecisions.clear()
+    this.scheduleSystem.state.pendingActivityLabels.clear()
+    for (const key of de.llmRequestStatuses.keys()) de.llmRequestStatuses.set(key, 'idle')
+    this.storySystem.state.pendingStoryMomentNarrations = 0
+    // most of the waiting villagers do something sensible, the rest ask again once the queue has recovered
+    const act = waiting.slice(0, Math.max(1, Math.ceil(waiting.length * 0.6)))
+    for (const agent of act) {
+      de.decisionQueue.delete(agent.state.id)
+      this.scheduleSystem.state.activeBlocks.delete(agent.state.id)
+      this.scheduleSystem.startBlock(agent, this.deterministicAction(agent))
+    }
+    de.recoveryUntil = performance.now() + 45_000
+    this.lastProgressAt = performance.now()
+    this.llmStallsBroken++
+    const message = `The model has stopped answering (${reason}). ${act.length} villager${act.length === 1 ? '' : 's'} carried on by habit and the rest will ask again shortly.`
+    console.warn(`[Watchdog] ${message}`)
+    this.eventBus.emit({
+      type: 'llm_watchdog',
+      agentId: 'world',
+      actionType: ActionType.IDLE,
+      outcome: 'stall_broken',
+      description: message,
+      causationIds: [],
+      worldStateDelta: { waiting: waiting.length, acted: act.length },
+      observers: [],
+    })
+    window.dispatchEvent(new CustomEvent('debug-refresh-agents-result', { detail: { success: true, message } }))
+    return { released: waiting.length, acted: act.length }
+  }
+
   public update(deltaMs: number, simTime: number): void {
+    this.llmWatchdog()
     for (const agent of this.agents) {
       agent.update(deltaMs, simTime)
       // A villager who has been sent somewhere (a work or travel block with a route) stops chatting and
@@ -924,6 +1025,7 @@ export class AgentManager {
         const result = await request()
         if (requestEpoch !== this.decisionEngine.state.queryEpoch) throw new Error(`${label} was cancelled by an agent-state refresh`)
         this.decisionEngine.state.llmQueryStats.successful++
+        this.decisionEngine.state.progress++
         this.decisionEngine.state.llmRequestStatuses.set(agentId, 'idle')
         return result
       } catch (error) {
@@ -945,6 +1047,7 @@ export class AgentManager {
           throw error
         }
         if (attempt >= maxAttempts) {
+          this.decisionEngine.state.progress++
           this.decisionEngine.state.llmRequestStatuses.set(agentId, 'failed')
           throw error
         }

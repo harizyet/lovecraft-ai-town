@@ -73,6 +73,13 @@ export interface DecisionEngineState {
   // Decisions answered by the rule-based post-conversation autopilot instead of the model.
   autopilotDecisions: number
   maxSharedLLMRequests: number
+  // Bumped whenever a decision or request finishes, so a watchdog can tell the queue is moving.
+  progress: number
+  // After the watchdog breaks a stall: a staged restart, so the queue does not swamp the model again at once.
+  recoveryUntil: number
+  recoveryMaxConcurrent: number
+  // The watchdog's reset epoch: decisions started before a reset must not touch the counters afterwards.
+  counterEpoch: number
   queryEpoch: number
   llmQueryStats: LLMQueryStats
   processedEventIds: Set<string>
@@ -91,6 +98,10 @@ export function createDecisionEngineState(): DecisionEngineState {
     // flight, 18/min at 8). Browsers allow 6 connections per host over HTTP/1.1, so 6 is the
     // useful ceiling; the rest of vLLM's slots stay free for Reachy. ?llmConcurrency=1 = serial.
     maxSharedLLMRequests: Math.max(1, Math.min(8, Number(new URLSearchParams(window.location.search).get('llmConcurrency')) || 6)),
+    progress: 0,
+    recoveryUntil: 0,
+    recoveryMaxConcurrent: 2,
+    counterEpoch: 0,
     queryEpoch: 0,
     llmQueryStats: { made: 0, successful: 0 },
     processedEventIds: new Set(),
@@ -614,20 +625,27 @@ export class DecisionEngine {
           : 'thinking'
       this.systems.scheduleSystem.state.pendingActivityLabels.set(agentId, pendingLabel)
       this.state.pendingDecisions.set(agentId, promise)
+      const startedInEpoch = this.state.counterEpoch
       promise
         .catch((error) => {
           console.error(`[AgentManager] Failed to apply ${agent.state.name}'s completed decision:`, error)
         })
         .finally(() => {
-          this.state.pendingDecisions.delete(agentId)
-          this.systems.scheduleSystem.state.pendingActivityLabels.delete(agentId)
-          this.state.sharedLLMRequests = Math.max(0, this.state.sharedLLMRequests - 1)
+          this.state.progress++
+          // A decision that outlived a watchdog reset must not undo the reset's bookkeeping.
+          if (this.state.pendingDecisions.get(agentId) === promise) {
+            this.state.pendingDecisions.delete(agentId)
+            this.systems.scheduleSystem.state.pendingActivityLabels.delete(agentId)
+          }
+          if (startedInEpoch === this.state.counterEpoch) this.state.sharedLLMRequests = Math.max(0, this.state.sharedLLMRequests - 1)
         })
     }
   }
 
   canStartSharedRequest(): boolean {
-    return !this.state.llmRequestInFlight && this.state.sharedLLMRequests < this.state.maxSharedLLMRequests
+    // just after a stall was broken, only a couple of requests at a time, so the model is not swamped again
+    const cap = performance.now() < this.state.recoveryUntil ? Math.min(this.state.maxSharedLLMRequests, this.state.recoveryMaxConcurrent) : this.state.maxSharedLLMRequests
+    return !this.state.llmRequestInFlight && this.state.sharedLLMRequests < cap
   }
 
   executeLLMDecision(agent: Agent, decision: AgentAction, causationIds: string[] = []): string {
