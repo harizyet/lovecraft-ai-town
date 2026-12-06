@@ -5,6 +5,7 @@ import { World } from '@/world/World'
 import { asphaltTextures, cobbleTextures, dirtTextures, vergeTexture } from './PathTextures'
 import { hash2, valueNoise, mulberry, hashString, tileType, roadWarp, setWarpClearance, setHeightField, groundHeight, heightAtCorner, forestDensity, getStreams, BRIDGE_LIFT } from './util'
 
+const BRIDGE_WIDEN = 0.55 // how far a bridge deck spreads past the tile on each side
 // Ground, water, trees and the creeping-corruption layer. Palette is deliberately
 // cold and damp: a New England hill town in late autumn, not a storybook meadow.
 
@@ -549,7 +550,15 @@ export class Terrain {
             // a carriageway wide enough for a motor car: each tile of road spreads a little onto the
             // verge on any side that has no road beside it (so neighbouring road tiles never overlap)
             const WIDEN = 0.32
-            const grow = isTarmac && !lift
+            const grow = lift
+              ? {
+                  // a bridge is as wide as the road it carries, and a little more: room to pass on it
+                  l: sx === 0 && type(x - 1, y) !== TileType.ROAD ? BRIDGE_WIDEN : 0,
+                  r: sx === 1 && type(x + 1, y) !== TileType.ROAD ? BRIDGE_WIDEN : 0,
+                  u: sy === 0 && type(x, y - 1) !== TileType.ROAD ? BRIDGE_WIDEN : 0,
+                  d: sy === 1 && type(x, y + 1) !== TileType.ROAD ? BRIDGE_WIDEN : 0,
+                }
+              : isTarmac
               ? {
                   l: sx === 0 && type(x - 1, y) !== TileType.ROAD ? WIDEN : 0,
                   r: sx === 1 && type(x + 1, y) !== TileType.ROAD ? WIDEN : 0,
@@ -644,19 +653,93 @@ export class Terrain {
         if (!tile.bridge) continue
         const alongX = this.world.tiles[y][x - 1]?.type === TileType.ROAD || this.world.tiles[y][x + 1]?.type === TileType.ROAD
         const top = BRIDGE_LIFT + 0.05
-        for (const side of [0.07, 0.93]) {
-          const g = new THREE.BoxGeometry(alongX ? 1.02 : 0.1, 0.26, alongX ? 0.1 : 1.02)
-          g.translate(alongX ? x + 0.5 : x + side, top + 0.13, alongX ? y + side : y + 0.5)
+        const edge = BRIDGE_WIDEN - 0.04
+        for (const side of [-edge + 0.05, 1 + edge - 0.05]) {
+          const g = new THREE.BoxGeometry(alongX ? 1.02 : 0.12, 0.3, alongX ? 0.12 : 1.02)
+          g.translate(alongX ? x + 0.5 : x + side, top + 0.15, alongX ? y + side : y + 0.5)
           rails.push(colored(g, 0x77736a))
         }
         // darker underside so the deck reads as a structure over the water
-        const under = new THREE.BoxGeometry(1, BRIDGE_LIFT + 0.2, 1)
+        const span = 1 + BRIDGE_WIDEN * 2
+        const under = new THREE.BoxGeometry(alongX ? 1 : span, BRIDGE_LIFT + 0.2, alongX ? span : 1)
         under.translate(x + 0.5, (BRIDGE_LIFT - 0.2) / 2, y + 0.5)
         rails.push(colored(under, 0x4a463e))
       }
     }
     if (rails.length) {
       const m = new THREE.Mesh(mergeGeometries(rails)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }))
+      m.castShadow = true
+      m.receiveShadow = true
+      this.dynamic.add(m)
+    }
+
+    // Fences along the verge in runs of a few tiles: weathered post-and-rail, or a paler picket. They are
+    // scenery only (villagers cross the grass freely) and stay clear of doors, footpaths, water and trees.
+    const fenceParts: THREE.BufferGeometry[] = []
+    const plain = (t: TileType | undefined): boolean => t === TileType.GRASS
+    const FENCE_OFF = 0.45 // beyond the tile edge, outside the verge
+    const sides: [number, number][] = [[0, -1], [0, 1], [-1, 0], [1, 0]]
+    const fenceAt = (x: number, y: number, side: number): boolean => {
+      const [dx, dy] = sides[side]
+      const t = this.world.tiles[y]?.[x]
+      if (!t || t.type !== TileType.ROAD || t.cobble || t.bridge) return false
+      const nx = x + dx
+      const ny = y + dy
+      if (!plain(type(nx, ny))) return false
+      // the lawn beside it, both ways along the road, must be open: no door, footpath or yard gate fenced off
+      for (const k of [-1, 1]) {
+        const tt = type(nx + (dx === 0 ? k : 0), ny + (dy === 0 ? k : 0))
+        if (tt !== TileType.GRASS && tt !== TileType.TREE) return false
+      }
+      const along = dx === 0 ? x : y
+      return hash2(Math.floor(along / 5) + 31 * side, (dx === 0 ? ny : nx) + 7) < 0.55
+    }
+    const fenceStyle = (x: number, y: number): number => hash2(Math.floor((x + y) / 5) + 3, y * 0.37 + 11)
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        for (let side = 0; side < 4; side++) {
+          if (!fenceAt(x, y, side)) continue
+          const [dx, dy] = sides[side]
+          const horiz = dx === 0 // the fence runs along x
+          // the fixed coordinate of the line, and where it starts and ends along the run
+          const line = horiz ? (dy < 0 ? y - FENCE_OFF : y + 1 + FENCE_OFF) : dx < 0 ? x - FENCE_OFF : x + 1 + FENCE_OFF
+          const a0 = horiz ? x : y
+          const picket = fenceStyle(x, y) < 0.45
+          const color = picket ? 0xc9c4b4 : 0x6b5a44
+          const hasNext = horiz ? fenceAt(x + 1, y, side) : fenceAt(x, y + 1, side)
+          const pt = (u: number): THREE.Vector3 => {
+            const c = horiz ? corner(a0 + u, line, 0) : corner(line, a0 + u, 0)
+            return new THREE.Vector3(c[0], c[1], c[2])
+          }
+          const step = picket ? 0.25 : 0.5
+          const n = Math.round(1 / step)
+          const pts: THREE.Vector3[] = []
+          for (let i = 0; i <= n; i++) pts.push(pt(i * step))
+          pts.forEach((p, i) => {
+            if (i === n && hasNext) return // the next tile starts with this post
+            const h = picket ? 0.34 : 0.5
+            const g = new THREE.BoxGeometry(picket ? 0.05 : 0.07, h, picket ? 0.05 : 0.07)
+            g.translate(p.x, p.y + h / 2, p.z)
+            fenceParts.push(colored(g, color))
+          })
+          const heights = picket ? [0.2] : [0.2, 0.38]
+          for (let i = 0; i < n; i++) {
+            const p0 = pts[i]
+            const p1 = pts[i + 1]
+            const dir = p1.clone().sub(p0)
+            const len = dir.length()
+            const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir.normalize())
+            for (const hh of heights) {
+              const g = new THREE.BoxGeometry(len, 0.035, 0.03)
+              g.applyMatrix4(new THREE.Matrix4().compose(p0.clone().add(p1).multiplyScalar(0.5).add(new THREE.Vector3(0, hh, 0)), q, new THREE.Vector3(1, 1, 1)))
+              fenceParts.push(colored(g, color))
+            }
+          }
+        }
+      }
+    }
+    if (fenceParts.length) {
+      const m = new THREE.Mesh(mergeGeometries(fenceParts)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }))
       m.castShadow = true
       m.receiveShadow = true
       this.dynamic.add(m)
