@@ -1,9 +1,10 @@
 import * as THREE from 'three'
 import { AgentState, EmotionalState, WeatherCondition } from '@/types'
 import { World } from '@/world/World'
-import { box, cyl, cone, sphere, mat, hashString, tint, roadWarp, groundHeight, standHeight, glowTexture } from './util'
+import { box, cyl, cone, sphere, mat, hashString, tint, roadWarp, groundHeight, standHeight, glowTexture, earGain } from './util'
 import { TileType } from '@/types'
 import { isOpenAir } from './Buildings'
+import { audio } from '@/audio/AudioManager'
 import { genderOf } from '@/utils/Gender'
 
 // Villagers as small low-poly figures in 1920s dress. One shared pose rig (legs and
@@ -99,6 +100,9 @@ export class AgentView {
   private lastX = 0
   private lastZ = 0
   private phase = Math.random() * 6
+  private stepIdx = 0
+  /** set when a foot came down this frame; the layer reads and clears it */
+  stepped = false
   private yaw = 0
   private moveAmount = 0
   private seed: number
@@ -623,6 +627,11 @@ export class AgentView {
       d = Math.atan2(Math.sin(d), Math.cos(d))
       this.yaw += d * Math.min(1, dt * 12)
       this.phase += Math.min(speed, 8) * dt * 4.2
+      const idx = Math.floor(this.phase / Math.PI)
+      if (idx !== this.stepIdx) {
+        this.stepIdx = idx
+        if (this.moveAmount > 0.5 && this.inside < 0.5) this.stepped = true
+      }
     }
     this.root.rotation.y = this.yaw
     const m = this.moveAmount
@@ -723,6 +732,9 @@ export class AgentsLayer {
     }
     return out
   }
+
+  /** how far (in tiles) a footstep or door carries; set by the renderer each frame */
+  earRadius = 12
 
   update(agents: AgentState[], dt: number, t: number, selectedId: string | undefined, weather: WeatherCondition = 'clear', doors?: Map<string, DoorState>, event: WorldEventLook | null = null, night = 0, focus?: THREE.Vector3): { anchors: AgentAnchor[]; dead: AgentState[] } {
     const sep = this.separation(agents)
@@ -852,6 +864,14 @@ export class AgentsLayer {
       const warped = (agent.warpCount ?? 0) !== view.warpSeen
       view.warpSeen = agent.warpCount ?? 0
       view.animate(tx, tz, dt, t, warped, limit)
+      if (view.stepped) {
+        view.stepped = false
+        const g = earGain(view.x, view.z, focus, this.earRadius)
+        if (g > 0 && !agent.demon) {
+          const tile = this.world.tiles[Math.floor(view.z)]?.[Math.floor(view.x)]
+          audio.footstep(g, tile && tile.type === TileType.ROAD ? 'hard' : 'soft')
+        }
+      }
       view.setInside(shrink, dt)
       view.setSelected(agent.id === selectedId && view.inside < 0.5, t)
       // after dark everyone out of doors carries a light
@@ -879,7 +899,16 @@ export class AgentsLayer {
     if (doors) {
       for (const d of doors.values()) {
         // swing open while someone is at the threshold, ease shut after
-        if (d.pivot) d.pivot.rotation.y = -1.55 * smoothOpen(d, d.open > 0 ? 1 : 0, dt)
+        const amount = smoothOpen(d, d.open > 0 ? 1 : 0, dt)
+        if (d.pivot) d.pivot.rotation.y = -1.55 * amount
+        const latched = doorLatched.get(d) ?? false
+        if (d.open > 0 && !latched && amount < 0.5) {
+          doorLatched.set(d, true)
+          audio.door(true, earGain(d.x, d.z, focus, this.earRadius))
+        } else if (d.open <= 0 && latched && amount < 0.12) {
+          doorLatched.set(d, false)
+          audio.door(false, earGain(d.x, d.z, focus, this.earRadius))
+        }
         d.open = 0
       }
     }
@@ -923,6 +952,7 @@ export class AgentsLayer {
 }
 
 const openAmount = new WeakMap<DoorState, number>()
+const doorLatched = new WeakMap<DoorState, boolean>()
 function smoothOpen(d: DoorState, target: number, dt: number): number {
   const cur = openAmount.get(d) ?? 0
   const next = cur + (target - cur) * Math.min(1, dt * (target ? 9 : 3))
