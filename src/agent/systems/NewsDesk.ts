@@ -20,12 +20,19 @@ export class NewsDesk {
   private lastNoticesDay = 0
   private lastTabloidDay = 0
   private lastRumourCheck = -1
+  // What the desk has seen of killings, so that a death is reported as what it was (a murder, or a mob's work)
+  // and not by the bare id the combat code leaves on the death record.
+  private mobs = new Map<string, { cultName: string; members: string[]; at: number }>()
+  private killings = new Map<string, { killerId: string; sacrifice: boolean; eventId: string }>()
+  private pendingDeaths: { event: SimulationEvent; minute: number }[] = []
 
   constructor(private deps: SystemDeps, private getNarrativeFacts: (kind: string) => string | null) {}
 
   public onEvent(event: SimulationEvent): void {
     switch (event.type) {
-      case 'death': this.death(event); break
+      case 'death': this.pendingDeaths.push({ event, minute: this.deps.getAbsoluteMinute() }); break
+      case 'cult_mob': this.mobFormed(event); break
+      case 'attack': if (event.outcome === 'death' && event.targetId) this.killings.set(event.targetId, { killerId: event.agentId, sacrifice: Boolean((event.worldStateDelta as { cultSacrifice?: boolean } | undefined)?.cultSacrifice), eventId: event.id }); break
       case 'court_resolution': this.verdict(event); break
       case 'policy_resolution': this.council(event); break
       case 'world_event': if (event.outcome?.endsWith('_ended')) this.eventEnded(event); break
@@ -44,20 +51,84 @@ export class NewsDesk {
     return `${s.name}, the village's ${(s.currentJob ?? 'villager').toLowerCase()}${friends.length ? `, a friend of ${friends.join(' and ')}` : ''}`
   }
 
+  private mobFormed(event: SimulationEvent): void {
+    const d = (event.worldStateDelta ?? {}) as { cultName?: string; memberIds?: string[] }
+    const target = this.agent(event.targetId)
+    const members = (d.memberIds ?? []).map((id) => this.agent(id)).filter((a): a is Agent => Boolean(a))
+    if (!target || members.length === 0) return
+    this.mobs.set(target.state.id, { cultName: d.cultName ?? 'their cult', members: members.map((m) => m.state.id), at: this.deps.getAbsoluteMinute() })
+    this.deps.story.queueStoryMoment(
+      'cult_mob',
+      `A mob gathers against ${target.state.name}`,
+      `${members.map((m) => `${m.state.name} (${(m.state.currentJob ?? 'villager').toLowerCase()})`).join(', ')}, all of ${d.cultName ?? 'a cult'}, have formed a mob and set out together to attack ${target.state.name}, ${this.describeBeliefs(target)}. ${event.description}`,
+      members[0].state.id,
+      event.id
+    )
+  }
+
+  private describeBeliefs(a: Agent): string {
+    const stance = a.state.beliefSystem.religiousStance
+    return stance === 'atheist' ? 'who professes no god and says so' : stance === 'nonbeliever' ? 'who will not take up any religion' : 'a villager of no particular faith'
+  }
+
+  /** Reports the deaths that were seen last tick, by which time the killing (if there was one) is on record. */
+  private flushDeaths(): void {
+    if (this.pendingDeaths.length === 0) return
+    const now = this.deps.getAbsoluteMinute()
+    const ready = this.pendingDeaths.filter((p) => now > p.minute)
+    if (ready.length === 0) return
+    this.pendingDeaths = this.pendingDeaths.filter((p) => now <= p.minute)
+    for (const { event } of ready) this.death(event)
+  }
+
   private death(event: SimulationEvent): void {
     const deceased = this.agent(event.agentId)
     if (!deceased || this.obituaried.has(deceased.state.id)) return
     if (deceased.state.demon || deceased.state.outsider) return
     this.obituaried.add(deceased.state.id)
-    const cause = event.description
+    const killing = this.killings.get(deceased.state.id)
+    const killer = killing ? this.agent(killing.killerId) : undefined
+    const mob = this.mobs.get(deceased.state.id)
+    const mobKill = Boolean(mob && killer && mob.members.includes(killer.state.id))
+    const suicide = Boolean((event.worldStateDelta as { suicide?: boolean } | undefined)?.suicide)
+    let cause: string
+    if (killing?.sacrifice) cause = 'was found dead, and the village could not say how'
+    else if (suicide) cause = 'died by their own hand, in a dark hour'
+    else if (killer) {
+      const others = mobKill ? mob!.members.filter((id) => id !== killer.state.id).map((id) => this.agent(id)?.state.name).filter(Boolean) : []
+      cause = mobKill
+        ? `was set upon and killed by a mob, which had gone looking for ${deceased.state.gender === 'female' ? 'her' : 'him'}: ${killer.state.name}${others.length ? ` with ${others.join(' and ')}` : ''}, all followers of ${mob!.cultName}, for ${deceased.state.name} would take up no religion`
+        : `was killed by ${killer.state.name}, ${(killer.state.currentJob ?? 'villager').toLowerCase()} of the village`
+    } else cause = event.description.replace(/agent_\d+/g, (id) => this.agent(id)?.state.name ?? 'someone').replace(/^.*? has (been killed by|died, killed by)/, 'was killed by')
     this.deps.story.queueArticle(
       'obituary',
       'news_obituary',
       `Obituary: ${deceased.state.name}`,
-      `The deceased: ${this.describe(deceased)}.\nWhat is publicly known of the death: ${cause}\nTheir standing in the village: reputation ${Math.round(deceased.state.reputation)} out of 100.`,
+      `The deceased: ${this.describe(deceased)}.\nWhat is publicly known of the death: ${deceased.state.name} ${cause}.\nTheir standing in the village: reputation ${Math.round(deceased.state.reputation)} out of 100.`,
       deceased.state.id,
       event.id
     )
+    if (killer && !killing!.sacrifice) {
+      // a killing is the day's news in its own right, and a story for the chronicle
+      this.deps.story.queueArticle(
+        'news',
+        'news_killing',
+        `${deceased.state.name} slain`,
+        `${this.describe(deceased)}, ${cause}.\n${mobKill ? 'It was the work of several villagers acting together, and no court or constable had any hand in it.' : 'The village has not yet decided what is to be done about it.'}\nThe killer's standing: ${killer.state.name}, reputation ${Math.round(killer.state.reputation)} out of 100.`,
+        killer.state.id,
+        event.id
+      )
+      const grudge = deceased.state.relationships.find((r) => r.agentId === killer.state.id)
+      this.deps.story.queueStoryMoment(
+        mobKill ? 'mob_killing' : 'murder',
+        mobKill ? `The mob that killed ${deceased.state.name}` : `${killer.state.name} kills ${deceased.state.name}`,
+        mobKill
+          ? `${[killer.state.name, ...mob!.members.filter((id) => id !== killer.state.id).map((id) => this.agent(id)?.state.name).filter(Boolean)].join(', ')}, followers of ${mob!.cultName}, hunted down and killed ${deceased.state.name}, ${this.describe(deceased)}, who ${this.describeBeliefs(deceased).replace(/^who /, '')}. ${event.description.replace(/agent_\d+/g, (id) => this.agent(id)?.state.name ?? 'someone')}`
+          : `${killer.state.name}${killer.state.cult ? ` (of ${killer.state.cult.name})` : ''}, ${(killer.state.currentJob ?? 'villager').toLowerCase()}, killed ${deceased.state.name}, ${this.describe(deceased)}, ${this.describeBeliefs(deceased)}.${grudge ? ` Between them there had been ${grudge.strength < 40 ? 'bad blood' : 'a close acquaintance'}.` : ''}`,
+        killer.state.id,
+        killing!.eventId
+      )
+    }
   }
 
   private verdict(event: SimulationEvent): void {
@@ -111,6 +182,7 @@ export class NewsDesk {
     const m = Math.floor(minute)
     if (m === this.lastRumourCheck) return
     this.lastRumourCheck = m
+    this.flushDeaths()
     const day = this.deps.getCurrentDay()
     if (day === this.lastTabloidDay) return // at most one a day
     const living = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon).length
