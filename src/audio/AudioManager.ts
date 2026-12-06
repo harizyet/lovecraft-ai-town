@@ -1091,6 +1091,138 @@ export class AudioManager {
     }
   }
 
+  // ------------------------------------------------------- world sounds
+  // Positional effects: the caller works out `gain` (0..1) from the distance to the camera.
+
+  private lastWorldAt = 0
+  private engine: { osc: OscillatorNode; sub: OscillatorNode; gain: GainNode; filter: BiquadFilterNode; lfo: OscillatorNode } | null = null
+  private engineAt = 0
+
+  private worldReady(gain: number): boolean {
+    if (gain < 0.02 || this.settings.muted || !this.ctx || this.ctx.state !== 'running') return false
+    const now = performance.now()
+    if (now - this.lastWorldAt < 22) return false // never a machine-gun of overlapping clicks
+    this.lastWorldAt = now
+    return true
+  }
+
+  /** A footfall. `surface`: cobble/tarmac ring a little, earth and grass are muffled. */
+  public footstep(gain: number, surface: 'hard' | 'soft'): void {
+    if (!this.worldReady(gain)) return
+    const ctx = this.ctx!
+    const t = ctx.currentTime + 0.002
+    const n = ctx.createBufferSource()
+    n.buffer = this.noise
+    const f = ctx.createBiquadFilter()
+    f.type = 'bandpass'
+    f.frequency.value = (surface === 'hard' ? 1700 : 520) * (0.85 + Math.random() * 0.3)
+    f.Q.value = surface === 'hard' ? 1.4 : 0.8
+    const g = ctx.createGain()
+    const v = gain * (surface === 'hard' ? 0.2 : 0.14)
+    g.gain.setValueAtTime(v, t)
+    g.gain.exponentialRampToValueAtTime(0.0006, t + (surface === 'hard' ? 0.05 : 0.08))
+    n.connect(f).connect(g).connect(this.sfxBus)
+    n.start(t, Math.random())
+    n.stop(t + 0.1)
+    if (surface === 'hard') this.knock(t, 240 + Math.random() * 60, gain * 0.05, 0.04)
+  }
+
+  /** A door on its hinges: a latch and a creak opening, a thud closing. */
+  public door(opening: boolean, gain: number): void {
+    if (!this.worldReady(gain)) return
+    const ctx = this.ctx!
+    const t = ctx.currentTime + 0.005
+    if (opening) {
+      this.knock(t, 330, gain * 0.14, 0.05) // the latch
+      const o = ctx.createOscillator()
+      o.type = 'sawtooth'
+      o.frequency.setValueAtTime(150, t + 0.04)
+      o.frequency.linearRampToValueAtTime(240 + Math.random() * 60, t + 0.3)
+      const f = ctx.createBiquadFilter()
+      f.type = 'bandpass'
+      f.frequency.value = 700
+      f.Q.value = 4
+      const g = ctx.createGain()
+      g.gain.setValueAtTime(0.0001, t + 0.04)
+      g.gain.linearRampToValueAtTime(gain * 0.05, t + 0.12)
+      g.gain.exponentialRampToValueAtTime(0.0005, t + 0.34)
+      o.connect(f).connect(g).connect(this.sfxBus)
+      o.start(t + 0.04)
+      o.stop(t + 0.4)
+    } else {
+      this.knock(t, 140, gain * 0.32, 0.11)
+      this.knock(t + 0.03, 300, gain * 0.1, 0.05)
+    }
+  }
+
+  /** A hoof on packed road. */
+  public hoof(gain: number): void {
+    if (!this.worldReady(gain)) return
+    const t = this.ctx!.currentTime + 0.002
+    this.knock(t, 420, gain * 0.22, 0.05)
+    this.knock(t + 0.002, 900, gain * 0.1, 0.03)
+  }
+
+  /** A rubber-bulb horn: two blats, the Model T's "ah-oo-gah" in miniature. */
+  public honk(gain: number): void {
+    if (!this.worldReady(gain)) return
+    const ctx = this.ctx!
+    const t = ctx.currentTime + 0.005
+    ;[0, 0.22].forEach((dt, i) => {
+      const o = ctx.createOscillator()
+      o.type = 'square'
+      o.frequency.setValueAtTime(i ? 330 : 392, t + dt)
+      const f = ctx.createBiquadFilter()
+      f.type = 'lowpass'
+      f.frequency.value = 1400
+      const g = ctx.createGain()
+      g.gain.setValueAtTime(0.0001, t + dt)
+      g.gain.linearRampToValueAtTime(gain * 0.1, t + dt + 0.02)
+      g.gain.setValueAtTime(gain * 0.1, t + dt + 0.12)
+      g.gain.exponentialRampToValueAtTime(0.0005, t + dt + 0.18)
+      o.connect(f).connect(g).connect(this.sfxBus)
+      o.start(t + dt)
+      o.stop(t + dt + 0.2)
+    })
+  }
+
+  /**
+   * The nearest motor vehicle's engine, called every frame while one is in earshot.
+   * `speed` 0..1 sets the pitch and chug rate; a lorry runs lower and louder.
+   */
+  public engineNote(gain: number, speed: number, heavy: boolean): void {
+    if (this.settings.muted || !this.ctx || this.ctx.state !== 'running') return
+    const ctx = this.ctx
+    if (!this.engine) {
+      const osc = ctx.createOscillator(); osc.type = 'sawtooth'
+      const sub = ctx.createOscillator(); sub.type = 'square'
+      const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.Q.value = 2
+      const gainNode = ctx.createGain(); gainNode.gain.value = 0
+      const chug = ctx.createGain(); chug.gain.value = 0.5
+      const lfo = ctx.createOscillator(); lfo.type = 'square'
+      const depth = ctx.createGain(); depth.gain.value = 0.45
+      lfo.connect(depth).connect(chug.gain) // the cylinders firing: amplitude pulses
+      osc.connect(filter); sub.connect(filter)
+      filter.connect(chug).connect(gainNode).connect(this.sfxBus)
+      osc.start(); sub.start(); lfo.start()
+      this.engine = { osc, sub, gain: gainNode, filter, lfo }
+    }
+    const e = this.engine
+    const t = ctx.currentTime
+    const base = (heavy ? 38 : 52) + speed * (heavy ? 22 : 30)
+    e.osc.frequency.setTargetAtTime(base, t, 0.1)
+    e.sub.frequency.setTargetAtTime(base * 0.5, t, 0.1)
+    e.lfo.frequency.setTargetAtTime(5 + speed * 9, t, 0.1)
+    e.filter.frequency.setTargetAtTime(220 + speed * 260, t, 0.1)
+    e.gain.gain.setTargetAtTime(gain * (heavy ? 0.1 : 0.07) * (0.55 + speed * 0.45), t, 0.12)
+    this.engineAt = performance.now()
+  }
+
+  /** Called every frame: let the engine die away when no vehicle is near. */
+  public engineIdle(): void {
+    if (this.engine && this.ctx && performance.now() - this.engineAt > 250) this.engine.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.15)
+  }
+
   /** A short wooden knock. */
   private knock(when: number, freq: number, vol: number, dur: number): void {
     const ctx = this.ctx!

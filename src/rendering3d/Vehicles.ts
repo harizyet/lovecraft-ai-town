@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { AgentState, TileType } from '@/types'
 import { World } from '@/world/World'
-import { box, cyl, sphere, mat, roadWarp, standHeight } from './util'
+import { box, cyl, sphere, mat, roadWarp, standHeight, earGain } from './util'
+import { audio } from '@/audio/AudioManager'
 
 // Traffic on the village roads, of the period (the 1920s): a Model T touring car, a Ford TT flatbed
 // lorry, a doctor's black coupé and a horse and cart, the last of which still outnumbers the motor on a
@@ -26,6 +27,8 @@ interface Vehicle {
   cruise: number
   yaw: number
   blockedFor: number
+  honked: boolean
+  hoofIdx: number
   phase: number
   px: number
   pz: number
@@ -231,7 +234,7 @@ export class Vehicles {
     }
     if (!this.lowPower) for (const m of shadowCasters) m.traverse((o) => { o.castShadow = true })
     const lane = 0.4
-    const v: Vehicle = { kind, group: g, wheels, wheelR, legs, tx: 0, ty: 0, dx: 1, dy: 0, s: 0, speed: 0, cruise, yaw: 0, blockedFor: 0, phase: this.rnd() * 6, px: 0, pz: 0, fx: 1, fz: 0, lane }
+    const v: Vehicle = { kind, group: g, wheels, wheelR, legs, tx: 0, ty: 0, dx: 1, dy: 0, s: 0, speed: 0, cruise, yaw: 0, blockedFor: 0, honked: false, hoofIdx: 0, phase: this.rnd() * 6, px: 0, pz: 0, fx: 1, fz: 0, lane }
     g.scale.setScalar(kind === 'cart' ? 1.4 : kind === 'lorry' ? 1.55 : 1.45) // a motor car is longer than a villager is tall, twice over
     return v
   }
@@ -299,11 +302,21 @@ export class Vehicles {
     v.group.rotateZ(Math.atan2(front - rear, 1.4))
   }
 
+  /** where the camera is and how far a sound carries; set by the renderer each frame */
+  focus: { x: number; z: number } | undefined
+  earRadius = 14
+
   update(dt: number, t: number, agents: AgentState[], darkness: number, weather: string, visible: boolean): void {
+    let loudest = 0
+    let loudSpeed = 0
+    let loudHeavy = false
     if (this.world.tiles.length === 0) return
     if (this.builtFor !== this.world.tiles) this.rebuildNetwork()
     this.group.visible = visible
-    if (!visible) return
+    if (!visible) {
+      audio.engineIdle()
+      return
+    }
 
     // traffic thins at night and stops in a storm
     const calm = weather !== 'storm' && darkness < 0.72
@@ -339,6 +352,7 @@ export class Vehicles {
       }
       // a villager who simply stands in the road does not hold the village up for ever
       v.blockedFor = blocked ? v.blockedFor + dt : 0
+      if (!blocked) v.honked = false
       if (v.blockedFor > 14) blocked = false
       const target = blocked ? 0 : v.cruise * (weather === 'rain' || weather === 'storm' ? 0.7 : 1)
       v.speed += (target - v.speed) * Math.min(1, dt * (blocked ? 4 : 1.6))
@@ -372,9 +386,26 @@ export class Vehicles {
       for (const w of v.wheels) w.rotation.z -= spin
       v.phase += v.speed * dt * 7
       v.legs.forEach((leg, k) => { leg.rotation.z = Math.sin(v.phase + (k % 2) * Math.PI) * 0.5 * Math.min(1, v.speed) })
+      const ear = earGain(v.group.position.x, v.group.position.z, this.focus, this.earRadius)
+      if (v.kind !== 'cart') {
+        if (ear > loudest) { loudest = ear; loudSpeed = Math.min(1, v.speed / 2.2); loudHeavy = v.kind === 'lorry' }
+        // a driver held up by a villager in the road leans on the horn
+        if (v.blockedFor > 1.6 && !v.honked) {
+          v.honked = true
+          audio.honk(ear)
+        }
+      } else if (v.speed > 0.2) {
+        const idx = Math.floor(v.phase / Math.PI)
+        if (idx !== v.hoofIdx) {
+          v.hoofIdx = idx
+          audio.hoof(ear)
+        }
+      }
       if (v.kind !== 'cart') v.group.position.y += Math.sin(t * 28 + v.phase) * 0.004 * Math.min(1, v.speed) // the engine shakes it
       else v.group.position.y += Math.abs(Math.sin(v.phase)) * 0.012 * Math.min(1, v.speed)
     }
+    if (loudest > 0.02) audio.engineNote(loudest, loudSpeed, loudHeavy)
+    else audio.engineIdle()
   }
 
   // Off the map and still heading away.

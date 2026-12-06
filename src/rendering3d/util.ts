@@ -646,3 +646,10 @@ export function groundHeight(x: number, z: number): number {
 export function heightAtCorner(cx: number, cy: number): number {
   return HF ? HF[cy * (hfW + 1) + cx] : 0
 }
+
+/** How loud a world sound at (x, z) is for the camera focus: 1 beside it, 0 beyond `radius`. */
+export function earGain(x: number, z: number, focus: { x: number; z: number } | undefined, radius: number): number {
+  if (!focus) return 0
+  const d = Math.hypot(x - focus.x, z - focus.z) / Math.max(1, radius)
+  return d >= 1 ? 0 : (1 - d) * (1 - d)
+}

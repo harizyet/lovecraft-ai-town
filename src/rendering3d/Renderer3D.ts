@@ -237,6 +237,10 @@ export class Renderer3D implements GameRenderer {
       this.wetness.update(dt, t, snap.weather.condition, this.focus, visibleTiles * 0.62)
       this.terrain?.setWet(this.wetness.wet, this.wetness.puddle)
       this.atmosphere.update(dt, t, this.focus, visibleTiles * 0.62, snap.dayNight, snap.weather.condition, 0, this.eventVis.look)
+      const ear = Math.min(18, Math.max(7, visibleTiles * 0.45))
+      this.vehicles.focus = this.focus
+      this.vehicles.earRadius = ear
+      this.agentsLayer.earRadius = ear
       const { anchors, dead } = this.agentsLayer.update(snap.agents, dt, t, this.selectedId, snap.weather.condition, this.doorStates(), this.eventVis.look.kind ? { kind: this.eventVis.look.kind, level: this.eventVis.look.level } : null, this.atmosphere.darkness, this.focus)
       for (const a of anchors) a.view.root.userData.agentId = a.agent.id
       for (const b of this.buildings.values()) b.tick?.(t, this.atmosphere.darkness)
