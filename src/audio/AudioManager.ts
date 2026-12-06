@@ -121,6 +121,15 @@ export class AudioManager {
   private nextAmbientAt = 0
   private tension = 0 // moment to moment mood (night, storm, a crisis)
   private occult = 0
+  /** Debug: music layers silenced to track down a sound. `?mute=jazz,pad,drone,dissonance,organ,choir,notes,beat` or `__muteAudio('jazz')`. */
+  private off = new Set<string>(
+    typeof location !== 'undefined' ? (new URLSearchParams(location.search).get('mute') ?? '').split(',').filter(Boolean) : [],
+  )
+  public muteLayers(...names: string[]): string[] {
+    this.off = new Set(names)
+    console.info('[audio] layers muted:', [...this.off].join(', ') || 'none')
+    return [...this.off]
+  }
   private dread = 0 // how far the village has fallen: rises with the story, and only slowly recedes
   private peakAlive = 0
   private nextBeatAt = 0
@@ -442,9 +451,9 @@ export class AudioManager {
     this.occult += (Math.min(1, s.cultists / 3) - this.occult) * 0.01
     const d = this.dread * (0.25 + 0.75 * this.occult)
     const cv = this.conv
-    this.organGain.gain.setTargetAtTime(cv * 0.085, t, 0.7)
-    this.choirGain.gain.setTargetAtTime(cv * 0.05, t, 1.4)
-    if (cv > 0.3 && now >= this.nextBellAt && !s.paused) {
+    this.organGain.gain.setTargetAtTime(this.off.has('organ') ? 0 : cv * 0.085, t, 0.7)
+    this.choirGain.gain.setTargetAtTime(this.off.has('choir') ? 0 : cv * 0.05, t, 1.4)
+    if (cv > 0.3 && now >= this.nextBellAt && !s.paused && !this.off.has('bell')) {
       // a bell tolled from the church, with a second a tritone away: the wrong interval, as slow as a funeral
       this.bell(t + 0.05, 196, 0.2 * cv, 7, this.musicBus)
       this.bell(t + 0.35, 277, 0.12 * cv, 6, this.musicBus)
@@ -458,10 +467,10 @@ export class AudioManager {
       const saw = i % 2 === 1
       p.osc.detune.setTargetAtTime((i - 1.5) * (3 + 45 * d * d) - 70 * d * d, t, 2)
       p.gain.gain.cancelScheduledValues(t)
-      p.gain.gain.setTargetAtTime(Math.max(0, d - 0.1) * (saw ? 0.03 : 0.025), t, 2)
+      p.gain.gain.setTargetAtTime(Math.max(0, d - 0.1) * (saw ? 0.03 : 0.025) * (this.off.has('pad') ? 0 : 1), t, 2)
     })
-    this.dissonanceGain.gain.setTargetAtTime(Math.max(0, d - 0.35) * 0.04, t, 2)
-    this.droneGain.gain.setTargetAtTime(Math.max(0, d - 0.1) * 0.15, t, 2)
+    this.dissonanceGain.gain.setTargetAtTime(this.off.has('dissonance') ? 0 : Math.max(0, d - 0.35) * 0.04, t, 2)
+    this.droneGain.gain.setTargetAtTime(this.off.has('drone') ? 0 : Math.max(0, d - 0.1) * 0.15, t, 2)
     this.padLfo.gain.setTargetAtTime(Math.max(0, d - 0.1) * 0.02, t, 2)
 
     if (now >= this.nextChordAt) {
@@ -469,8 +478,8 @@ export class AudioManager {
       this.setChord(this.chord)
       this.nextChordAt = now + 14 + Math.random() * 6 + d * 8
     }
-    this.playJazz(now, d, s.paused)
-    if (now >= this.nextNoteAt && !s.paused && d > 0.4) {
+    if (!this.off.has('jazz')) this.playJazz(now, d, s.paused)
+    if (now >= this.nextNoteAt && !s.paused && d > 0.4 && !this.off.has('notes')) {
       // At peace: a few warm pentatonic notes that cannot clash. Later the full minor scale, then wrong notes.
       const scale = d < 0.3 ? PENTATONIC : SCALE
       const len = scale.length
@@ -489,7 +498,7 @@ export class AudioManager {
       }
     }
     // A slow heartbeat under it all once things are truly wrong, quickening towards the end.
-    if (d > 0.5 && now >= this.nextBeatAt && !s.paused) {
+    if (d > 0.5 && now >= this.nextBeatAt && !s.paused && !this.off.has('beat')) {
       const at = this.ctx!.currentTime + 0.02
       this.thump(at, 0.18 * (d - 0.4))
       this.thump(at + 0.28, 0.12 * (d - 0.4))
