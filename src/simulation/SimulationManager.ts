@@ -697,6 +697,8 @@ export class SimulationManager {
       aiProvider,
       this.eventBus
     )
+    // chronicle pictures are taken by the 3D renderer; the 2D view has no camera to direct
+    this.agentManager.setIllustrator(this.renderer.captureShot ? (shot) => this.renderer.captureShot!(shot) : null)
     this.agentManager.initialize(count)
   }
 

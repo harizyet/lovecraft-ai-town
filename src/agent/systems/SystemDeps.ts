@@ -24,6 +24,7 @@ import {
   RumourProvenance,
   ScheduleBlock,
   StoryMomentKind,
+  IllustrationShot,
   WeatherCondition,
 } from '@/types'
 
@@ -73,6 +74,12 @@ export interface StoryDeps {
   queueFirstDeityAbilityMoment(ability: string, facts: string, agentId: string, sourceEventId: string): void
 }
 
+// What the picture editor may choose to photograph, and the means of taking the photograph.
+export interface ShotCandidates {
+  buildings: { id: string; name: string; type: string; x: number; z: number; size: number }[]
+  villagers: { id: string; name: string; job: string; x: number; z: number; buildingId?: string }[]
+}
+
 // Dependencies extracted subsystems (StorySystem, PoliticalSystem,
 // JusticeSystem) need from AgentManager. Built once by AgentManager from its
 // own fields/bound methods and handed to each system's constructor -- the
@@ -80,6 +87,9 @@ export interface StoryDeps {
 // back-reference to AgentManager.
 export interface SystemDeps {
   getAgents(): Agent[]
+  // Null when the game is drawn without the 3D renderer: there is nothing to photograph with.
+  getIllustrator(): ((shot: IllustrationShot) => Promise<string | null>) | null
+  getShotCandidates(): ShotCandidates
   world: World
   eventBus: EventBus
   aiProvider: AIProvider | null

@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { SimulationConfig, DayNightCycle, AgentState, WeatherState } from '@/types'
+import { SimulationConfig, DayNightCycle, AgentState, WeatherState, IllustrationShot } from '@/types'
 import { World } from '@/world/World'
 import { Camera } from '@/rendering/Camera'
 import { TownScene, TownSceneSimulationState } from '@/rendering/TownScene'
@@ -16,6 +16,9 @@ export interface GameRenderer {
   // 3D only: which villager is under a screen point (the ground-plane guess is not
   // good enough when figures stand up out of it).
   pickAgentId?(clientX: number, clientY: number): string | undefined
+  // 3D only: take a picture of the village from a directed camera angle (for the chronicle). Resolves with
+  // a developed JPEG data URL, or null if it could not be taken.
+  captureShot?(shot: IllustrationShot): Promise<string | null>
 }
 
 function webglAvailable(): boolean {
