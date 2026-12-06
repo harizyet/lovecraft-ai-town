@@ -519,3 +519,6 @@ Render-only. Spawns at the map-edge ends of road tiles (max 4, 2 on low-power), 
 
 ### Assembly votes are not pure bloc votes
 Camps lean, they don't bind. Crisis votes: camp stance gives p=0.72/0.28 (not 0.75/0.25), a quarter of voters decide for themselves (p=0.5), and each voter is swayed by the tally so far (±0.35 × (support share − 0.5)). Wealth votes: gentry lean −0.28 (was −0.4). The LLM prompt says camp loyalty is not binding. A tied hall (not Alderman grants) is decided by the convener's casting vote (a coin flip if the convener didn't vote) and the report says so. With two evenly split camps taking opposite stances a measure now passes about half the time (it was about a third).
+
+### Roads are tarmac
+`TileType.ROAD` tiles are drawn with `asphaltTextures()` (`PathTextures.ts`): dark grey asphalt with aggregate chips and patched areas, smooth and low-bump, with a faded dashed white centre line on straight stretches (not at junctions; built in `Terrain` from `roadAt` neighbours, following the road's bends). `TileType.PATH` stays packed earth, so roads and paths read differently. The cobble generator is kept in `PathTextures.ts` but no longer used.

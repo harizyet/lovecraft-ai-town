@@ -119,6 +119,43 @@ export function cobbleTextures(): { map: THREE.Texture; bump: THREE.Texture } {
   return { map: toTexture(cv, true), bump: toTexture(bc, false) }
 }
 
+// Tarmac: dark grey asphalt with a fine aggregate, darker patched and tar-sealed areas and the odd
+// lighter worn patch. Smooth next to the cobbles and the packed earth, so a road reads as a road.
+export function asphaltTextures(): { map: THREE.Texture; bump: THREE.Texture } {
+  const cv = document.createElement('canvas')
+  cv.width = cv.height = SIZE
+  const g = cv.getContext('2d')!
+  const img = g.createImageData(SIZE, SIZE)
+  const bc = document.createElement('canvas')
+  bc.width = bc.height = SIZE
+  const bg = bc.getContext('2d')!
+  const bimg = bg.createImageData(SIZE, SIZE)
+  for (let py = 0; py < SIZE; py++) {
+    for (let px = 0; px < SIZE; px++) {
+      const u = px / SIZE
+      const v = py / SIZE
+      const n = tfbm(u, v, 6, 61)
+      const patch = tfbm(u, v, 3, 77)
+      const aggregate = hash2(px * 3 + 7, py * 7 + 3)
+      // chips of stone showing through the surface
+      const chip = aggregate > 0.93 ? 26 + (aggregate - 0.93) * 300 : 0
+      const k = 0.78 + n * 0.3 - (patch > 0.62 ? 0.12 : 0)
+      const grain = (hash2(px * 5 + 1, py * 3 + 9) - 0.5) * 14
+      const o = (py * SIZE + px) * 4
+      img.data[o] = 58 * k + grain + chip
+      img.data[o + 1] = 60 * k + grain + chip
+      img.data[o + 2] = 64 * k + grain + chip
+      img.data[o + 3] = 255
+      const h = 120 + (hash2(px, py) - 0.5) * 60 + chip * 2
+      bimg.data[o] = bimg.data[o + 1] = bimg.data[o + 2] = Math.min(255, h)
+      bimg.data[o + 3] = 255
+    }
+  }
+  g.putImageData(img, 0, 0)
+  bg.putImageData(bimg, 0, 0)
+  return { map: toTexture(cv, true), bump: toTexture(bc, false) }
+}
+
 // Packed earth: fine grain, scattered pebbles and a couple of faint wheel ruts.
 export function dirtTextures(): { map: THREE.Texture; bump: THREE.Texture } {
   const cv = document.createElement('canvas')
