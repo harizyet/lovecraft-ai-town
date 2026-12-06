@@ -569,7 +569,7 @@ export class AudioManager {
     // The lead: a phrase of a few bars' worth, built on the chords with chromatic passing notes.
     if (b === 0 && Math.random() < 0.65 * band) this.newPhrase(JAZZ[this.bar * 2], JAZZ[this.bar * 2 + 1])
     for (const note of this.lead) {
-      if (note.beat === b) this.trumpet(C3 * 2 * Math.pow(2, this.wrong(note.semi, d) / 12), (note.half ? tOff : tOn) + loose(), 0.08 * band, pair * 0.5 * note.len, d)
+      if (note.beat === b) this.trumpet(C3 * 2 * Math.pow(2, this.wrong(note.semi, d) / 12), (note.half ? tOff : tOn) + loose(), 0.05 * band, Math.min(0.75, pair * 0.5 * note.len), d)
     }
   }
 
@@ -729,11 +729,11 @@ export class AudioManager {
     const f1 = ctx.createBiquadFilter()
     f1.type = 'bandpass'
     f1.frequency.value = 1500 - d * 600
-    f1.Q.value = 3.2
+    f1.Q.value = 1.8
     const f2 = ctx.createBiquadFilter()
     f2.type = 'peaking'
     f2.frequency.value = 2600
-    f2.gain.value = 6
+    f2.gain.value = 2
     const g = ctx.createGain()
     g.gain.setValueAtTime(0, when)
     g.gain.linearRampToValueAtTime(vol, when + 0.045)
