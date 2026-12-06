@@ -1,16 +1,17 @@
 # AI Town Simulation
 
 ## Overview
-A 2D simulated town where LLM-powered AI agents live, interact, make decisions, and cause real-world consequences. Agents have unrestricted freedom — they can help, harm, steal, kill, build, or destroy. All actions are logged with full causation chains.
+A simulated 1920s New England village (3D, with a 2D fallback) where LLM-powered AI agents live, interact, make decisions, and cause real-world consequences. Agents have unrestricted freedom — they can help, harm, steal, kill, build, or destroy. All actions are logged with full causation chains.
 
-**Status**: All planned features and major extensions fully implemented (~24,700 lines of TypeScript, 45 source files, one runtime dependency: Phaser).
+**Status**: All planned features and major extensions fully implemented, plus the Three.js 3D renderer, adaptive audio, the narrative director, madness, door-aware pathfinding and a mobile layout. Two runtime dependencies: Three.js and Phaser.
 
 ## Tech Stack
 - **TypeScript 6.0 + Vite 8** — ES modules, fast dev iteration
-- **Phaser 3** — Retained-mode scene graph rendering (tiles baked to a texture, pooled Text/Graphics objects updated in place per tick) rather than an immediate-mode canvas redraw; the only third-party runtime dependency
-- **Kenney "Tiny Town" tileset (CC0)** — Real pixel-art tiles for terrain and building shells (`public/tiles/tiny-town.png`); agents, water, and dynamic overlays (corruption, relics, weather) stay procedural
-- **OpenAI-Compatible API** — Remote/Local LLM via HTTP (configured in [main.ts](src/main.ts))
-- **A* pathfinding** — Custom implementation, 4-directional, Manhattan heuristic
+- **Three.js 0.180** — the primary 3D renderer (`src/rendering3d`), all geometry and textures procedural
+- **Phaser 3** — the 2D fallback renderer (baked tile texture, pooled labels, Kenney "Tiny Town" tileset, CC0)
+- **WebAudio** — synthesised UI sounds, adaptive score and ambience (`src/audio`), no audio files
+- **OpenAI-Compatible API** — Remote/Local LLM via HTTP, with guided-JSON structured output (see `main.ts`; override with `?llm=URL`)
+- **A\* pathfinding** — 8-way, door-aware, string-pulled (`utils/AStarPathfinder.ts`)
 
 ---
 
@@ -73,7 +74,15 @@ ai-town/
 │   │   ├── [JobIcons.ts](src/utils/JobIcons.ts)                # Vocation icons map (25 lines)
 │   │   ├── [RumourRules.ts](src/utils/RumourRules.ts)             # Static rules for rumor updates (21 lines)
 │   │   └── [PolicyRules.ts](src/utils/PolicyRules.ts)             # Definitions of political policy options (100 lines)
-│   └── [main.ts](src/main.ts)                        # Main launcher and config setup (25 lines)
+│   ├── rendering3d/                   # Three.js renderer: Renderer3D, Terrain, Buildings, Agents, Atmosphere, Wetness, PathTextures, EventVisuals, Labels, util (heightfield)
+│   ├── audio/AudioManager.ts          # WebAudio: UI sounds, adaptive jazz score, ambience; singleton `audio`
+│   ├── mobile/                        # MobileLayout.ts + mobile.css: bottom-sheet panels on touch screens
+│   ├── agent/WorldConditions.ts       # Village-wide modifiers written by world events, read by Agent.updateNeeds
+│   ├── agent/systems/NarrativeSystem.ts, MadnessSystem.ts   # World events / faction plots; the d10 madness table
+│   ├── rendering/RendererNotice.ts, avatar.ts               # "why 2D" notice; procedural portraits
+│   ├── diag.ts                        # ?diag=1 WebGL diagnostics page
+│   ├── theme.css                      # The 1920s UI theme
+│   └── [main.ts](src/main.ts)                        # Main launcher and config setup
 ```
 
 ### Dependency Graph
@@ -82,8 +91,10 @@ main.ts
   └── SimulationManager (game loop, time, input, day/night, weather)
         ├── World (tile grid, buildings, procedural generation)
         ├── Camera (position/zoom state, map-fit min-zoom, GUI-inset pan-bounds clamping)
-        ├── Renderer (bootstraps Phaser.Game, forwards per-tick snapshots)
-        │     └── TownScene (Phaser Scene: tiles/buildings/agents/weather draw calls, day/night overlay)
+        ├── Renderer (createRenderer: Three.js GameRenderer, or Phaser fallback with a notice)
+        │     ├── Renderer3D (Terrain, Buildings, Agents, Atmosphere, Wetness, EventVisuals, Labels)
+        │     └── TownScene (Phaser 2D fallback)
+        ├── AudioManager (fed a sample of village state each frame; drives music and stingers)
         ├── HUDPanel (DOM world-state readout)
         ├── DebugOverlay (DOM-based debug panel)
         ├── EventBus (central event pub/sub)
@@ -106,6 +117,8 @@ main.ts
                     ├── SocialSystem (Encounters, conversation batching)
                     ├── OutsiderSystem (Investigator/Examiner spawning & combat)
                     ├── StorySystem (Chronicles major town events, alerts, and narrations)
+                    ├── NarrativeSystem (World events + faction plots; writes WorldConditions)
+                    ├── MadnessSystem (d10 madness for villagers who see the Entity)
                     ├── EnvironmentSystem (Localized tile corruption from cult/entity/ritual activity)
                     └── RelicSystem (Forbidden relic creation, discovery & deity relic placement)
 ```
@@ -194,7 +207,7 @@ references to the other eleven systems.
 ```
 Map:        60 x 40 tiles, 32px per tile
 Agents:     10
-LLM:        http://localhost:8000, model "OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov"
+LLM:        the page's origin (or ?llm=URL), model "local-model"
 Memory:     25-event buffer, compacted at each day boundary
 Tick rate:  16ms (~60 FPS)
 ```
@@ -206,8 +219,9 @@ Tick rate:  16ms (~60 FPS)
 | + / - | Zoom in / out |
 | 1-9 | Follow agent by index |
 | Space | Pause / resume |
+| M | Mute / unmute sound |
 | F1 | Toggle debug overlay |
-| Click | Select agent |
+| Click / tap | Select agent |
 
 ---
 
@@ -402,6 +416,48 @@ The event queues an LLM reaction for affected agents
 - Whether it lands as an ordinary dream or a nightmare is rolled against the target's current sanity -- lower sanity raises the odds of a nightmare, which also drains extra sanity and sets fear.
 - `ScheduleSystem.rollSpontaneousNightmare` runs the instant any cult-unaligned villager starts a fresh sleep block, independent of the player: odds are driven by `AgentManager.getTownCorruptionLevel()` (a 0..1 blend of `EnvironmentSystem`'s ambient tile corruption and the cult-affiliated share of the living population) plus the same sanity weighting, capped at 15%.
 - Either source writes the same `AgentState.dream` shape; `PromptBuilder.formatDreamPersona` surfaces it explicitly in conversation prompts so the villager is nudged to bring it up unprompted, and it also reaches decision/schedule prompts naturally via the private memory event pushed alongside it. It clears automatically the next time that villager falls asleep.
+
+### Pathfinding & Movement (`utils/AStarPathfinder.ts`, `World.ensureDoorAccess`)
+- 8-way A* with a binary heap, road cost 0.65, no corner cutting, then exact string-pulling using a supercover line test.
+- Closed buildings can only be entered through the door: the middle tile of the south wall (`doorOf(b)`), reached from the doorstep tile just south. `World.ensureDoorAccess()` clears trees and water in front of every door after generation.
+- `WorldInteraction.handleWork` sends a villager to their job building (it no longer treats the square as a workplace).
+- `SocialSystem`: at most 6 simultaneous talkers, no new chats while the LLM is saturated, `suppressEncounters` for 45 game minutes after an assembly or court; `AgentManager` closes a conversation when the agent has a route and a non-`talk` block.
+
+### Madness Subsystem (`MadnessSystem.ts`)
+- Once a minute, anyone in the open within 10 tiles of a living Entity breaks: sanity goes to 0 and the insanity is permanent, but how is a **d10** roll: 1 amnesia, 2 catatonia, 3 hysteria, 4 terror, 5 mania, 6 paranoia, 7 homicidal rage, 8 worship frenzy, 9 despair, 10 hallucination.
+- The result is stored on `AgentState.madness` (kind, roll, label), logged, shown as a tag on the agent card and injected into the LLM prompt via the entry's `prompt`.
+
+### Narrative Subsystem (`NarrativeSystem.ts`, `WorldConditions.ts`)
+- The director runs once per game minute. From day 3, if no crisis is active and no court or assembly is running, an event starts every 3+ days in daylight hours; from day 2 a **faction plot** starts every 2+ days.
+- Event kinds: `famine`, `drought`, `plague`, `harsh_winter`, `omen`, `bountiful_harvest`. Each template fixes the mechanics (duration, `active`/`ifPassed`/`ifRejected` condition modifiers, instant effects, camp stances, optional weather). Weights respond to the village (hunger raises famine odds, corruption raises omens, a harvest tends to follow a hard time).
+- The event is put to the village as a `'narrative'` policy proposal (`PoliticalSystem.queueProposal`/`buildNarrativeVote`), and `finalize` resolves it via `NarrativeSystem.resolveVote`.
+- `WorldConditions` is a shared singleton: `hungerRate`, `energyRate`, `foodRelief`, `regenMul`, `drainPerHour`, `sanityDrainPerHour`, `headline`. `Agent.updateNeeds` reads it; fed and rested villagers regenerate about 1 HP per game hour (times `regenMul`).
+- Plots (`smear`, `sabotage`, `vote_rigging`) are chosen by the most ambitious member of a camp against the most respected member of the other; `getVoteBias(camp)` makes a rigged camp vote as a bloc.
+- The LLM writes the text through `generateNarrativeText` (guided JSON, `NARRATIVE_SCHEMA`); templates stand in if it fails. Both emit story moments `world_event` / `faction_plot`.
+- `getVisualState()` feeds the renderer (`EventVisuals`, atmosphere tint, villager looks).
+- Game time: 1 game minute = 6,000 ms of simulation delta; 1 game hour = 360,000 ms.
+
+### 3D Renderer (`rendering3d/`)
+- `Renderer3D` implements the same `GameRenderer` interface as the Phaser scene. `createRenderer` (`rendering/Renderer.ts`) picks 3D or 2D, shows a notice with the reason for any fallback, and retries with plain settings.
+- **Terrain** is a render-only heightfield (`util.ts`: `groundHeight`, `standHeight`, `MAX_HILL`): levelled pads under buildings, flat water banks, graded road corridors. Roads meander (`roadWarp`); bridges are road tiles with `bridge: true`. Scenery is instanced in 15-tile cells, frustum-culled, with LOD (`setDetail`) dropping detail and tree shadows at 40+ visible tiles.
+- **Biomes** (`World.ts`): river, lake, river_lake, marsh (`?biome=`).
+- **Agents**: walk to a building's front, the door swings, and they shrink through it; villagers already inside a building at load are shown as indoors. Umbrellas, hunching, lanterns/torches after dark (a shared pool of real lights goes to the lanterns nearest the camera).
+- **Atmosphere**: sky, sun/moon, fog, weather, windows and lamps. Street lamps and the town-square posts share one lamp list with ground glow and a pool of real lights. Also the corruption collapse look at 100% and event tints.
+- **Touch devices** default to no shadows (`?shadows=1` enables them), 2 lamp lights, 2 lantern lights and pixel ratio ≤ 1.25.
+
+### Audio Subsystem (`audio/AudioManager.ts`)
+- Singleton `audio`, started on the first user gesture. `SimulationManager.feedAudio` gives it an `AudioSample` each frame (hour, day, paused, weather, peak corruption, crisis, demon, alive count, madness count, story moments ready, policy session count); it samples at 4 Hz.
+- **Dread** (0..1) measures how far the village has fallen (corruption, deaths, madness, the Entity, crises, days). It rises quickly and recedes very slowly. Night and weather only add a small, temporary mood.
+- **Score**: a swing band scheduled ahead on the audio clock (one beat = a pair of swung eighths) playing rhythm changes in Bb: walking upright bass, piano comping, bebop-style muted-trumpet phrases built on chord tones, a brass section, brushes, and a faint crackle. As dread rises: tempo falls from about 180 bpm to about 30, swing straightens, timing and tuning loosen, notes go wrong, the drums and horns drop out, and the drone, pad, dissonance and heartbeat fade in (the drone is silent until dread passes about 0.1).
+- **Ambience**: wind, rain/storm noise, night crickets, daytime birds.
+- **Effects** (`audio.play(name)`): click, open, close, toggle, error, select, pause, resume, speed, confirm, gavel, toll, gong, madness, demon, chronicle, dawn. A delegated pointer listener plays UI sounds for buttons automatically (override with `data-sfx`).
+- Settings (mute, music and effects volume) are stored in `localStorage` (`ai-town-audio`). `M` toggles mute.
+
+### Mobile Layout (`mobile/`)
+- On narrow or touch screens (`(max-width: 820px)`, `(max-width: 1100px) and (pointer: coarse)`, or a short coarse-pointer landscape) `<html>` gets a `mobile` class: panels become bottom sheets chosen from a nav bar, the map keeps the screen, and pinching zooms the map.
+
+### Test / Debug URL Parameters
+`?capture=1` (exposes `__sim`, `__r3d`, `__cam`, `__world`, `__nav`, `__audio`), `?hour=N`, `?biome=`, `?renderer=2d|3d`, `?lowpower=1`, `?shadows=0|1`, `?diag=1`, `?autopilot=0`, `?llm=URL`, `?forcefail=1` (test only, with capture).
 
 ### Logging
 - Every action logged: timestamp, agent, action type, target, outcome, world-state delta

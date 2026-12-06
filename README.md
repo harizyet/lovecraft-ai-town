@@ -6,7 +6,7 @@ Framework forked from [AI Town](https://github.com/M1rceaDogaru/ai-town)
 > ## LLM Usage & Decisions
 > Agent decisions are event-driven. Each agent requests a daily schedule once at the start of a simulated day, then requests a new decision only when a task block completes, another person comes into close proximity or interacts with them, or they witness a notable world event. LLM requests are serialized; a failed request retries immediately and blocks later requests so queued events remain ordered. Rendering and movement ticks do not call the LLM. Usage still depends on agent count, event frequency, and retries, so monitor costs when using a paid service.
 
-A 2D simulated town where LLM-powered AI agents live, interact, make decisions, and cause real-world consequences. Agents have unrestricted freedom — they can help, harm, steal, kill, build, or destroy. All actions are logged with full causation chains.
+A simulated 1920s New England village, rendered in 3D (with a 2D Phaser fallback), where LLM-powered AI agents live, interact, make decisions, and cause real-world consequences. Agents have unrestricted freedom — they can help, harm, steal, kill, build, or destroy. All actions are logged with full causation chains.
 
 Inspired by the research paper [Generative Agents: Interactive Simulacra of Human Behavior](https://arxiv.org/pdf/2304.03442).
 
@@ -15,8 +15,8 @@ Inspired by the research paper [Generative Agents: Interactive Simulacra of Huma
 ## 🌟 Features
 
 ### 🏰 World & Vocation System
-* **Procedural World Generation** — A 60x40 tile grid map with roads, water clusters, trees, and 8+ buildings featuring a two-tile clearance footprint and road-side collision alignment.
-* **Medieval Jobs & Workplaces** — Agents are assigned to realistic medieval vocations (e.g., Blacksmith at the smithy, Carpenter at the carpenter's workshop, Merchant at the market, Town Guard at the guardhouse, Healer at the apothecary, Steward at the manor, Innkeeper at the tavern, Farmer at the farm, Priest at the church).
+* **Procedural World Generation** — A 60x40 tile grid map with roads, rivers, lakes or marsh, forests, rocks and 8+ buildings featuring a two-tile clearance footprint and road-side collision alignment.
+* **Period Jobs & Workplaces** — Agents are assigned to vocations of a small New England village (e.g., Blacksmith at the smithy, Carpenter at the carpenter's workshop, Merchant at the market, Town Guard at the guardhouse, Healer at the apothecary, Steward at the manor, Innkeeper at the tavern, Farmer at the farm, Priest at the church).
 * **Inactivity Watchdog** — Tracks and resolves agent inactivity; if an agent is stuck or idle for 15 simulated minutes, it triggers an `idle_recovery` pathfinding action to find nearby agents for conversation or fall back to useful work.
 
 ### 🗣️ Rumours, Whispers & Belief Dynamics
@@ -55,24 +55,58 @@ Inspired by the research paper [Generative Agents: Interactive Simulacra of Huma
 * **Village Chronicle Moments** — Beyond cult foundings, corruptions, and blights, the chronicle now narrates a deity-placed relic's manifestation, a cult leader's unanimous election as Alderman (with the dramatic irony of a village unknowingly elevating a hidden cultist), an Investigator or Examiner's arrival and death, the village's last unconverted soul disappearing (**The Village That Remains**), a cult leader left as the sole living survivor, and the extinction of every cult that ever rose in the village.
 * **Entity Manifestation Shock** — Successfully summoning an Entity now instantly saturates the entire map's corruption to maximum, rather than only spreading outward from the summoning site over time.
 
+### 🌍 The 3D World (Three.js)
+* **Procedural 1920s village** — Clapboard houses with gambrel roofs, a white-steepled meetinghouse, a soldier's monument in the town square, gas lamps, fences and market stalls, all built from low-poly geometry with no image assets.
+* **Real terrain** — Hills with levelled pads under buildings, graded roads that wind sensibly down slopes, forests and clearings, rocks, streams with reeds, and bridges where a road crosses water. Heights are render-only: the simulation grid stays flat.
+* **Biomes** — Each village generates as one of: *river*, *lake*, *river & lake*, or *marsh* (force one with `?biome=`).
+* **Weather and wetness** — Rain, storms and snow, with wet sheen on every surface, rain puddles that collect and ripple, and villagers who put up umbrellas or hunch against the weather.
+* **Day and night** — Sun, moon and stars; lit windows; gas lamps with ground glow and real lights; and villagers who carry lanterns or torches after dark (the lights nearest the camera are real, the rest are glow sprites).
+* **Doors** — Villagers walk to the front of a building, the door swings open, and they step through; a new village starts with everyone indoors in their own homes.
+* **Cosmic horror made visible** — Tile corruption, a collapsing sky and ground at 100% corruption, a towering Entity with a sigil, and world-event looks (snow, dust, spores, crows, wisps, golden motes).
+* **Performance** — Instanced scenery chunked in 15-tile cells with frustum culling, level-of-detail at far zoom, and conservative defaults on touch devices (no shadows, fewer lights, capped pixel ratio). If WebGL is unavailable the game falls back to the Phaser 2D renderer and says why; `?diag=1` shows what the browser supports.
+
+### 🧭 Pathfinding & Movement
+* **8-way A\*** with a binary heap, cheaper roads, exact string-pulling (a supercover line test) and no corner cutting.
+* **Buildings are closed rooms** — they can only be entered through the door in the middle of the south wall, and the generator clears trees and water in front of every door. Agents never walk through walls.
+* **Work means going to work** — a working villager travels to their job building; conversations and encounters are throttled (at most six talkers, none while the LLM is saturated, none for 45 minutes after an assembly or court) so the square empties after a vote instead of jamming up.
+
+### 😵 Madness & the Entity
+* Any villager who sees the Entity in the open (within 10 tiles, not behind walls) loses all sanity and rolls a **d10** on a table of permanent afflictions: amnesia, catatonia, hysteria, paralysing terror, mania, paranoia, homicidal rage, worship frenzy, suicidal despair, or hallucination. The roll shows in the event log and in a tag on the villager's card, and the result is fed into the LLM prompt so the villager is played accordingly.
+
+### 📰 World Events & Faction Intrigue
+* **The narrative director** advances the story on its own. Every few days a calamity or a stroke of fortune befalls the village — **famine, drought, plague, harsh winter, an omen, or a bountiful harvest** — and the assembly votes on how to meet it. Passing or rejecting the proposal changes village-wide conditions (hunger and energy rates, passive healing, HP and sanity drain) and has visible effects on the world.
+* **Faction plots** — Every couple of days the most ambitious member of the Gentry or the Commons schemes against the rival camp: **smearing** a respected rival with a rumour, **sabotaging** their trade, or **rigging** the next vote by binding their camp to vote as a bloc.
+* **LLM-written, template-backed** — The game fixes the mechanics; the LLM (guided JSON) writes the story around them, and plain templates stand in when it is unavailable.
+* **Healthy villagers** — Fed and rested villagers slowly regenerate, hunger signs are scaled by the current food situation, and meals come from the tavern, market or farm, so HP and starvation no longer spiral inevitably into death.
+
+### 🔊 Sound & Music
+* **All synthesised** — Everything is generated with WebAudio at runtime; there are no audio files to download.
+* **UI sounds** — Wooden clicks, chimes that rise and fall as panels open and close, a gavel for votes, a tolling bell for deaths, a gong for crises, a rising wail for madness and a deep boom for the Entity.
+* **Adaptive score** — At the start, a 1920s-40s swing band plays: walking upright bass, comping piano, muted trumpet playing bebop-style phrases, a brass section, and brushes on a swung ride, over a faint shellac crackle. As the village falls (corruption, deaths, madness, the Entity, the number of days) the band slows towards a crawl, the swing straightens, the notes go wrong and out of tune, the drums drop out, and a drone, dissonance and a heartbeat fade in. The drone is silent until dread begins to build.
+* **Ambience** — Wind, rain and storms, night crickets and daytime birdsong.
+* **Controls** — A Sound toggle and Music/Effects sliders sit in the Simulation Controls panel (and the Controls tab on mobile); `M` mutes. Settings are remembered. Audio starts on the first click, tap or key press, as browsers require.
+
 ### 🖥️ Interface & Debugging
 * **Rumour & Belief Tracker** — A collapsible left-side HUD displaying active/archived claims, reach, source credibility, individual agent stances, and a live timeline of private thoughts.
 * **Visual Role Badges** — Agent overlays and lists display unique icons for Prophets (`✦`), Investigators (`🔎`), Examiners (`⚖`), and Entities (`☠`).
 * **Detailed Agent Inspect Tool** — Full state inspector showcasing needs, personality, memory summaries, active behaviors, and relationship charts.
-* **Simulation controls** — Speed adjustment, pause/resume (Space), day/night lighting filter overlay, and F1 Debug console.
+* **1920s UI theme** — A period gazette look shared by every panel, with less text, procedural portrait avatars next to each villager (generated from their traits, not drawn by hand), and labelled, stacked HP and Sanity bars. A crisis line in the HUD shows any world event in progress.
+* **Mobile layout** — On phones, foldables and other touch screens the panels become bottom sheets chosen from a nav bar, and the map keeps the whole screen (pinch to zoom, drag to pan).
+* **Simulation controls** — Speed adjustment, pause/resume (Space), sound controls, and F1 Debug console.
 * **Log export** — Expose and download all simulated events with causation chains as JSON/CSV.
-* **Living-town visual touches** — Particle-based rain that scales with storm intensity, soft drop shadows under agents and buildings, a subtle per-agent idle bob, a slowly shimmering water surface, and per-tile grass shading, all rendered through Phaser (see Tech Stack).
+* **2D fallback renderer** — The original Phaser renderer (tileset art, particle rain, soft shadows) is still available with `?renderer=2d` and is used automatically when WebGL cannot be created.
 
 ---
 
 ## 🛠️ Tech Stack
 
 * **TypeScript 6.0 + Vite 8** — Fast compilation and development iteration.
-* **Phaser 3** — Retained-mode scene rendering: a baked tile texture, pooled label objects updated in place per tick, a real particle-based rain effect, and soft shadows/idle animation on agents and buildings, instead of a from-scratch canvas redraw every frame.
-* **Kenney "Tiny Town" tileset (CC0)** — Real 16x16 pixel-art tiles for grass, dirt paths, cobblestone roads, trees, and every building's wall/roof/door, composited per building at bake time (`public/tiles/tiny-town.png`, license in `public/tiles/tiny-town-LICENSE.txt`). Agents and water remain procedural.
-* **OpenAI-Compatible API Interface** — Built to interact with local LLMs (e.g., LM Studio, Ollama).
-* **Custom A\* Pathfinding** — 4-directional Manhattan pathfinder with smooth interpolation.
-* **One Runtime Dependency** — Phaser is the only third-party library; everything else is hand-rolled.
+* **Three.js 0.180** — The primary 3D renderer (`src/rendering3d`): terrain, buildings, villagers, atmosphere, wetness, event visuals and labels, all procedural.
+* **Phaser 3** — The fallback 2D renderer, with a baked tile texture, pooled labels, particle rain and the Kenney "Tiny Town" tileset (CC0, `public/tiles/`).
+* **WebAudio** — Synthesised UI sounds, a generative score and ambience (`src/audio`); no audio assets.
+* **OpenAI-Compatible API Interface** — Built to interact with local LLMs (vLLM, LM Studio, Ollama), including guided-JSON structured output.
+* **Custom A\* Pathfinding** — 8-way, door-aware, with exact path smoothing.
+* **Two runtime dependencies** — Three.js and Phaser; everything else is hand-rolled.
 
 ---
 
@@ -88,21 +122,37 @@ npm install
 npm run dev
 ```
 
-Open the local Vite URL (e.g., `http://localhost:5173`) in your browser to start the simulation.
+Open the local Vite URL (e.g., `http://localhost:5173`). By default the app calls the LLM on its own origin, so when running `npm run dev` point it at your server with `?llm=http://HOST:PORT`.
+
+Production: `npm run build` produces `dist/`. Serve it from any static host and proxy `/v1/` to your LLM server on the same origin (no CORS, and the LLM is never exposed directly).
+
+### URL parameters
+
+| Parameter | Effect |
+|-----------|--------|
+| `?llm=URL` | LLM endpoint (default: the page's own origin) |
+| `?renderer=2d` / `3d` | Force the Phaser 2D or the Three.js 3D renderer |
+| `?biome=river\|lake\|river_lake\|marsh` | Force the world's water biome |
+| `?hour=N` | Start at hour N (0–23) of the day |
+| `?shadows=0\|1` | Force shadows off or on (touch devices default to off) |
+| `?lowpower=1` | Lighter rendering for weak GPUs |
+| `?diag=1` | Show a WebGL diagnostics page instead of the game |
+| `?autopilot=0` | Turn off the automatic scenario driver |
+| `?capture=1` | Expose `__sim`, `__r3d`, `__cam`, `__world`, `__nav`, `__audio` on `window` for testing |
 
 ---
 
 ## ⚙️ Configuration
 
-Modify config parameters in [src/main.ts](src/main.ts):
+Modify config parameters in [src/main.ts](./src/main.ts):
 
 | Setting | Default / Value | Description |
 |---------|-----------------|-------------|
-| `llmEndpoint` | `'http://localhost:8000'` | LLM Server completions endpoint |
-| `llmModel` | `'OpenVINO/Qwen2.5-1.5B-Instruct-int4-ov'` | LLM model identifier |
+| `llmEndpoint` | the page's origin (or `?llm=`) | LLM server base URL (OpenAI-compatible `/v1`) |
+| `llmModel` | `'local-model'` | LLM model identifier as served |
 | `agentCount` | `10` | Number of living agents initialized |
 | `mapWidth` / `mapHeight` | `60` / `40` | Grid tile dimensions |
-| `tileSize` | `32` | Grid size in pixels |
+| `tileSize` | `32` | Grid size in pixels (2D renderer) |
 | `conversationChanceMultiplier` | `2` | Multiplier for greeting unfamiliar agents |
 | `rumourPropagationMultiplier` | `2` | Scales rumor-driven encounter probability & mutations |
 | `inventedRumourProbability` | `0.01` | Probability of conversation creating a new rumor |
@@ -119,8 +169,10 @@ Modify config parameters in [src/main.ts](src/main.ts):
 | **+ / -** | Zoom in / out (zooming out stops once the whole map fits the viewport) |
 | **1-9** | Follow agent by index |
 | **Space** | Pause / resume simulation |
+| **M** | Mute / unmute sound |
 | **F1** | Toggle debug overlay |
-| **Click** | Select agent to inspect |
+| **Click / tap** | Select agent to inspect |
+| **Drag / pinch** | Pan / zoom (touch) |
 
 ---
 
@@ -129,59 +181,64 @@ Modify config parameters in [src/main.ts](src/main.ts):
 ```
 ai-town/
 ├── src/
-│   ├── types/
-│   │   └── index.ts                   # Shared TypeScript interfaces & types
-│   ├── world/
-│   │   └── World.ts                   # Grid generation, buildings & clearance logic
+│   ├── types/index.ts                 # Shared TypeScript interfaces & types
+│   ├── world/World.ts                 # Grid generation, biomes, buildings, doors, clearance logic
 │   ├── agent/
-│   │   ├── Agent.ts                   # Individual agent parameters, needs, traits, memory
+│   │   ├── Agent.ts                   # Agent parameters, needs, traits, memory, movement
 │   │   ├── AgentManager.ts            # Thin orchestrator: wiring, main loop, snapshot save/restore
+│   │   ├── WorldConditions.ts         # Village-wide modifiers set by world events
 │   │   └── systems/                   # Extracted subsystems (see below)
 │   │       ├── RumourSystem.ts        # Rumour creation, propagation, belief, investigation
 │   │       ├── CultSystem.ts          # Cult formation, leadership, conversion, shrines, mobs
 │   │       ├── ReligionSystem.ts      # Faith, prophets, revelations, deity chat & abilities
 │   │       ├── JusticeSystem.ts       # Resolution courts: defense, votes, verdicts
 │   │       ├── PoliticalSystem.ts     # Gentry/Commons camps, policy votes, Alderman, bribery
+│   │       ├── NarrativeSystem.ts     # World events (famine, drought...) and faction plots
+│   │       ├── MadnessSystem.ts       # The d10 madness table for those who see the Entity
 │   │       ├── ScheduleSystem.ts      # Daily plans, activity blocks, idle/weather/exhaustion handling
 │   │       ├── DecisionEngine.ts      # LLM decision queue & the action dispatcher
-│   │       ├── SocialSystem.ts        # Encounters, conversation batching & context
+│   │       ├── SocialSystem.ts        # Encounters, conversation batching, talker limits
 │   │       ├── OutsiderSystem.ts      # Investigator/Examiner spawning & combat
 │   │       ├── StorySystem.ts         # Narrates major story moments
 │   │       ├── EnvironmentSystem.ts   # Localized tile corruption from cult/entity/ritual activity
 │   │       ├── RelicSystem.ts         # Forbidden relic creation, discovery & deity relic placement
-│   │       ├── SchemeValidator.ts     # Validates LLM-proposed Cult Scheme output against job affordances
+│   │       ├── SchemeValidator.ts     # Validates LLM-proposed Cult Scheme output
 │   │       └── SystemDeps.ts          # Shared dependency-injection interface between systems
 │   ├── ai/
-│   │   ├── AIProvider.ts              # OpenAI HTTP client & markdown stripping
+│   │   ├── AIProvider.ts              # OpenAI HTTP client, guided-JSON helpers & markdown stripping
 │   │   └── PromptBuilder.ts           # Prompt engineering and instruction building
-│   ├── simulation/
-│   │   └── SimulationManager.ts       # Central game loop, tick updates & weather
-│   ├── rendering/
-│   │   ├── Renderer.ts                # Thin Phaser.Game bootstrap; forwards each tick's snapshot into TownScene
-│   │   ├── TownScene.ts               # The Phaser Scene: tiles/buildings/agents/weather, baked tile texture, pooled labels
-│   │   ├── Camera.ts                  # Position/zoom state, map-fit min-zoom, GUI-inset pan-bounds clamping
-│   │   ├── WeatherEffects.ts          # Cloud drift & lightning; rain is a Phaser particle emitter owned by TownScene
-│   │   ├── HUDPanel.ts                # DOM world-state readout (day/time, weather, population, corruption, relics)
-│   │   ├── DebugOverlay.ts            # Sidebar debug, whispers & JSON/CSV log export
-│   │   ├── ConversationPanel.ts       # Active conversation UI
-│   │   ├── CourtPanel.ts              # Resolution court trial UI
-│   │   ├── PolicyPanel.ts             # Town assembly / policy vote UI
-│   │   ├── StoryNarrationPanel.ts     # Story moment narration UI
-│   │   ├── StoryLogPanel.ts           # Village Chronicle log viewer
-│   │   ├── RelicInfoPanel.ts          # Forbidden relic inspect panel
-│   │   ├── LLMErrorPanel.ts           # Consecutive LLM-failure warning banner
-│   │   └── DeityChatPanel.ts          # Whisper & deity command UI
-│   ├── interaction/
-│   │   ├── EventBus.ts                # Wildcard-supported pub/sub dispatcher
-│   │   ├── AgentInteraction.ts        # Direct interactions (help, attack, steal, etc.)
-│   │   ├── ConversationManager.ts     # Conversation state machine
-│   │   └── WorldInteraction.ts        # Structural world actions (harvest, work, build shrine)
+│   ├── simulation/SimulationManager.ts # Central game loop, tick updates, weather, audio feed
+│   ├── rendering3d/                   # The Three.js renderer
+│   │   ├── Renderer3D.ts              # Scene, camera, picking, frame loop, fallback notices
+│   │   ├── Terrain.ts                 # Hills, roads, streams, forests, rocks, bridges, LOD & culling
+│   │   ├── Buildings.ts               # Procedural 1920s buildings, doors, props
+│   │   ├── Agents.ts                  # Villager figures, doors, weather, lanterns, the Entity
+│   │   ├── Atmosphere.ts              # Sun/moon/sky, fog, weather, lamps and lights, collapse look
+│   │   ├── Wetness.ts                 # Wet sheen, puddles and rain rings
+│   │   ├── PathTextures.ts            # Cobble and earth path textures
+│   │   ├── EventVisuals.ts            # Visuals for world events
+│   │   ├── Labels.ts, labels.css      # In-world name and status labels
+│   │   └── util.ts                    # Heightfield, ground height, shared helpers
+│   ├── rendering/                     # 2D fallback renderer and the DOM panels
+│   │   ├── Renderer.ts                # Picks 3D or 2D, reports why, retries
+│   │   ├── RendererNotice.ts          # "Showing 2D because..." notice
+│   │   ├── TownScene.ts, Camera.ts, WeatherEffects.ts   # Phaser 2D scene & camera
+│   │   ├── HUDPanel.ts                # World-state readout and crisis line
+│   │   ├── DebugOverlay.ts            # Agent cards, controls, whispers & JSON/CSV log export
+│   │   ├── avatar.ts                  # Procedural villager portraits
+│   │   ├── ConversationPanel.ts, CourtPanel.ts, PolicyPanel.ts
+│   │   ├── StoryNarrationPanel.ts, StoryLogPanel.ts, RelicInfoPanel.ts
+│   │   └── LLMErrorPanel.ts, DeityChatPanel.ts
+│   ├── audio/AudioManager.ts          # Synthesised UI sounds, adaptive jazz score, ambience
+│   ├── mobile/                        # Bottom-sheet layout for touch screens
+│   │   ├── MobileLayout.ts
+│   │   └── mobile.css
+│   ├── interaction/                   # EventBus, agent/world interactions, conversations
 │   ├── utils/
-│   │   ├── AStarPathfinder.ts         # Pathfinding implementation
-│   │   ├── RumourRules.ts             # Static rules for rumour eligibility/classification
-│   │   ├── ForbiddenKnowledgeRules.ts # Rules for forbidden/existential claim classification
-│   │   ├── PolicyRules.ts             # Policy proposal catalog
-│   │   └── JobIcons.ts                # Vocation icon map
+│   │   ├── AStarPathfinder.ts         # Door-aware 8-way A* with string-pulling
+│   │   ├── RumourRules.ts, ForbiddenKnowledgeRules.ts, PolicyRules.ts, JobIcons.ts
+│   ├── diag.ts                        # ?diag=1 WebGL diagnostics page
+│   ├── theme.css                      # The 1920s UI theme
 │   └── main.ts                        # Main launcher and config setup
 ```
 
