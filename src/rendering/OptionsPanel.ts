@@ -69,9 +69,10 @@ export class OptionsPanel {
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button id="options-unstick" title="Break a stuck queue: cancel waiting requests and have waiting villagers carry on by habit" style="padding:5px 14px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#6b4a1d;color:#fff;">Unstick</button>
         <button id="options-refresh-agents" title="Reset every villager's schedule, location and pending model requests" style="padding:5px 14px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#3c4a58;color:#fff;">Refresh Agents</button>
+        <button id="options-reset-village" title="Clear the saved world, agents, rumours and events and start again" style="padding:5px 14px;cursor:pointer;border:1px solid #8a2a2a;border-radius:3px;background:#8c1c1c;color:#fff;">Reset Village State</button>
       </div>
       <div id="options-debug-status" aria-live="polite" style="min-height:14px;margin-top:6px;font-size:12px;color:#90caf9;"></div>
-      <p style="margin:6px 0 0;font-size:12px;opacity:0.7;">Unstick frees villagers waiting on a stalled model. Refresh Agents resets their schedules, locations and pending requests. Neither is needed in normal play.</p>
+      <p style="margin:6px 0 0;font-size:12px;opacity:0.7;">Unstick frees villagers waiting on a stalled model. Refresh Agents resets their schedules, locations and pending requests. Neither is needed in normal play. Reset Village State permanently clears the saved world and starts a new village.</p>
     `
     this.backdrop.appendChild(this.card)
     document.body.appendChild(this.backdrop)
@@ -100,6 +101,10 @@ export class OptionsPanel {
     this.card.querySelector('#options-refresh-agents')?.addEventListener('click', () => {
       status.textContent = ''
       window.dispatchEvent(new CustomEvent('debug-refresh-agents'))
+    })
+    this.card.querySelector('#options-reset-village')?.addEventListener('click', () => {
+      if (!window.confirm('Reset the entire village? This permanently clears the saved world, agents, rumours, and events.')) return
+      window.dispatchEvent(new CustomEvent('debug-reset-village'))
     })
     window.addEventListener('debug-refresh-agents-result', (event) => {
       const result = (event as CustomEvent<{ success: boolean; message: string }>).detail
