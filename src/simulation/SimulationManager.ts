@@ -828,23 +828,19 @@ export class SimulationManager {
     const now = performance.now()
     if (now - this.audioCorruptionAt > 2500) {
       this.audioCorruptionAt = now
-      // how much of the world has been touched, not the worst single tile: one nightmare-struck tile must not
-      // turn the score, only corruption that has really spread
-      let sum = 0
-      for (const row of this.world.tiles) for (const tile of row) if (tile.corruption) sum += tile.corruption
-      this.audioCorruption = Math.min(1, sum / 160)
+      let max = 0
+      for (const row of this.world.tiles) for (const tile of row) if (tile.corruption && tile.corruption > max) max = tile.corruption
+      this.audioCorruption = max
     }
     let alive = 0
     let mad = 0
     let demon = false
     let churchConverted = false
-    let cultists = 0
     for (const a of agents) {
       if (!a.alive) continue
       alive++
       // the Church of Christ's cult object is refounded under a hidden name when its priest is corrupted
       if (a.cult?.id.startsWith('cult_christian_') && a.cult.name !== 'The Church of Christ') churchConverted = true
-      if (a.cult && a.cult.name !== 'The Church of Christ') cultists++
       if (a.madness) mad++
       if (a.demon) demon = true
     }
@@ -861,7 +857,6 @@ export class SimulationManager {
       madCount: mad,
       storyReady: moments.filter((m) => m.status === 'ready' && (m.format ?? 'chronicle') === 'chronicle').length,
       churchConverted,
-      cultists,
       policyCount: this.agentManager?.getPolicySessions().length ?? 0,
     })
   }
