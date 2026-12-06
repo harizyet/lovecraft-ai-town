@@ -80,7 +80,7 @@ export class Vehicles {
   private roads = new Set<number>()
   private edges: { tx: number; ty: number; dx: number; dy: number }[] = []
   private builtFor: unknown = null
-  private spawnIn = 4
+  private spawnIn = 1
 
   constructor(private world: World, private lowPower: boolean) {}
 
@@ -239,7 +239,9 @@ export class Vehicles {
     if (!this.edges.length) return
     const e = this.edges[Math.floor(this.rnd() * this.edges.length)]
     const r = this.rnd()
-    const kind: Kind = r < 0.38 ? 'cart' : r < 0.68 ? 'tourer' : r < 0.84 ? 'lorry' : 'coupe'
+    // motor traffic is the point of the 1920s: always at least one on the road, a cart now and then
+    const motorOnRoad = this.vehicles.some((x) => x.kind !== 'cart')
+    const kind: Kind = !motorOnRoad ? (r < 0.5 ? 'tourer' : r < 0.75 ? 'lorry' : 'coupe') : r < 0.2 ? 'cart' : r < 0.58 ? 'tourer' : r < 0.8 ? 'lorry' : 'coupe'
     const v = this.build(kind)
     v.tx = e.tx
     v.ty = e.ty
@@ -307,7 +309,7 @@ export class Vehicles {
     this.spawnIn -= dt
     const cap = this.lowPower ? 2 : 4
     if (this.spawnIn <= 0) {
-      this.spawnIn = 9 + this.rnd() * 22
+      this.spawnIn = 5 + this.rnd() * 12
       if (calm && this.vehicles.length < cap) this.spawn()
     }
 
