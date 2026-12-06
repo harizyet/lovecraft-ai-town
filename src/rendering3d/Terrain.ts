@@ -545,7 +545,7 @@ export class Terrain {
         const surf = isTarmac ? tarmac : t === TileType.ROAD ? cobble : earth
         for (let sy = 0; sy < 2; sy++) {
           for (let sx = 0; sx < 2; sx++) {
-            if (!lift) { if (isTarmac) vergeQuad(x - 0.5 + sx * 0.5, y - 0.5 + sy * 0.5, 1.5, 0.02); else vergeQuad(x - 0.25 + sx * 0.5, y - 0.25 + sy * 0.5, 1.0, 0.02) }
+            if (!lift) { if (isTarmac) vergeQuad(x - 0.4 + sx * 0.5, y - 0.4 + sy * 0.5, 1.3, 0.02); else vergeQuad(x - 0.25 + sx * 0.5, y - 0.25 + sy * 0.5, 1.0, 0.02) }
             // a carriageway wide enough for a motor car: each tile of road spreads a little onto the
             // verge on any side that has no road beside it (so neighbouring road tiles never overlap)
             const WIDEN = 0.32

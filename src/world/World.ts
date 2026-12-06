@@ -24,6 +24,7 @@ export class World {
     this.generateTerrain()
     this.generateRoads()
     this.placeBuildings(maxBuildings)
+    this.layFootpaths()
     this.generateTrees()
     this.ensureDoorAccess()
   }
@@ -195,17 +196,15 @@ export class World {
     this.createRoad(centerX, 0, centerX, this.height - 1)
     this.createRoad(0, centerY, this.width - 1, centerY)
 
-    const extraRoads = 2 + Math.floor(Math.random() * 2)
+    // a side road or two, tarmac like the main ones; the footpaths come later, once the buildings are placed
+    const extraRoads = 1 + (Math.random() < 0.5 ? 1 : 0)
     for (let i = 0; i < extraRoads; i++) {
-      const horizontal = Math.random() > 0.5
-      // the two main roads are tarmac; most of the others are cobbled lanes
-      const cobbled = Math.random() < 0.7
-      if (horizontal) {
+      if (Math.random() > 0.5) {
         const y = Math.floor(Math.random() * this.height)
-        this.createRoad(0, y, this.width - 1, y, cobbled)
+        this.createRoad(0, y, this.width - 1, y)
       } else {
         const x = Math.floor(Math.random() * this.width)
-        this.createRoad(x, 0, x, this.height - 1, cobbled)
+        this.createRoad(x, 0, x, this.height - 1)
       }
     }
   }
@@ -523,6 +522,146 @@ export class World {
 
   // Every closed building has one door, on its south side. Keep the doorstep in front of it
   // clear (no tree or pool in the way), so villagers can always get in and out.
+  // Cobbled footpaths: the worn ways people actually take. Every house and shop gets a path from its door to the
+  // nearest road, and about half of the homes are joined to the church, inn or market by a path that wanders over
+  // the ground the way a path worn by feet does (cheapest route through a patchwork of easy and awkward ground),
+  // not a ruled line.
+  private layFootpaths(): void {
+    const W = this.width
+    const H = this.height
+    const salt = Math.random() * 1000
+    const lattice = (x: number, y: number): number => {
+      const h = Math.sin(x * 127.1 + y * 311.7 + salt) * 43758.5453
+      return h - Math.floor(h)
+    }
+    const ground = (x: number, y: number): number => {
+      // smooth noise on a ~3-tile lattice: patches of easy and awkward ground
+      const gx = x / 2.4
+      const gy = y / 2.4
+      const x0 = Math.floor(gx)
+      const y0 = Math.floor(gy)
+      const fx = gx - x0
+      const fy = gy - y0
+      const sx = fx * fx * (3 - 2 * fx)
+      const sy = fy * fy * (3 - 2 * fy)
+      const a = lattice(x0, y0) + (lattice(x0 + 1, y0) - lattice(x0, y0)) * sx
+      const b = lattice(x0, y0 + 1) + (lattice(x0 + 1, y0 + 1) - lattice(x0, y0 + 1)) * sx
+      return a + (b - a) * sy
+    }
+    const open = (x: number, y: number): boolean => {
+      const t = this.tiles[y]?.[x]
+      return !!t && t.type !== TileType.WATER && t.type !== TileType.BUILDING && !t.buildingId
+    }
+    const isRoad = (x: number, y: number): boolean => this.tiles[y]?.[x]?.type === TileType.ROAD
+
+    // a path from (sx, sy) to the first tile satisfying `goal`, over open ground
+    let roadCost = 0.35
+    const route = (sx: number, sy: number, goal: (x: number, y: number) => boolean): { x: number; y: number }[] | null => {
+      if (!open(sx, sy)) return null
+      const dist = new Float64Array(W * H).fill(Infinity)
+      const from = new Int32Array(W * H).fill(-1)
+      const heap: [number, number][] = []
+      const push = (d: number, i: number): void => {
+        heap.push([d, i])
+        let k = heap.length - 1
+        while (k > 0) {
+          const parent = (k - 1) >> 1
+          if (heap[parent][0] <= heap[k][0]) break
+          ;[heap[parent], heap[k]] = [heap[k], heap[parent]]
+          k = parent
+        }
+      }
+      const pop = (): [number, number] => {
+        const top = heap[0]
+        const last = heap.pop()!
+        if (heap.length) {
+          heap[0] = last
+          let k = 0
+          for (;;) {
+            const l = 2 * k + 1
+            const r = l + 1
+            let m = k
+            if (l < heap.length && heap[l][0] < heap[m][0]) m = l
+            if (r < heap.length && heap[r][0] < heap[m][0]) m = r
+            if (m === k) break
+            ;[heap[m], heap[k]] = [heap[k], heap[m]]
+            k = m
+          }
+        }
+        return top
+      }
+      dist[sy * W + sx] = 0
+      push(0, sy * W + sx)
+      while (heap.length) {
+        const [d, i] = pop()
+        if (d > dist[i]) continue
+        const x = i % W
+        const y = (i - x) / W
+        if (i !== sy * W + sx && goal(x, y)) {
+          const out: { x: number; y: number }[] = []
+          for (let c = i; c !== -1; c = from[c]) out.push({ x: c % W, y: Math.floor(c / W) })
+          return out.reverse()
+        }
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx
+          const ny = y + dy
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H || !open(nx, ny)) continue
+          const ni = ny * W + nx
+          // existing roads are cheap to join; ordinary ground varies a lot, which is what makes the way wind
+          let cost = isRoad(nx, ny) ? roadCost : 0.7 + 3.4 * ground(nx, ny)
+          // a footpath does not run hard along a road or the wall of a house: it keeps a little off both
+          if (!isRoad(nx, ny)) {
+            for (const [ex, ey] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+              const q = this.tiles[ny + ey]?.[nx + ex]
+              if (q && (q.type === TileType.BUILDING || (q.type === TileType.ROAD && !q.cobble))) cost += 1.6
+            }
+          }
+          const nd = d + cost
+          if (nd < dist[ni]) {
+            dist[ni] = nd
+            from[ni] = i
+            push(nd, ni)
+          }
+        }
+      }
+      return null
+    }
+    const lay = (path: { x: number; y: number }[]): void => {
+      for (const { x, y } of path) {
+        const t = this.tiles[y][x]
+        if (t.type === TileType.ROAD) continue
+        this.tiles[y][x] = { type: TileType.ROAD, walkable: true, cobble: true }
+      }
+    }
+
+    const closed = Array.from(this.buildings.values()).filter((b) => isClosedBuilding(b))
+    const all = Array.from(this.buildings.values())
+    const hubs = all.filter((b) => [BuildingType.CHURCH, BuildingType.TAVERN, BuildingType.MARKET, BuildingType.MANOR, BuildingType.PIER, BuildingType.TOWN_SQUARE, BuildingType.GUARDHOUSE].includes(b.type))
+    const centre = (b: Building): { x: number; y: number } => ({ x: b.position.x + b.size.x / 2, y: b.position.y + b.size.y / 2 })
+    for (const b of closed) {
+      const d = doorOf(b)
+      // from the door to the nearest road
+      roadCost = 0.35
+      const toRoad = route(d.ax, d.ay, (x, y) => isRoad(x, y))
+      if (toRoad && toRoad.length > 1) lay(toRoad.slice(0, -1))
+      // and from most homes and shops across the ground to somewhere people go: the church, the inn, the pier...
+      // Walking along a road earns nothing here (the road is already there), so these cut across the grass.
+      if (b.type === BuildingType.HOME || b.type === BuildingType.SHOP || b.type === BuildingType.CARPENTER_WORKSHOP || b.type === BuildingType.APOTHECARY) {
+        if (Math.random() < 0.6) {
+          const me = centre(b)
+          // somewhere across the block, not next door: those are the shortcuts people wear into the grass
+          const near = hubs.filter((h) => h.id !== b.id && Math.hypot(centre(h).x - me.x, centre(h).y - me.y) >= 9).sort((p, q) => Math.hypot(centre(p).x - me.x, centre(p).y - me.y) - Math.hypot(centre(q).x - me.x, centre(q).y - me.y))
+          const hub = near[Math.floor(Math.random() * Math.min(3, near.length))]
+          if (!hub) continue
+          const hd = doorOf(hub)
+          roadCost = 3
+          const link = route(d.ax, d.ay, (x, y) => Math.abs(x - hd.ax) + Math.abs(y - hd.ay) <= 1)
+          if (link) lay(link)
+        }
+      }
+    }
+  }
+
   public ensureDoorAccess(): void {
     for (const b of this.buildings.values()) {
       if (!isClosedBuilding(b)) continue
