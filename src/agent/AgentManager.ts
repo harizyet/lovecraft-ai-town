@@ -572,6 +572,10 @@ export class AgentManager {
     return this.narrativeSystem.getVisualState()
   }
 
+  public retryIllustration(momentId: string): boolean {
+    return this.storySystem.retryIllustration(momentId)
+  }
+
   public setIllustrator(fn: ((shot: IllustrationShot) => Promise<string | null>) | null): void {
     this.illustrator = fn
   }

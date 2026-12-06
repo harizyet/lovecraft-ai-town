@@ -1,5 +1,6 @@
 import { StoryMoment } from '@/types'
 import { CHRONICLE_ILLUSTRATION_EVENT, chronicleImages } from './ChronicleImages'
+import { getActiveRenderer } from './Renderer'
 
 export class StoryLogPanel {
   private container: HTMLDivElement
@@ -45,6 +46,10 @@ export class StoryLogPanel {
     this.list = this.container.querySelector<HTMLDivElement>('#story-log-list')!
     this.container.querySelector<HTMLButtonElement>('#story-log-close')!.addEventListener('click', () => this.hide())
     window.addEventListener('debug-toggle-story-log', () => this.toggle())
+    this.list.addEventListener('click', (event) => {
+      const button = (event.target as HTMLElement).closest<HTMLElement>('[data-retry-picture]')
+      if (button?.dataset.retryPicture) window.dispatchEvent(new CustomEvent('debug-retry-illustration', { detail: { id: button.dataset.retryPicture } }))
+    })
     window.addEventListener(CHRONICLE_ILLUSTRATION_EVENT, () => { if (this.visible) this.render(this.lastMoments) })
     document.body.appendChild(this.container)
   }
@@ -98,7 +103,13 @@ export class StoryLogPanel {
   private renderFigure(moment: StoryMoment): string {
     const ill = moment.illustration
     const src = chronicleImages.get(moment.id)
-    if (!ill || ill.status !== 'ready' || !src) return ''
+    if (ill?.status === 'pending') return `<div style="margin:8px 0 4px;font-style:italic;font-size:11px;color:#8b8466;">The photographer is developing the plate…</div>`
+    if (!ill || ill.status !== 'ready' || !src) {
+      // no picture: say so, and let the player ask for one (the 3D view is what takes them)
+      if (getActiveRenderer() !== '3d') return ''
+      const why = ill?.reason ? ` (${this.escapeHtml(ill.reason)})` : ''
+      return `<div style="margin:8px 0 4px;font-size:11px;color:#8b8466;">No picture was taken for this story${why}. <button data-retry-picture="${this.escapeHtml(moment.id)}" style="margin-left:6px;padding:2px 10px;cursor:pointer;border:1px solid #5a6b4f;border-radius:3px;background:#2a3222;color:#d8d2c0;font:inherit;">Take picture</button></div>`
+    }
     return `<figure style="margin:8px 0 4px;"><img alt="${this.escapeHtml(ill.caption)}" src="${src}" style="display:block;width:100%;max-width:440px;height:auto;border:1px solid #5a4a30;box-shadow:0 2px 8px rgba(0,0,0,.55);"><figcaption style="margin-top:4px;font-style:italic;font-size:11px;color:#a89f82;max-width:440px;">${this.escapeHtml(ill.caption)}</figcaption></figure>`
   }
 

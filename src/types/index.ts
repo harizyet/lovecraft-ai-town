@@ -605,6 +605,7 @@ export interface StoryMoment {
   illustration?: {
     status: 'pending' | 'ready' | 'failed'
     caption: string
+    reason?: string // why no picture was made, for a failed one
   }
 }
 

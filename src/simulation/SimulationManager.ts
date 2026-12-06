@@ -397,6 +397,11 @@ export class SimulationManager {
   private static readonly MIN_THROTTLE = 0.1
 
   private setupDebugControls(): void {
+    window.addEventListener('debug-retry-illustration', (event) => {
+      const id = (event as CustomEvent<{ id?: string }>).detail?.id
+      if (id) this.agentManager?.retryIllustration(id)
+    })
+
     window.addEventListener('debug-pause', () => {
       this.togglePaused()
     })

@@ -268,11 +268,19 @@ export class Renderer3D implements GameRenderer {
   // normal view is set up, so the player's view is untouched (the normal frame re-applies everything).
   captureShot(shot: IllustrationShot): Promise<string | null> {
     return new Promise((resolve) => {
-      const entry = { shot, resolve: (url: string | null) => { clearTimeout(timer); resolve(url) } }
+      const entry = { shot, resolve: (url: string | null) => { clearTimeout(timer); clearTimeout(nudge); resolve(url) } }
       const timer = window.setTimeout(() => {
         this.captureQueue = this.captureQueue.filter((q) => q !== entry)
         resolve(null)
       }, 20000)
+      // The shot is normally taken at the start of the next frame. A browser that is not running frames (a
+      // background tab, a minimised window) would otherwise never take it, so if it is still waiting after a
+      // moment it is taken straight away: WebGL renders fine without a frame being requested.
+      const nudge = window.setTimeout(() => {
+        if (!this.captureQueue.includes(entry)) return
+        this.captureQueue = this.captureQueue.filter((q) => q !== entry)
+        this.runCapture(entry, performance.now() / 1000)
+      }, 1500)
       this.captureQueue.push(entry)
     })
   }
