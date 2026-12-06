@@ -412,11 +412,13 @@ export class AudioManager {
     // the days, and it falls back only very slowly, so the score keeps getting worse.
     let story = Math.min(1,
       s.corruption * 0.55 + deaths * 0.5 + Math.min(0.3, s.madCount * 0.1)
-      + (s.demon ? 0.3 : 0) + (s.crisis ? 0.08 : 0) + Math.min(0.12, s.day * 0.008))
+      + (s.demon ? 0.3 : 0) + (s.crisis ? 0.05 : 0) + Math.min(0.1, Math.max(0, s.day - 2) * 0.006))
     // A turned church is a drastic change to the world: from then on the score is never lighter than this.
     if (s.churchConverted) story = Math.max(story, 0.62)
     this.conv += ((s.churchConverted ? 1 : 0) - this.conv) * (s.churchConverted ? 0.22 : 0.02)
-    this.dread += story > this.dread ? (story - this.dread) * 0.05 : (story - this.dread) * 0.004
+    // Slow to rise (about forty seconds to take hold, since this runs four times a second): the music
+    // must not turn the moment something stirs, only as the world really goes bad.
+    this.dread += story > this.dread ? (story - this.dread) * 0.006 : (story - this.dread) * 0.004
     // The mood of the moment: a smaller, quicker swing that never adds dissonance.
     const mood = (s.weather === 'storm' ? 0.4 : s.weather === 'rain' ? 0.15 : 0) + (night ? 0.25 : 0)
     this.tension += (mood - this.tension) * 0.1

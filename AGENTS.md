@@ -522,3 +522,6 @@ Camps lean, they don't bind. Crisis votes: camp stance gives p=0.72/0.28 (not 0.
 
 ### Roads are tarmac
 `TileType.ROAD` tiles are drawn (and widened: each road tile spreads 0.32 tile onto the verge on sides with no road beside it, so a car fits in a lane) with `asphaltTextures()` (`PathTextures.ts`): dark grey asphalt with aggregate chips and patched areas, smooth and low-bump, with a faded dashed white centre line on straight stretches (not at junctions; built in `Terrain` from `roadAt` neighbours, following the road's bends). `TileType.PATH` stays packed earth, so roads and paths read differently. The cobble generator is kept in `PathTextures.ts` but no longer used.
+
+### Music dread is gradual
+`AudioSample.corruption` is the spread of corruption (sum of tile values / 160, capped at 1), not the worst single tile; one nightmare-struck tile used to push dread to ~0.55 at once. `dread` rises at 0.6% of the gap per 250 ms tick (about forty seconds to take hold), the day term starts only after day 2, and a crisis adds 0.05. Dissonance thresholds are unchanged (wrong notes and dark chords from d>0.3, dissonant saw from d>0.25), so a fresh village plays clean jazz until corruption has really spread. A church conversion still sets dread to at least 0.62 immediately.
