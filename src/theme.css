@@ -136,10 +136,6 @@ body {
   color: var(--paper) !important;
   border: 1px solid var(--brass-dim) !important;
 }
-#sim-controls-panel button#debug-refresh-agents {
-  background: #3c4a58 !important;
-  color: var(--paper) !important;
-}
 #sim-controls-panel button#debug-reset-village {
   background: var(--oxblood) !important;
   color: #f4e3d6 !important;
