@@ -245,7 +245,6 @@ export class DebugOverlay {
         <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
           <button id="debug-pause" style="padding:4px 12px;background:#4ecdc4;border:none;color:#000;cursor:pointer;border-radius:3px;">Pause</button>
           <button id="debug-speed" style="padding:4px 12px;background:#555;border:none;color:#fff;cursor:pointer;border-radius:3px;">Speed: 1x</button>
-          <button id="debug-reset-village" style="padding:4px 12px;background:#b71c1c;border:none;color:#fff;cursor:pointer;border-radius:3px;">Reset Village State</button>
           <button id="debug-story-log" style="padding:4px 12px;background:#5a6b4f;border:none;color:#e8e4d0;cursor:pointer;border-radius:3px;">Village Chronicle</button>
           <button id="debug-gazette" data-sfx="chronicle" style="padding:4px 12px;background:#8a7c5c;border:none;color:#1d170e;cursor:pointer;border-radius:3px;">Gazette</button>
           <button id="debug-options" data-sfx="open" style="padding:4px 12px;background:#6d5d32;border:none;color:#fff;cursor:pointer;border-radius:3px;">Options</button>
@@ -277,7 +276,6 @@ export class DebugOverlay {
     panel.querySelector<HTMLButtonElement>('#debug-options')?.addEventListener('click', () => openOptions())
     const pauseBtn = panel.querySelector<HTMLButtonElement>('#debug-pause')
     const speedBtn = panel.querySelector<HTMLButtonElement>('#debug-speed')
-    const resetVillageBtn = panel.querySelector<HTMLButtonElement>('#debug-reset-village')
     const storyLogBtn = panel.querySelector<HTMLButtonElement>('#debug-story-log')
     panel.querySelector<HTMLButtonElement>('#debug-gazette')?.addEventListener('click', () => window.dispatchEvent(new CustomEvent('debug-toggle-gazette')))
     storyLogBtn?.addEventListener('click', () => {
@@ -354,10 +352,6 @@ export class DebugOverlay {
       )
     })
 
-    resetVillageBtn?.addEventListener('click', () => {
-      if (!window.confirm('Reset the entire village? This permanently clears the saved world, agents, rumours, and events.')) return
-      window.dispatchEvent(new CustomEvent('debug-reset-village'))
-    })
 
     return panel
   }
