@@ -425,6 +425,8 @@ The event queues an LLM reaction for affected agents
 
 - **Sheltering and door loops** (`ScheduleSystem`): in a storm, `enforceWeatherSafety` sends outdoor villagers to the nearest indoor building with a `move` block flagged `stormShelter`, which holds until the storm has passed (it used to end on arrival, so the schedule sent them out again and the storm sent them back in). `breakDoorLoops` is a general guard: six door crossings within 30 game minutes marks a villager, and the next time they are inside their block is replaced by a 45-minute `idle`.
 
+- **Load throttle** (`SimulationManager.updateLoadThrottle`): the clock factor follows the number of villagers waiting for the model, checked every 250 ms. Over the request pool it cuts the clock at once in proportion (at most by half per check, floor 0.1); at or under half the pool it wins the clock back by 0.04 per check; in between it holds. Changing the speed up is a ramp, not a step: the lived speed is kept (`livedSpeed / requestedSpeed`) and the loop earns the extra speed back as the model keeps up. `?autothrottle=0` turns it off.
+
 ### Madness Subsystem (`MadnessSystem.ts`)
 - Once a minute, anyone in the open within 10 tiles of a living Entity breaks: sanity goes to 0 and the insanity is permanent, but how is a **d10** roll: 1 amnesia, 2 catatonia, 3 hysteria, 4 terror, 5 mania, 6 paranoia, 7 homicidal rage, 8 worship frenzy, 9 despair, 10 hallucination.
 - The result is stored on `AgentState.madness` (kind, roll, label), logged, shown as a tag on the agent card and injected into the LLM prompt via the entry's `prompt`.
