@@ -5,7 +5,9 @@ import { glowTexture, groundHeight } from './util'
 // snow, dust, spores or wisps, circling crows, and a tint for the fog and the light. The ground,
 // water and villagers are dressed by Terrain and Agents; this is the air.
 
-export type WorldEventKind = 'famine' | 'drought' | 'plague' | 'harsh_winter' | 'omen' | 'bountiful_harvest'
+export type WorldEventKind =
+  | 'famine' | 'drought' | 'plague' | 'harsh_winter' | 'omen' | 'bountiful_harvest'
+  | 'shared_dreams' | 'the_stranger' | 'the_gate' | 'the_colour' | 'wrong_mind' | 'tide_pact'
 
 export interface EventLook {
   kind: WorldEventKind | null
@@ -35,6 +37,12 @@ const CONFIG: Record<WorldEventKind, Config> = {
   plague: { fog: 0x6f8a58, fogMul: 1.7, sun: 0xc8e0a0, sunMul: 0.8, hemi: 0x7fa070, crows: 0, glow: { color: 0x9acb5a, size: 0.18, rise: 0.15, count: 450 } },
   harsh_winter: { fog: 0xb8c8d8, fogMul: 1.4, sun: 0xd8e4f4, sunMul: 0.85, hemi: 0xa8bce0, crows: 0, snow: true },
   omen: { fog: 0x3a2a55, fogMul: 1.2, sun: 0x9a90e0, sunMul: 0.85, hemi: 0x5a4a98, crows: 6, glow: { color: 0x6affd0, size: 0.5, rise: 0.05, count: 90 } },
+  shared_dreams: { fog: 0x1f3a46, fogMul: 1.5, sun: 0x7fb0c0, sunMul: 0.75, hemi: 0x40607a, crows: 0, glow: { color: 0x66ffcc, size: 0.3, rise: 0.08, count: 160 } },
+  the_stranger: { fog: 0x2a2226, fogMul: 1.2, sun: 0xc0a890, sunMul: 0.8, hemi: 0x6a5a58, crows: 3 },
+  the_gate: { fog: 0x2b2060, fogMul: 1.3, sun: 0xb0a0ff, sunMul: 0.85, hemi: 0x6050c0, crows: 0, glow: { color: 0xaa88ff, size: 0.35, rise: 0.02, count: 220 } },
+  the_colour: { fog: 0x5a2a66, fogMul: 1.5, sun: 0xffa0e8, sunMul: 0.8, hemi: 0x9a50a0, crows: 0, glow: { color: 0xff4fd0, size: 0.22, rise: 0.3, count: 300 } },
+  wrong_mind: { fog: 0x8a8a8a, fogMul: 1.1, sun: 0xe0e0f0, sunMul: 0.9, hemi: 0x909098, crows: 0 },
+  tide_pact: { fog: 0x3a6a60, fogMul: 1.5, sun: 0x90d8c0, sunMul: 0.85, hemi: 0x4a8878, crows: 0, glow: { color: 0x7affc8, size: 0.2, rise: 0.12, count: 200 } },
   bountiful_harvest: { fog: 0xe8d9a8, fogMul: 0.85, sun: 0xffd890, sunMul: 1.15, hemi: 0xf0d8a0, crows: 0, glow: { color: 0xffd05a, size: 0.14, rise: 0.4, count: 380 } },
 }
 
@@ -73,12 +81,22 @@ export class EventVisuals {
   private crows = new THREE.Group()
   private crowPhase: number[] = []
   private primed = new Set<Field>()
+  // A column of light over the place the Colour fell, or the Gate stands.
+  private pillar: THREE.Mesh
+  private site: { x: number; y: number } | undefined
 
   constructor(scene: THREE.Scene, lowPower: boolean) {
     this.snow = new Field(lowPower ? 700 : 1600, 0.16, 0xffffff, false)
     this.dust = new Field(lowPower ? 300 : 700, 0.22, 0xcdb27a, false)
     this.glow = new Field(lowPower ? 250 : 500, 0.16, 0xffffff, true)
     scene.add(this.snow.points, this.dust.points, this.glow.points, this.crows)
+    this.pillar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.5, 1.0, 22, 20, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xff4fd0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })
+    )
+    this.pillar.visible = false
+    this.pillar.frustumCulled = false
+    scene.add(this.pillar)
     const mat = new THREE.MeshBasicMaterial({ color: 0x0b0a0c, side: THREE.DoubleSide, transparent: true, opacity: 0, fog: false })
     for (let i = 0; i < 12; i++) {
       const bird = new THREE.Group()
@@ -93,9 +111,10 @@ export class EventVisuals {
     }
   }
 
-  setEvent(kind: WorldEventKind | null, level: number): void {
+  setEvent(kind: WorldEventKind | null, level: number, site?: { x: number; y: number }): void {
     this.targetKind = kind
     this.targetLevel = kind ? level : 0
+    this.site = site
   }
 
   update(dt: number, t: number, focus: THREE.Vector3, extent: number): void {
@@ -108,6 +127,7 @@ export class EventVisuals {
       L.level = Math.max(0, L.level)
       for (const f of [this.snow, this.dust, this.glow]) f.points.visible = false
       this.crows.visible = false
+      this.pillar.visible = false
       L.fogMul = 1
       L.sunMul = 1
       L.sunTint.copy(WHITE)
@@ -159,6 +179,21 @@ export class EventVisuals {
       m.size = c.glow.size
     }
     run(this.glow, !!c.glow, 0.85 * L.level, c.glow?.rise ?? 0, 0.1)
+
+    // the column of light over the Colour or the Gate
+    const showPillar = (L.kind === 'the_colour' || L.kind === 'the_gate') && !!this.site
+    this.pillar.visible = showPillar
+    if (showPillar && this.site) {
+      const colour = L.kind === 'the_colour'
+      const px = this.site.x + 0.5
+      const pz = this.site.y + 0.5
+      this.pillar.position.set(px, groundHeight(px, pz) + 11, pz)
+      const mat = this.pillar.material as THREE.MeshBasicMaterial
+      mat.color.setHex(colour ? 0xff4fd0 : 0xa78bff)
+      mat.opacity = L.level * (0.2 + Math.sin(t * (colour ? 1.7 : 0.9)) * 0.07)
+      this.pillar.scale.set(colour ? 1 : 1.6, 1, colour ? 1 : 1.6)
+      this.pillar.rotation.y = t * 0.4
+    }
 
     // crows wheeling over the village
     this.crows.visible = c.crows > 0

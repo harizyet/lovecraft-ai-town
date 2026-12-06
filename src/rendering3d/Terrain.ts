@@ -974,9 +974,11 @@ export class Terrain {
     this.appliedEv = `${kind}:${k.toFixed(2)}`
     const LAND: Record<string, [number, number, number]> = {
       famine: [0.9, 0.88, 0.8], drought: [1.35, 1.2, 0.72], plague: [0.82, 1.0, 0.72], harsh_winter: [0.95, 1.0, 1.12], omen: [0.85, 0.85, 1.0], bountiful_harvest: [1.15, 1.1, 0.78],
+      shared_dreams: [0.85, 0.97, 1.02], the_stranger: [0.92, 0.9, 0.9], the_gate: [0.95, 0.9, 1.1], the_colour: [1.12, 0.82, 1.18], wrong_mind: [0.96, 0.96, 0.98], tide_pact: [0.86, 1.0, 0.96],
     }
     const TREE: Record<string, [number, number, number]> = {
       famine: [1.0, 0.9, 0.8], drought: [1.3, 1.0, 0.6], plague: [0.85, 1.05, 0.7], harsh_winter: [1.25, 1.3, 1.4], omen: [0.9, 0.9, 1.1], bountiful_harvest: [1.1, 1.0, 0.8],
+      shared_dreams: [0.85, 1.0, 1.05], the_stranger: [0.92, 0.9, 0.9], the_gate: [0.95, 0.9, 1.15], the_colour: [1.15, 0.78, 1.25], wrong_mind: [0.96, 0.96, 0.98], tide_pact: [0.85, 1.05, 0.95],
     }
     const mix = (table: Record<string, [number, number, number]>): [number, number, number] => {
       const m = kind ? table[kind] : undefined
@@ -988,7 +990,7 @@ export class Terrain {
     this.landMat?.color.setRGB((1 - cl * 0.22) * lm[0] * dry, (1 - cl * 0.3) * lm[1] * dry, (1 - cl * 0.2) * lm[2] * dry)
     const tm = mix(TREE)
     for (const m of this.liveMats) m.color.setRGB((1 - cl * 0.62) * tm[0] * dry, (1 - cl * 0.66) * tm[1] * dry, (1 - cl * 0.6) * tm[2] * dry)
-    const WATER: Record<string, number> = { famine: 0x4a5a58, drought: 0x77683a, plague: 0x4f6a35, harsh_winter: 0xd5e6ef, omen: 0x23324a }
+    const WATER: Record<string, number> = { famine: 0x4a5a58, drought: 0x77683a, plague: 0x4f6a35, harsh_winter: 0xd5e6ef, omen: 0x23324a, shared_dreams: 0x1d3a3a, the_gate: 0x2a2a60, the_colour: 0x7a2a8a, tide_pact: 0x2f6b55 }
     const ink = new THREE.Color(0x150a1e)
     const tint = new THREE.Color()
     for (const m of this.waterMats) {

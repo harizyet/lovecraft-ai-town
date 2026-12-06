@@ -783,6 +783,23 @@ export interface AgentState {
     isNightmare: boolean
     plantedAtMinute: number
   }
+  // The Wrong Mind (a Yith-style world event): another mind is wearing this villager for a few days.
+  // Everything needed to give them back afterwards is kept here.
+  displaced?: {
+    sinceMinute: number
+    untilDay: number
+    originalJob: string | undefined
+    originalPersonality: { curiosity: number; caution: number; friendliness: number }
+    originalRelationships: AgentRelationship[]
+  }
+  // The Tide's Bargain (a Dagon-style pact): the slow change into something of the deep. Permanent.
+  transformation?: {
+    stage: 1 | 2 | 3
+    sinceMinute: number
+    stageSinceMinute: number
+  }
+  // Bumped whenever a villager is moved by something other than walking, so the 3D view snaps to the new place.
+  warpCount?: number
   lastDeath?: {
     witnessIds: string[]
     courtSessionId?: string

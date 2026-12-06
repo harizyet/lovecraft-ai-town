@@ -113,6 +113,7 @@ export class AgentView {
   sickTint = false
   wasClosed = false // was inside a closed building last frame
   exiting = 0 // seconds left of coming out through a door
+  warpSeen = -1
   doorStage = 0 // 0 = heading for the front of the house, 1 = at the front and stepping to the door
   x = 0
   z = 0
@@ -153,7 +154,7 @@ export class AgentView {
 
   // (Re)build the figure when its look-defining state changes.
   setLook(agent: AgentState, job: string | undefined): void {
-    const kind = `${agent.demon ? 'D' : agent.alive ? 'A' : 'X'}|${job ?? ''}|${agent.outsider?.kind ?? ''}`
+    const kind = `${agent.demon ? 'D' : agent.alive ? 'A' : 'X'}|${job ?? ''}|${agent.outsider?.kind ?? ''}|${agent.transformation?.stage ?? 0}`
     if (kind === this.kind) return
     this.kind = kind
     this.body.clear()
@@ -170,8 +171,12 @@ export class AgentView {
     const h = hashString(agent.name)
     const outsiderJob = agent.outsider?.kind === 'investigator' ? 'Investigator' : agent.outsider?.kind === 'examiner' ? 'Examiner' : undefined
     const outfit: Outfit = (job && JOB_OUTFITS[job]) || (outsiderJob && JOB_OUTFITS[outsiderJob]) || this.civilian(h)
-    const coatColor = outfit.coat ?? COAT_COLORS[h % COAT_COLORS.length]
+    let coatColor = outfit.coat ?? COAT_COLORS[h % COAT_COLORS.length]
+    // salt-stained and damp: the coat takes on the sea's colour as the change goes on
+    if (agent.transformation) coatColor = new THREE.Color(coatColor).lerp(new THREE.Color(0x4d8a7a), 0.18 * agent.transformation.stage).getHex()
     const skin = mat(SKIN[(h >>> 3) % SKIN.length])
+    // the tide's change: the skin goes cold and green-grey, a little more at each stage
+    if (agent.transformation) skin.color.lerp(new THREE.Color(0x5f9a86), 0.35 + agent.transformation.stage * 0.2)
     const trouser = mat(tint(coatColor, 0.55))
     const s = outfit.scale ?? 1
     this.body.scale.setScalar(1.45 * s)
@@ -735,6 +740,7 @@ export class AgentsLayer {
         else if (event.kind === 'harsh_winter') shiver = lvl
         else if (event.kind === 'omen') ill = 0.3 * lvl
       }
+      if (agent.transformation) ill = Math.max(ill, 0.12 * agent.transformation.stage)
       view.ill += (ill - view.ill) * Math.min(1, dt * 1.5)
       view.shiver += (shiver - view.shiver) * Math.min(1, dt * 1.5)
       view.setEmotion(agent.emotionalState)
@@ -821,7 +827,10 @@ export class AgentsLayer {
         // only while someone is actually passing through, not for those settled inside
         if (nearDoor < 1.1 && (view.exiting > 0 || view.inside < 0.9)) door.open = 1
       }
-      view.animate(tx, tz, dt, t, false, limit)
+      // moved by something other than walking (the Gate): jump, do not glide
+      const warped = (agent.warpCount ?? 0) !== view.warpSeen
+      view.warpSeen = agent.warpCount ?? 0
+      view.animate(tx, tz, dt, t, warped, limit)
       view.setInside(shrink, dt)
       view.setSelected(agent.id === selectedId && view.inside < 0.5, t)
       // after dark everyone out of doors carries a light

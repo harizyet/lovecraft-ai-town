@@ -116,6 +116,8 @@ export interface SystemDeps {
   // Instantly saturates every tile on the map to full (1.0) corruption --
   // used when the bound Demon manifests, whose arrival should read as a
   // total, map-wide shock rather than the usual slow radial spread.
+  setCorruptionAnomaly(id: string, x: number, y: number, radius: number, intensity: number, name: string): void
+  clearCorruptionAnomaly(id: string): void
   saturateMapCorruption(): void
 
   // Break a villager who has seen the Entity: sanity to zero plus a d10 roll on the madness table.

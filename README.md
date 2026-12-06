@@ -75,6 +75,13 @@ Inspired by the research paper [Generative Agents: Interactive Simulacra of Huma
 
 ### 📰 World Events & Faction Intrigue
 * **The narrative director** advances the story on its own. Every few days a calamity or a stroke of fortune befalls the village — **famine, drought, plague, harsh winter, an omen, or a bountiful harvest** — and the assembly votes on how to meet it. Passing or rejecting the proposal changes village-wide conditions (hunger and energy rates, passive healing, HP and sanity drain) and has visible effects on the world.
+* **The Mythos events** — As the village falls (corruption, deaths, cults, days), stranger events join the pool, each borrowed from a figure of the Mythos and built from systems the village already has. They arrive on their own and need no hand from the player:
+  * **The Same Dream** *(Cthulhu)* — every sleeper dreams the same drowned city, night after night. If the assembly does not keep a vigil, the most shaken dreamers wake as believers and join a cult (an existing one, or a new Congregation of the Sleeper).
+  * **The Stranger in the Black Coat** *(Nyarlathotep)* — a charming visitor whispers rumours, starts quarrels and rallies camps against each other; if he is not turned out, the Gentry and Commons are left permanently estranged.
+  * **The Open Place** *(Yog-Sothoth)* — space and time slip: villagers are found far from where they were, hours older, the weather flickers, and a violet column of light marks the spot.
+  * **The Colour in the Field** *(the Colour out of Space)* — a stone falls on the farm and a magenta decay spreads out from it, sickening everyone nearby and, left alone, permanently blighting the land.
+  * **The Wrong Mind** *(the Great Race of Yith)* — one villager wakes as someone else: a new trade, no memory of their neighbours, strange questions. Days later they are themselves again, remembering nothing.
+  * **The Tide's Bargain** *(Dagon)* — the nets fill and every table is laden. If the village accepts, the pact is permanent: every couple of days another villager changes (cold green skin, sea-stained coat, drawn to the water at night), up to two in five.
 * **Faction plots** — Every couple of days the most ambitious member of the Gentry or the Commons schemes against the rival camp: **smearing** a respected rival with a rumour, **sabotaging** their trade, or **rigging** the next vote by binding their camp to vote as a bloc.
 * **LLM-written, template-backed** — The game fixes the mechanics; the LLM (guided JSON) writes the story around them, and plain templates stand in when it is unavailable.
 * **Healthy villagers** — Fed and rested villagers slowly regenerate, hunger signs are scaled by the current food situation, and meals come from the tavern, market or farm, so HP and starvation no longer spiral inevitably into death.
@@ -194,6 +201,7 @@ ai-town/
 │   │       ├── JusticeSystem.ts       # Resolution courts: defense, votes, verdicts
 │   │       ├── PoliticalSystem.ts     # Gentry/Commons camps, policy votes, Alderman, bribery
 │   │       ├── NarrativeSystem.ts     # World events (famine, drought...) and faction plots
+│   │       ├── MythosEvents.ts        # The Mythos events: shared dreams, the Stranger, the Gate, the Colour, the Wrong Mind, the Tide's Bargain
 │   │       ├── MadnessSystem.ts       # The d10 madness table for those who see the Entity
 │   │       ├── ScheduleSystem.ts      # Daily plans, activity blocks, idle/weather/exhaustion handling
 │   │       ├── DecisionEngine.ts      # LLM decision queue & the action dispatcher

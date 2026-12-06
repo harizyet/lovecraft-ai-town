@@ -96,7 +96,7 @@ export interface TownSceneSimulationState {
   rumourExtremeBeliefProbability: number
   relicPlacementPreview?: { x: number; y: number }
   // The world event in force (famine, drought...), for the 3D view to dress the world.
-  worldEvent?: { kind: string; level: number } | null
+  worldEvent?: { kind: string; level: number; site?: { x: number; y: number } } | null
 }
 
 interface RenderSnapshot {
