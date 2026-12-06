@@ -75,11 +75,13 @@ export class NewsDesk {
   }
 
   private council(event: SimulationEvent): void {
+    const ballot = (event.worldStateDelta as { ballot?: string } | undefined)?.ballot
     this.deps.story.queueArticle(
       'news',
       'news_council',
       'The village assembly',
-      `The assembly met and decided (${event.outcome}): ${event.description}`,
+      `The assembly met and decided (${event.outcome}): ${event.description}` +
+        (ballot ? `\n${ballot}\nQuote the speakers above, for and against, by name and exactly as given, and report the count.` : ''),
       event.agentId,
       event.id
     )
