@@ -245,6 +245,7 @@ export class DebugOverlay {
         <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
           <button id="debug-pause" style="padding:4px 12px;background:#4ecdc4;border:none;color:#000;cursor:pointer;border-radius:3px;">Pause</button>
           <button id="debug-speed" style="padding:4px 12px;background:#555;border:none;color:#fff;cursor:pointer;border-radius:3px;">Speed: 1x</button>
+           <button id="debug-unstick" title="Break a stuck queue: cancel waiting requests and have waiting villagers carry on by habit" style="padding:4px 12px;background:#6b4a1d;border:none;color:#fff;cursor:pointer;border-radius:3px;">Unstick</button>
           <button id="debug-refresh-agents" style="padding:4px 12px;background:#1565c0;border:none;color:#fff;cursor:pointer;border-radius:3px;">Refresh Agents</button>
           <button id="debug-reset-village" style="padding:4px 12px;background:#b71c1c;border:none;color:#fff;cursor:pointer;border-radius:3px;">Reset Village State</button>
           <button id="debug-story-log" style="padding:4px 12px;background:#5a6b4f;border:none;color:#e8e4d0;cursor:pointer;border-radius:3px;">Village Chronicle</button>
@@ -282,6 +283,7 @@ export class DebugOverlay {
     const resetVillageBtn = panel.querySelector<HTMLButtonElement>('#debug-reset-village')
     const refreshAgentsBtn = panel.querySelector<HTMLButtonElement>('#debug-refresh-agents')
     const storyLogBtn = panel.querySelector<HTMLButtonElement>('#debug-story-log')
+    panel.querySelector<HTMLButtonElement>('#debug-unstick')?.addEventListener('click', () => window.dispatchEvent(new CustomEvent('debug-unstick')))
     panel.querySelector<HTMLButtonElement>('#debug-gazette')?.addEventListener('click', () => window.dispatchEvent(new CustomEvent('debug-toggle-gazette')))
     storyLogBtn?.addEventListener('click', () => {
       window.dispatchEvent(new CustomEvent('debug-toggle-story-log'))
