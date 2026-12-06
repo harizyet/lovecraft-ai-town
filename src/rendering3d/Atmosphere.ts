@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { DayNightCycle, TileType, WeatherCondition } from '@/types'
+import { BuildingType, DayNightCycle, TileType, WeatherCondition } from '@/types'
 import { World } from '@/world/World'
 import { BuildCtx, createWallTextures } from './Buildings'
 import { glowTexture, mat, tileType, roadWarp, groundHeight } from './util'
@@ -214,6 +214,24 @@ export class Atmosphere {
         glow.renderOrder = 2
         this.lampGroup.add(glow)
         this.lamps.push({ x: lx, z: lz, y: gy, glow, lamp: lampBody })
+      }
+    }
+    // The posts in the town square (modelled with the square, see Buildings) join the street lamps:
+    // the same ground glow, and the same pool of real lights for whichever are nearest the camera.
+    for (const b of this.world.buildings.values()) {
+      if (b.type !== BuildingType.TOWN_SQUARE) continue
+      const W = b.size.x
+      const D = b.size.y
+      const cx = b.position.x + W / 2
+      const cz = b.position.y + D / 2
+      const baseY = groundHeight(cx, cz)
+      for (const [dx, dz] of [[-W / 2 + 0.5, -D / 2 + 0.5], [W / 2 - 0.5, -D / 2 + 0.5], [-W / 2 + 0.5, D / 2 - 0.5], [W / 2 - 0.5, D / 2 - 0.5]]) {
+        const glow = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 4.2), this.lampMat)
+        glow.rotation.x = -Math.PI / 2
+        glow.position.set(cx + dx, baseY + 0.1, cz + dz)
+        glow.renderOrder = 2
+        this.lampGroup.add(glow)
+        this.lamps.push({ x: cx + dx, z: cz + dz, y: baseY - 0.1, glow, lamp: glow })
       }
     }
     for (let i = 0; i < lightCount; i++) {
