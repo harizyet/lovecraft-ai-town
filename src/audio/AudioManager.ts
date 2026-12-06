@@ -43,15 +43,28 @@ const PROGRESSION: number[][] = [
   [-2, 5, 10, 14],  // G  D  G  B
 ]
 const SCALE = [0, 2, 3, 5, 7, 8, 10] // natural minor degrees
-// The band plays a 1920s turnaround in C: Dm9 | G13 | Cmaj7 | A7. Semitones above C.
-interface JazzChord { bass: number[]; comp: number[] }
+// A 1940s swing band on "rhythm changes" in Bb: two beats to a chord, eight chords to the cycle.
+// Semitones above C (bass: pitch classes for the two walking notes; comp: piano and horn voicing above C3).
+interface JazzChord { bass: [number, number]; comp: number[] }
 const JAZZ: JazzChord[] = [
-  { bass: [2, 5, 9, 0], comp: [5, 9, 12, 16] },      // Dm9 (F A C E)
-  { bass: [7, 11, 2, 5], comp: [11, 14, 17, 21] },   // G13 (B D F A)
-  { bass: [0, 4, 7, 11], comp: [4, 7, 11, 14] },     // Cmaj9 (E G B D)
-  { bass: [9, 1, 4, 7], comp: [13, 16, 19, 22] },    // A7 (C# E G Bb)
+  { bass: [10, 2], comp: [2, 5, 7, 12] },     // Bb6   (D F G C)
+  { bass: [7, 11], comp: [5, 11, 14, 16] },   // G7    (F B D E)
+  { bass: [0, 3], comp: [3, 7, 10, 14] },     // Cm7   (Eb G Bb D)
+  { bass: [5, 9], comp: [3, 9, 12, 15] },     // F7    (Eb A C Eb)
+  { bass: [2, 5], comp: [5, 9, 12, 16] },     // Dm7   (F A C E)
+  { bass: [7, 11], comp: [5, 11, 14, 16] },   // G7
+  { bass: [0, 3], comp: [3, 7, 10, 14] },     // Cm7
+  { bass: [5, 9], comp: [3, 9, 12, 15] },     // F7
 ]
-const BLUES = [0, 3, 5, 6, 7, 10, 12, 15, 17, 19] // the trumpet's notes: C blues, two octaves
+const KEY = 10 // Bb
+const BLUES = [0, 3, 5, 6, 7, 10, 12, 15, 17, 18, 19, 22] // the blues scale over two octaves, from the key note
+// Horn section riffs: [beat, half] stabs, one pattern per bar of the cycle.
+const RIFFS: [number, number][][] = [
+  [[0, 1], [1, 1], [2, 0], [3, 1]],
+  [[0, 0], [1, 1], [2, 1], [3, 0]],
+  [[0, 1], [1, 0], [2, 1], [3, 1]],
+  [[0, 0], [0, 1], [2, 0], [3, 0]],
+]
 const C3 = 130.81
 const PENTATONIC = [0, 3, 5, 7, 10] // gentle and consonant: the village at peace
 // Chords for a village coming apart: a flat second, a diminished triad, a minor chord over the wrong bass.
@@ -228,8 +241,8 @@ export class AudioManager {
     const t = this.ctx.currentTime
     const on = !this.settings.muted
     this.master.gain.setTargetAtTime(on ? 0.9 : 0, t, 0.08)
-    this.musicBus.gain.setTargetAtTime(this.settings.music * 0.55, t, 0.1)
-    this.drumBus.gain.setTargetAtTime(this.settings.music * 0.55, t, 0.1)
+    this.musicBus.gain.setTargetAtTime(this.settings.music * 0.75, t, 0.1)
+    this.drumBus.gain.setTargetAtTime(this.settings.music * 0.75, t, 0.1)
     this.sfxBus.gain.setTargetAtTime(this.settings.sfx, t, 0.05)
     this.ambBus.gain.setTargetAtTime(this.settings.sfx * 0.6, t, 0.2)
   }
@@ -385,10 +398,10 @@ export class AudioManager {
     if (paused) { this.pairStart = 0; return }
     const band = Math.max(0.22, 1 - Math.max(0, d - 0.15) / 0.7) // the band thins as the horror takes hold, but never quite stops: it crawls on
     const drums = Math.max(0, 1 - Math.max(0, d - 0.1) / 0.45)
-    // Tempo crawls from a bright 138 bpm to almost nothing; the swing goes with it.
-    const bpm = 30 + 108 * Math.pow(1 - d, 1.7)
+    // Tempo crawls from a driving 180 bpm to almost nothing; the swing goes with it.
+    const bpm = 30 + 150 * Math.pow(1 - d, 1.7)
     const pair = 60 / bpm
-    const swing = 0.67 - 0.17 * Math.min(1, d * 1.6)
+    const swing = 0.64 - 0.14 * Math.min(1, d * 1.6)
     if (this.pairStart < now) this.pairStart = now + 0.05
     while (this.pairStart < now + 0.8) {
       const slop = () => (Math.random() - 0.5) * d * d * 0.12 * Math.min(1, pair * 2) // drunken timing
@@ -406,40 +419,110 @@ export class AudioManager {
   }
 
   private jazzBeat(tOn: number, tOff: number, pair: number, d: number, band: number, drums: number): void {
-    const chord = JAZZ[this.bar]
-    const next = JAZZ[(this.bar + 1) % 4]
     const b = this.beat
-    // Bass: a walking line, a chromatic step into the next chord on the last beat.
-    const bassSemi = b === 3 ? next.bass[0] + (Math.random() < 0.5 ? -1 : 1) : chord.bass[b]
-    this.bass(C3 * 0.5 * Math.pow(2, this.wrong(bassSemi, d) / 12), tOn, 0.26 * band, pair * 0.95, d)
-    // Piano comping, Charleston style, thinning out.
+    const half = b >= 2 ? 1 : 0
+    const ci = this.bar * 2 + half
+    const chord = JAZZ[ci]
+    const next = JAZZ[(ci + 1) % JAZZ.length]
+    const inHalf = b % 2
+    // Bass: a walking line, two notes to a chord with a chromatic step into the next one.
+    const bassSemi = inHalf === 1 ? next.bass[0] + (Math.random() < 0.5 ? -1 : 1) : chord.bass[Math.random() < 0.7 ? 0 : 1]
+    this.bass(C3 * 0.5 * Math.pow(2, this.wrong(bassSemi, d) / 12), tOn, 0.28 * band, pair * 0.95, d)
+    const chordNotes = (voices: number): number[] => chord.comp.slice(0, voices)
+    // Piano comping: short, punchy chords on the off-beats.
     const comp = (t: number, vol: number): void => {
-      chord.comp.forEach((n, i) => this.piano(C3 * Math.pow(2, this.wrong(n, d * 1.2) / 12), t + i * 0.012, vol * band, 0.7 + d * 2.5, d))
+      chordNotes(4).forEach((n, i) => this.piano(C3 * Math.pow(2, this.wrong(n, d * 1.2) / 12), t + i * 0.01, vol * band, 0.5 + d * 2.8, d))
       if (d > 0.55) this.piano(C3 * Math.pow(2, (chord.comp[3] + 1) / 12), t, 0.05 * band, 3, d) // a cluster
     }
-    if (b === 0 && Math.random() < 0.85) comp(tOn, 0.055)
-    if (b === 1 && Math.random() < 0.7) comp(tOff, 0.05)
-    // Brushes: ride and a soft foot on 2 and 4.
-    if (drums > 0.02) {
-      if (b !== 1 && b !== 3 || Math.random() < 0.9) this.ride(tOn, 0.06 * drums)
-      if (b === 1 || b === 3) { this.ride(tOff, 0.045 * drums); this.hat(tOn, 0.09 * drums) }
-      if (b === 3 && Math.random() < 0.3) this.hat(tOff, 0.05 * drums)
+    if (b === 0 || b === 2) { if (Math.random() < 0.8) comp(tOff, 0.05) }
+    else if (Math.random() < 0.75) comp(tOn, 0.045)
+    // The brass section: riffed stabs in three-part harmony, a different pattern each bar.
+    if (band > 0.35) {
+      for (const [rb, rh] of RIFFS[this.bar]) {
+        if (rb !== b || Math.random() > 0.9) continue
+        const t = rh ? tOff : tOn
+        chordNotes(3).forEach((n) => this.horn(C3 * 2 * Math.pow(2, this.wrong(n, d * 1.4) / 12), t, 0.06 * band, pair * 0.4, d))
+      }
     }
-    // Muted trumpet: a short phrase most bars, rarer and sourer as the village falls.
-    if (b === 0 && Math.random() < 0.6 * band) {
+    // Drums: driving four-on-the-floor feathered kick, ride, backbeat snare and foot-hat.
+    if (drums > 0.02) {
+      this.kick(tOn, 0.16 * drums)
+      this.ride(tOn, 0.07 * drums)
+      if (b === 1 || b === 3) { this.ride(tOff, 0.055 * drums); this.snare(tOn, 0.13 * drums); this.hat(tOn, 0.09 * drums) }
+      else if (Math.random() < 0.35) this.ride(tOff, 0.05 * drums)
+      if (Math.random() < 0.2) this.snare(tOff, 0.06 * drums) // a ghost note
+      if (b === 3 && this.bar === 3 && Math.random() < 0.6) { this.snare(tOff, 0.12 * drums); this.snare(tOn + (tOff - tOn) * 0.5, 0.08 * drums) } // fill
+    }
+    // Clarinet-trumpet lead: a busy run of notes most bars, rarer and sourer as the village falls.
+    if (b === 0 && Math.random() < 0.7 * band) {
       this.lead = []
-      let n = 3 + Math.floor(Math.random() * 4)
-      let pos = Math.floor(Math.random() * 3) * 2
-      let idx = 3 + Math.floor(Math.random() * 4)
+      let n = 4 + Math.floor(Math.random() * 5)
+      let pos = Math.floor(Math.random() * 2)
+      let idx = 4 + Math.floor(Math.random() * 5)
       while (n-- > 0 && pos < 8) {
-        idx = Math.min(BLUES.length - 1, Math.max(0, idx + [-2, -1, -1, 1, 1, 2][Math.floor(Math.random() * 6)]))
-        this.lead.push({ beat: Math.floor(pos / 2), half: pos % 2, semi: BLUES[idx], len: Math.random() < 0.3 ? 2.2 : 0.9 })
-        pos += Math.random() < 0.5 ? 1 : 2
+        idx = Math.min(BLUES.length - 1, Math.max(0, idx + [-2, -1, -1, 1, 1, 2, 3][Math.floor(Math.random() * 7)]))
+        this.lead.push({ beat: Math.floor(pos / 2), half: pos % 2, semi: KEY + BLUES[idx], len: Math.random() < 0.25 ? 2.2 : 0.8 })
+        pos += Math.random() < 0.65 ? 1 : 2
       }
     }
     for (const note of this.lead) {
-      if (note.beat === b) this.trumpet(C3 * 2 * Math.pow(2, this.wrong(note.semi, d) / 12), note.half ? tOff : tOn, 0.07 * band, pair * 0.5 * note.len, d)
+      if (note.beat === b) this.trumpet(C3 * 2 * Math.pow(2, this.wrong(note.semi, d) / 12), note.half ? tOff : tOn, 0.075 * band, pair * 0.5 * note.len, d)
     }
+  }
+
+  private horn(freq: number, when: number, vol: number, dur: number, d: number): void {
+    const ctx = this.ctx!
+    const len = Math.max(0.1, dur)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0, when)
+    g.gain.linearRampToValueAtTime(vol, when + 0.02)
+    g.gain.exponentialRampToValueAtTime(0.001, when + len)
+    const f = ctx.createBiquadFilter()
+    f.type = 'lowpass'
+    f.frequency.setValueAtTime(900 + 1600 * (1 - d), when)
+    f.frequency.exponentialRampToValueAtTime(500, when + len)
+    f.connect(g)
+    g.connect(this.musicBus)
+    g.connect(this.reverbSend)
+    for (const det of [-9, 9]) {
+      const o = ctx.createOscillator()
+      o.type = 'sawtooth'
+      o.frequency.value = freq
+      o.detune.value = det + (Math.random() - 0.5) * d * 70
+      o.connect(f)
+      o.start(when)
+      o.stop(when + len + 0.05)
+    }
+  }
+
+  private kick(when: number, vol: number): void {
+    const ctx = this.ctx!
+    const o = ctx.createOscillator()
+    o.type = 'sine'
+    o.frequency.setValueAtTime(110, when)
+    o.frequency.exponentialRampToValueAtTime(48, when + 0.08)
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(vol, when)
+    g.gain.exponentialRampToValueAtTime(0.0005, when + 0.18)
+    o.connect(g).connect(this.drumBus)
+    o.start(when)
+    o.stop(when + 0.2)
+  }
+
+  private snare(when: number, vol: number): void {
+    const ctx = this.ctx!
+    const n = ctx.createBufferSource()
+    n.buffer = this.noise
+    const f = ctx.createBiquadFilter()
+    f.type = 'bandpass'
+    f.frequency.value = 2200
+    f.Q.value = 0.8
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(vol, when)
+    g.gain.exponentialRampToValueAtTime(0.0005, when + 0.14)
+    n.connect(f).connect(g).connect(this.drumBus)
+    n.start(when, Math.random())
+    n.stop(when + 0.16)
   }
 
   private bass(freq: number, when: number, vol: number, dur: number, d: number): void {
