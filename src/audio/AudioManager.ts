@@ -878,7 +878,7 @@ export class AudioManager {
     if (!(target instanceof Element)) return
     const el = target.closest<HTMLElement>('button, select, input[type="checkbox"], input[type="range"], [role="button"], #mobile-nav button')
     if (!el) return
-    if (el.closest('#audio-controls')) return // those sound for themselves
+    if (el.closest('[data-self-sound]')) return // those sound for themselves
     if ((el as HTMLButtonElement).disabled) { this.play('error'); return }
     const custom = el.dataset.sfx as Sfx | undefined
     if (custom) { this.play(custom); return }

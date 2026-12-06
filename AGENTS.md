@@ -451,7 +451,7 @@ The event queues an LLM reaction for affected agents
 - **Score**: a swing band scheduled ahead on the audio clock (one beat = a pair of swung eighths) playing rhythm changes in Bb: walking upright bass, piano comping, bebop-style muted-trumpet phrases built on chord tones, a brass section, brushes, and a faint crackle. As dread rises: tempo falls from about 180 bpm to about 30, swing straightens, timing and tuning loosen, notes go wrong, the drums and horns drop out, and the drone, pad, dissonance and heartbeat fade in (the drone is silent until dread passes about 0.1).
 - **Ambience**: wind, rain/storm noise, night crickets, daytime birds.
 - **Effects** (`audio.play(name)`): click, open, close, toggle, error, select, pause, resume, speed, confirm, gavel, toll, gong, madness, demon, chronicle, dawn. A delegated pointer listener plays UI sounds for buttons automatically (override with `data-sfx`).
-- Settings (mute, music and effects volume) are stored in `localStorage` (`ai-town-audio`). `M` toggles mute.
+- Settings (mute, music and effects volume) are stored in `localStorage` (`ai-town-audio`). `M` toggles mute. They are changed in the Options screen (`rendering/OptionsPanel.ts`, opened by the Options button in the simulation controls or by dispatching `open-options`); elements marked `data-self-sound` make their own sounds, and `data-sfx="name"` picks a UI sound for a button.
 
 ### Mobile Layout (`mobile/`)
 - On narrow or touch screens (`(max-width: 820px)`, `(max-width: 1100px) and (pointer: coarse)`, or a short coarse-pointer landscape) `<html>` gets a `mobile` class: panels become bottom sheets chosen from a nav bar, the map keeps the screen, and pinching zooms the map.

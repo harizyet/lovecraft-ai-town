@@ -84,7 +84,7 @@ Inspired by the research paper [Generative Agents: Interactive Simulacra of Huma
 * **UI sounds** — Wooden clicks, chimes that rise and fall as panels open and close, a gavel for votes, a tolling bell for deaths, a gong for crises, a rising wail for madness and a deep boom for the Entity.
 * **Adaptive score** — At the start, a 1920s-40s swing band plays: walking upright bass, comping piano, muted trumpet playing bebop-style phrases, a brass section, and brushes on a swung ride, over a faint shellac crackle. As the village falls (corruption, deaths, madness, the Entity, the number of days) the band slows towards a crawl, the swing straightens, the notes go wrong and out of tune, the drums drop out, and a drone, dissonance and a heartbeat fade in. The drone is silent until dread begins to build.
 * **Ambience** — Wind, rain and storms, night crickets and daytime birdsong.
-* **Controls** — A Sound toggle and Music/Effects sliders sit in the Simulation Controls panel (and the Controls tab on mobile); `M` mutes. Settings are remembered. Audio starts on the first click, tap or key press, as browsers require.
+* **Controls** — The **Options** button in the Simulation Controls panel (the Controls tab on mobile) opens an options screen with a Sound on/off switch and Music and Effects volume sliders; `M` mutes. Close it with ×, Esc or a click outside. Settings are remembered. Audio starts on the first click, tap or key press, as browsers require.
 
 ### 🖥️ Interface & Debugging
 * **Rumour & Belief Tracker** — A collapsible left-side HUD displaying active/archived claims, reach, source credibility, individual agent stances, and a live timeline of private thoughts.
@@ -92,7 +92,7 @@ Inspired by the research paper [Generative Agents: Interactive Simulacra of Huma
 * **Detailed Agent Inspect Tool** — Full state inspector showcasing needs, personality, memory summaries, active behaviors, and relationship charts.
 * **1920s UI theme** — A period gazette look shared by every panel, with less text, procedural portrait avatars next to each villager (generated from their traits, not drawn by hand), and labelled, stacked HP and Sanity bars. A crisis line in the HUD shows any world event in progress.
 * **Mobile layout** — On phones, foldables and other touch screens the panels become bottom sheets chosen from a nav bar, and the map keeps the whole screen (pinch to zoom, drag to pan).
-* **Simulation controls** — Speed adjustment, pause/resume (Space), sound controls, and F1 Debug console.
+* **Simulation controls** — Speed adjustment, pause/resume (Space), an Options screen (sound), and F1 Debug console.
 * **Log export** — Expose and download all simulated events with causation chains as JSON/CSV.
 * **2D fallback renderer** — The original Phaser renderer (tileset art, particle rain, soft shadows) is still available with `?renderer=2d` and is used automatically when WebGL cannot be created.
 
@@ -224,6 +224,7 @@ ai-town/
 │   │   ├── RendererNotice.ts          # "Showing 2D because..." notice
 │   │   ├── TownScene.ts, Camera.ts, WeatherEffects.ts   # Phaser 2D scene & camera
 │   │   ├── HUDPanel.ts                # World-state readout and crisis line
+│   │   ├── OptionsPanel.ts            # Options screen (sound on/off, music and effects volume)
 │   │   ├── DebugOverlay.ts            # Agent cards, controls, whispers & JSON/CSV log export
 │   │   ├── avatar.ts                  # Procedural villager portraits
 │   │   ├── ConversationPanel.ts, CourtPanel.ts, PolicyPanel.ts

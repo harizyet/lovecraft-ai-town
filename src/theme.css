@@ -37,6 +37,7 @@ body {
   #deity-chat-panel,
   #relic-info-panel,
   #llm-error-panel,
+  #options-panel,
   #god-ability-confirm-panel,
   #post-verdict-statements-panel,
   #sim-controls-panel > section,
@@ -74,6 +75,7 @@ body {
   #deity-chat-panel,
   #relic-info-panel,
   #llm-error-panel,
+  #options-panel,
   #god-ability-confirm-panel,
   #post-verdict-statements-panel,
   #sim-controls-panel,
@@ -84,7 +86,7 @@ body {
   font-family: var(--serif) !important;
 }
 
-:is(#debug-overlay, #rumour-belief-tracker, #cult-group-tracker, #conversation-panel, #sim-controls-panel) :is(h1, h2, h3, h4) {
+:is(#debug-overlay, #rumour-belief-tracker, #cult-group-tracker, #conversation-panel, #sim-controls-panel, #options-panel) :is(h1, h2, h3, h4) {
   font-family: var(--display) !important;
   font-weight: 400 !important;
   letter-spacing: 0.04em;
@@ -100,7 +102,7 @@ body {
 }
 
 /* Form controls */
-:is(#debug-overlay, #rumour-belief-tracker, #cult-group-tracker, #sim-controls-panel, #conversation-panel, #deity-chat-panel, #policy-vote-panel, #court-session-panel)
+:is(#debug-overlay, #rumour-belief-tracker, #cult-group-tracker, #sim-controls-panel, #conversation-panel, #deity-chat-panel, #policy-vote-panel, #court-session-panel, #options-panel)
   :is(input, select, textarea) {
   background: #120e09 !important;
   color: var(--paper) !important;
