@@ -21,6 +21,8 @@ export interface AudioSample {
   /** The Church of Christ has been turned: its flock are cultists now. */
   churchConverted: boolean
   policyCount: number
+  /** living villagers who have taken up a hidden cult (not the ordinary Church) */
+  cultists: number
 }
 
 export type Sfx =
@@ -118,6 +120,7 @@ export class AudioManager {
   private lastNote = 4
   private nextAmbientAt = 0
   private tension = 0 // moment to moment mood (night, storm, a crisis)
+  private occult = 0
   private dread = 0 // how far the village has fallen: rises with the story, and only slowly recedes
   private peakAlive = 0
   private nextBeatAt = 0
@@ -434,7 +437,10 @@ export class AudioManager {
     // The mood of the moment: a smaller, quicker swing that never adds dissonance.
     const mood = (s.weather === 'storm' ? 0.4 : s.weather === 'rain' ? 0.15 : 0) + (night ? 0.25 : 0)
     this.tension += (mood - this.tension) * 0.1
-    const d = this.dread
+    // Nothing sinister is scored until there are cultists to hear it: the dread is held back to a quarter
+    // while the village is still innocent, and takes hold as the first few join.
+    this.occult += (Math.min(1, s.cultists / 3) - this.occult) * 0.01
+    const d = this.dread * (0.25 + 0.75 * this.occult)
     const cv = this.conv
     this.organGain.gain.setTargetAtTime(cv * 0.085, t, 0.7)
     this.choirGain.gain.setTargetAtTime(cv * 0.05, t, 1.4)
@@ -454,7 +460,7 @@ export class AudioManager {
       p.gain.gain.cancelScheduledValues(t)
       p.gain.gain.setTargetAtTime(Math.max(0, d - 0.1) * (saw ? 0.03 : 0.025), t, 2)
     })
-    this.dissonanceGain.gain.setTargetAtTime(Math.max(0, d - 0.3) * 0.07, t, 2)
+    this.dissonanceGain.gain.setTargetAtTime(Math.max(0, d - 0.35) * 0.04, t, 2)
     this.droneGain.gain.setTargetAtTime(Math.max(0, d - 0.1) * 0.15, t, 2)
     this.padLfo.gain.setTargetAtTime(Math.max(0, d - 0.1) * 0.02, t, 2)
 

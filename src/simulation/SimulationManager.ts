@@ -838,11 +838,13 @@ export class SimulationManager {
     let mad = 0
     let demon = false
     let churchConverted = false
+    let cultists = 0
     for (const a of agents) {
       if (!a.alive) continue
       alive++
       // the Church of Christ's cult object is refounded under a hidden name when its priest is corrupted
       if (a.cult?.id.startsWith('cult_christian_') && a.cult.name !== 'The Church of Christ') churchConverted = true
+      if (a.cult && a.cult.name !== 'The Church of Christ') cultists++
       if (a.madness) mad++
       if (a.demon) demon = true
     }
@@ -859,6 +861,7 @@ export class SimulationManager {
       madCount: mad,
       storyReady: moments.filter((m) => m.status === 'ready' && (m.format ?? 'chronicle') === 'chronicle').length,
       churchConverted,
+      cultists,
       policyCount: this.agentManager?.getPolicySessions().length ?? 0,
     })
   }
