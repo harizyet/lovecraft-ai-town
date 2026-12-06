@@ -1173,7 +1173,11 @@ If a claim is marked REQUIRED FIRST SHARE, weave its meaning naturally into your
     deity.confidence = Math.min(100, deity.confidence + (forceAcceptance ? 15 : 8))
     const wasAlreadyProphet = this.deps.getProphetAgentId() === agent.state.id
     this.deps.maybeAppointProphet(agent, rumour, deityName)
-    if (wasAlreadyProphet && forceAcceptance) {
+    // A divine whisper to the village's Prophet, or to the leader of a cult that is not the Prophet's (the
+    // Prophet's seat is taken, so maybeAppointProphet does nothing for them), is a command to act on. Without
+    // the second case a whisper telling a cult leader to begin the summoning ritual simply did nothing.
+    const leadsACult = agent.state.cult?.role === 'leader' || agent.state.cult?.role === 'founder'
+    if ((wasAlreadyProphet || leadsACult) && forceAcceptance && rumour.origin === 'whisper' && rumour.provenance.kind === 'divine') {
       this.deps.queuePropheticInterpretation(agent, rumour, deityName)
     }
   }
@@ -1723,7 +1727,16 @@ Your private reaction: ${thoughtEvent.description}`,
         ? cleaned
         : ''
     )
-    const provenance = this.inferWhisperProvenance(inferredSource)
+    let provenance = this.inferWhisperProvenance(inferredSource)
+    // Whispering "begin the summoning ritual" to a cult's leader or the Prophet is plainly a command from
+    // the old powers, whatever source the player typed (or left out): do not let it fall through as gossip.
+    if (provenance.kind !== 'divine' && recipients.length === 1 && /\b(?:summon|summoning|the ritual)\b/i.test(cleaned)) {
+      const r = recipients[0]
+      const isLeader = r.state.cult?.role === 'leader' || r.state.cult?.role === 'founder'
+      if (isLeader || this.deps.getProphetAgentId() === r.state.id) {
+        provenance = { kind: 'divine', description: inferredSource || 'A voice in the dark', deityName: r.state.beliefSystem.deities[0]?.name ?? 'The Divine' }
+      }
+    }
     const rumour = this.createRumour(
       cleaned,
       'whisper',
