@@ -139,7 +139,7 @@ export class Vehicles {
     const body = mat(BODY_COLORS[Math.floor(this.rnd() * BODY_COLORS.length)], { rough: 0.5, metal: 0.25 })
     const shadowCasters: THREE.Object3D[] = []
     let wheelR = 0.14
-    let cruise = 2.1
+    let cruise = 2.3
 
     if (kind === 'tourer' || kind === 'coupe') {
       // Model T: tall and narrow, an open body with a canvas top on thin posts, brass lamps and radiator
@@ -170,11 +170,11 @@ export class Vehicles {
         g.add(w)
       }
       shadowCasters.push(cab, hood)
-      cruise = kind === 'coupe' ? 2.3 : 2.0
+      cruise = kind === 'coupe' ? 2.6 : 2.3
     } else if (kind === 'lorry') {
       // Ford TT: a cab and a flatbed with slatted sides, solid tyres
       wheelR = 0.17
-      cruise = 1.5
+      cruise = 1.8
       const frame = box(1.2, 0.07, 0.42, mat(0x101010, { rough: 0.9 }), 0, 0.26, 0)
       const hood = box(0.3, 0.2, 0.3, body, 0.5, 0.42, 0)
       const cab = box(0.34, 0.34, 0.42, body, 0.2, 0.52, 0)
@@ -196,7 +196,7 @@ export class Vehicles {
       shadowCasters.push(cab, bed)
     } else {
       // a horse and cart: still the commonest thing on a country road
-      cruise = 0.95
+      cruise = 1.1
       wheelR = 0.17
       const bed = box(0.62, 0.05, 0.42, wood, -0.2, 0.34, 0)
       g.add(bed)
@@ -229,9 +229,9 @@ export class Vehicles {
       shadowCasters.push(bed, horse)
     }
     if (!this.lowPower) for (const m of shadowCasters) m.traverse((o) => { o.castShadow = true })
-    const lane = 0.2
+    const lane = 0.4
     const v: Vehicle = { kind, group: g, wheels, wheelR, legs, tx: 0, ty: 0, dx: 1, dy: 0, s: 0, speed: 0, cruise, yaw: 0, blockedFor: 0, phase: this.rnd() * 6, px: 0, pz: 0, fx: 1, fz: 0, lane }
-    g.scale.setScalar(kind === 'cart' ? 0.95 : 0.92)
+    g.scale.setScalar(kind === 'cart' ? 1.4 : kind === 'lorry' ? 1.55 : 1.45) // a motor car is longer than a villager is tall, twice over
     return v
   }
 
@@ -290,12 +290,12 @@ export class Vehicles {
     const ix = Math.max(0.1, Math.min(this.world.width - 0.1, x))
     const iz = Math.max(0.1, Math.min(this.world.height - 0.1, z))
     // sit on all four wheels: average the ground under the two axles
-    const front = standHeight(ix + hx * 0.4, iz + hz * 0.4)
-    const rear = standHeight(ix - hx * 0.4, iz - hz * 0.4)
+    const front = standHeight(ix + hx * 0.7, iz + hz * 0.7)
+    const rear = standHeight(ix - hx * 0.7, iz - hz * 0.7)
     const y = (front + rear) / 2
     v.group.position.set(x, y + 0.01, z)
     v.group.rotation.set(0, v.yaw, 0)
-    v.group.rotateZ(Math.atan2(front - rear, 0.8))
+    v.group.rotateZ(Math.atan2(front - rear, 1.4))
   }
 
   update(dt: number, t: number, agents: AgentState[], darkness: number, weather: string, visible: boolean): void {
@@ -317,14 +317,14 @@ export class Vehicles {
       const v = this.vehicles[i]
       // is something in the way? a villager in the road, or a vehicle going the same way ahead
       let blocked = false
-      const stopDist = 0.9 + v.speed * 0.25
+      const stopDist = 1.6 + v.speed * 0.3
       for (const a of agents) {
         if (!a.alive) continue
         const rx = a.position.x + 0.5 - v.px
         const rz = a.position.y + 0.5 - v.pz
         const along = rx * v.fx + rz * v.fz
         const side = Math.abs(-rx * v.fz + rz * v.fx)
-        if (along > 0.2 && along < stopDist + 0.5 && side < 0.45) { blocked = true; break }
+        if (along > 0.2 && along < stopDist + 0.5 && side < 0.75) { blocked = true; break }
       }
       if (!blocked) {
         for (const o of this.vehicles) {
@@ -333,7 +333,7 @@ export class Vehicles {
           const rz = o.pz - v.pz
           const along = rx * v.fx + rz * v.fz
           const side = Math.abs(-rx * v.fz + rz * v.fx)
-          if (along > 0.2 && along < stopDist + 0.9 && side < 0.3) { blocked = true; break }
+          if (along > 0.2 && along < stopDist + 1.2 && side < 0.55) { blocked = true; break }
         }
       }
       // a villager who simply stands in the road does not hold the village up for ever
