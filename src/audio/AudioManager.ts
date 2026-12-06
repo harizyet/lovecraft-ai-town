@@ -43,6 +43,16 @@ const PROGRESSION: number[][] = [
   [-2, 5, 10, 14],  // G  D  G  B
 ]
 const SCALE = [0, 2, 3, 5, 7, 8, 10] // natural minor degrees
+// The band plays a 1920s turnaround in C: Dm9 | G13 | Cmaj7 | A7. Semitones above C.
+interface JazzChord { bass: number[]; comp: number[] }
+const JAZZ: JazzChord[] = [
+  { bass: [2, 5, 9, 0], comp: [5, 9, 12, 16] },      // Dm9 (F A C E)
+  { bass: [7, 11, 2, 5], comp: [11, 14, 17, 21] },   // G13 (B D F A)
+  { bass: [0, 4, 7, 11], comp: [4, 7, 11, 14] },     // Cmaj9 (E G B D)
+  { bass: [9, 1, 4, 7], comp: [13, 16, 19, 22] },    // A7 (C# E G Bb)
+]
+const BLUES = [0, 3, 5, 6, 7, 10, 12, 15, 17, 19] // the trumpet's notes: C blues, two octaves
+const C3 = 130.81
 const PENTATONIC = [0, 3, 5, 7, 10] // gentle and consonant: the village at peace
 // Chords for a village coming apart: a flat second, a diminished triad, a minor chord over the wrong bass.
 const DARK_CHORDS: number[][] = [
@@ -78,6 +88,7 @@ export class AudioManager {
   private reverb!: ConvolverNode
   private reverbSend!: GainNode
   private musicFilter!: BiquadFilterNode
+  private drumBus!: GainNode // brushes skip the music low-pass, which would swallow them
   private noise!: AudioBuffer
   private pad: { osc: OscillatorNode; gain: GainNode }[] = []
   private drone!: OscillatorNode
@@ -95,6 +106,11 @@ export class AudioManager {
   private dread = 0 // how far the village has fallen: rises with the story, and only slowly recedes
   private peakAlive = 0
   private nextBeatAt = 0
+  // The jazz band: scheduled a little ahead on the audio clock, one beat (a pair of swung eighths) at a time.
+  private pairStart = 0
+  private beat = 0
+  private bar = 0
+  private lead: { beat: number; half: number; semi: number; len: number }[] = []
   private sample: AudioSample | null = null
   private prev: AudioSample | null = null
   private lastSampleAt = 0
@@ -178,6 +194,8 @@ export class AudioManager {
     this.musicFilter.frequency.value = 1800
     this.musicBus.connect(this.musicFilter).connect(this.master)
     this.sfxBus.connect(this.master)
+    this.drumBus = ctx.createGain()
+    this.drumBus.connect(this.master)
     this.ambBus.connect(this.master)
 
     // Hall reverb from decaying noise.
@@ -211,6 +229,7 @@ export class AudioManager {
     const on = !this.settings.muted
     this.master.gain.setTargetAtTime(on ? 0.9 : 0, t, 0.08)
     this.musicBus.gain.setTargetAtTime(this.settings.music * 0.55, t, 0.1)
+    this.drumBus.gain.setTargetAtTime(this.settings.music * 0.55, t, 0.1)
     this.sfxBus.gain.setTargetAtTime(this.settings.sfx, t, 0.05)
     this.ambBus.gain.setTargetAtTime(this.settings.sfx * 0.6, t, 0.2)
   }
@@ -322,17 +341,18 @@ export class AudioManager {
       const saw = i % 2 === 1
       p.osc.detune.setTargetAtTime((i - 1.5) * (3 + 45 * d * d) - 70 * d * d, t, 2)
       p.gain.gain.cancelScheduledValues(t)
-      p.gain.gain.setTargetAtTime(saw ? 0.012 + 0.05 * d : 0.05 - 0.015 * d, t, 2)
+      p.gain.gain.setTargetAtTime(saw ? 0.004 + 0.05 * d : 0.012 + 0.03 * d, t, 2)
     })
     this.dissonanceGain.gain.setTargetAtTime(Math.max(0, d - 0.25) * 0.11, t, 2)
-    this.droneGain.gain.setTargetAtTime(0.1 + d * 0.2, t, 2)
+    this.droneGain.gain.setTargetAtTime(0.02 + d * 0.28, t, 2)
 
     if (now >= this.nextChordAt) {
       this.chord = (this.chord + 1) % PROGRESSION.length
       this.setChord(this.chord)
       this.nextChordAt = now + 14 + Math.random() * 6 + d * 8
     }
-    if (now >= this.nextNoteAt && !s.paused) {
+    this.playJazz(now, d, s.paused)
+    if (now >= this.nextNoteAt && !s.paused && d > 0.4) {
       // At peace: a few warm pentatonic notes that cannot clash. Later the full minor scale, then wrong notes.
       const scale = d < 0.3 ? PENTATONIC : SCALE
       const len = scale.length
@@ -359,6 +379,166 @@ export class AudioManager {
     }
   }
 
+  // ---------------------------------------------------------------- jazz
+
+  private playJazz(now: number, d: number, paused: boolean): void {
+    if (paused) { this.pairStart = 0; return }
+    const band = Math.max(0.22, 1 - Math.max(0, d - 0.15) / 0.7) // the band thins as the horror takes hold, but never quite stops: it crawls on
+    const drums = Math.max(0, 1 - Math.max(0, d - 0.1) / 0.45)
+    // Tempo crawls from a bright 138 bpm to almost nothing; the swing goes with it.
+    const bpm = 30 + 108 * Math.pow(1 - d, 1.7)
+    const pair = 60 / bpm
+    const swing = 0.67 - 0.17 * Math.min(1, d * 1.6)
+    if (this.pairStart < now) this.pairStart = now + 0.05
+    while (this.pairStart < now + 0.8) {
+      const slop = () => (Math.random() - 0.5) * d * d * 0.12 * Math.min(1, pair * 2) // drunken timing
+      this.jazzBeat(this.pairStart + slop(), this.pairStart + swing * pair + slop(), pair, d, band, drums)
+      this.pairStart += pair
+      this.beat++
+      if (this.beat >= 4) { this.beat = 0; this.bar = (this.bar + 1) % 4 }
+    }
+  }
+
+  private wrong(semi: number, d: number): number {
+    // As dread builds the band hits notes that do not belong: a semitone clash or a tritone.
+    if (d > 0.3 && Math.random() < (d - 0.25) * 0.9) return semi + (Math.random() < 0.6 ? 1 : 6)
+    return semi
+  }
+
+  private jazzBeat(tOn: number, tOff: number, pair: number, d: number, band: number, drums: number): void {
+    const chord = JAZZ[this.bar]
+    const next = JAZZ[(this.bar + 1) % 4]
+    const b = this.beat
+    // Bass: a walking line, a chromatic step into the next chord on the last beat.
+    const bassSemi = b === 3 ? next.bass[0] + (Math.random() < 0.5 ? -1 : 1) : chord.bass[b]
+    this.bass(C3 * 0.5 * Math.pow(2, this.wrong(bassSemi, d) / 12), tOn, 0.26 * band, pair * 0.95, d)
+    // Piano comping, Charleston style, thinning out.
+    const comp = (t: number, vol: number): void => {
+      chord.comp.forEach((n, i) => this.piano(C3 * Math.pow(2, this.wrong(n, d * 1.2) / 12), t + i * 0.012, vol * band, 0.7 + d * 2.5, d))
+      if (d > 0.55) this.piano(C3 * Math.pow(2, (chord.comp[3] + 1) / 12), t, 0.05 * band, 3, d) // a cluster
+    }
+    if (b === 0 && Math.random() < 0.85) comp(tOn, 0.055)
+    if (b === 1 && Math.random() < 0.7) comp(tOff, 0.05)
+    // Brushes: ride and a soft foot on 2 and 4.
+    if (drums > 0.02) {
+      if (b !== 1 && b !== 3 || Math.random() < 0.9) this.ride(tOn, 0.06 * drums)
+      if (b === 1 || b === 3) { this.ride(tOff, 0.045 * drums); this.hat(tOn, 0.09 * drums) }
+      if (b === 3 && Math.random() < 0.3) this.hat(tOff, 0.05 * drums)
+    }
+    // Muted trumpet: a short phrase most bars, rarer and sourer as the village falls.
+    if (b === 0 && Math.random() < 0.6 * band) {
+      this.lead = []
+      let n = 3 + Math.floor(Math.random() * 4)
+      let pos = Math.floor(Math.random() * 3) * 2
+      let idx = 3 + Math.floor(Math.random() * 4)
+      while (n-- > 0 && pos < 8) {
+        idx = Math.min(BLUES.length - 1, Math.max(0, idx + [-2, -1, -1, 1, 1, 2][Math.floor(Math.random() * 6)]))
+        this.lead.push({ beat: Math.floor(pos / 2), half: pos % 2, semi: BLUES[idx], len: Math.random() < 0.3 ? 2.2 : 0.9 })
+        pos += Math.random() < 0.5 ? 1 : 2
+      }
+    }
+    for (const note of this.lead) {
+      if (note.beat === b) this.trumpet(C3 * 2 * Math.pow(2, this.wrong(note.semi, d) / 12), note.half ? tOff : tOn, 0.07 * band, pair * 0.5 * note.len, d)
+    }
+  }
+
+  private bass(freq: number, when: number, vol: number, dur: number, d: number): void {
+    const ctx = this.ctx!
+    const o = ctx.createOscillator()
+    o.type = 'triangle'
+    o.frequency.setValueAtTime(freq, when)
+    o.detune.value = (Math.random() - 0.5) * d * 80
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0, when)
+    g.gain.linearRampToValueAtTime(vol, when + 0.012)
+    g.gain.exponentialRampToValueAtTime(0.001, when + Math.max(0.2, dur))
+    o.connect(g).connect(this.musicBus)
+    o.start(when)
+    o.stop(when + Math.max(0.2, dur) + 0.05)
+  }
+
+  private piano(freq: number, when: number, vol: number, decay: number, d: number): void {
+    const ctx = this.ctx!
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(0, when)
+    g.gain.linearRampToValueAtTime(vol, when + 0.006)
+    g.gain.exponentialRampToValueAtTime(0.0008, when + decay)
+    g.connect(this.musicBus)
+    g.connect(this.reverbSend)
+    const detune = (Math.random() - 0.5) * d * 90 // an out-of-tune upright
+    for (const [m, a, type] of [[1, 1, 'triangle'], [2, 0.4, 'sine'], [3, 0.12, 'sine']] as const) {
+      const o = ctx.createOscillator()
+      o.type = type
+      o.frequency.value = freq * m
+      o.detune.value = detune
+      const og = ctx.createGain()
+      og.gain.setValueAtTime(a, when)
+      og.gain.exponentialRampToValueAtTime(0.01, when + decay * (m === 1 ? 1 : 0.4))
+      o.connect(og).connect(g)
+      o.start(when)
+      o.stop(when + decay + 0.05)
+    }
+  }
+
+  private trumpet(freq: number, when: number, vol: number, dur: number, d: number): void {
+    const ctx = this.ctx!
+    const o = ctx.createOscillator()
+    o.type = 'sawtooth'
+    o.frequency.setValueAtTime(freq * (1 - 0.02), when)
+    o.frequency.linearRampToValueAtTime(freq, when + 0.05)
+    // Vibrato that wobbles more wildly as the player loses the thread.
+    const v = ctx.createOscillator()
+    v.frequency.value = 5.2 + d * 2
+    const vg = ctx.createGain()
+    vg.gain.value = freq * (0.006 + d * 0.03)
+    v.connect(vg).connect(o.frequency)
+    const f = ctx.createBiquadFilter()
+    f.type = 'bandpass'
+    f.frequency.value = 1100 - d * 500
+    f.Q.value = 2.5
+    const g = ctx.createGain()
+    const len = Math.max(0.12, dur)
+    g.gain.setValueAtTime(0, when)
+    g.gain.linearRampToValueAtTime(vol, when + 0.03)
+    g.gain.setValueAtTime(vol * 0.85, when + len * 0.6)
+    g.gain.exponentialRampToValueAtTime(0.001, when + len)
+    o.connect(f).connect(g)
+    g.connect(this.musicBus)
+    g.connect(this.reverbSend)
+    o.start(when); v.start(when)
+    o.stop(when + len + 0.05); v.stop(when + len + 0.05)
+  }
+
+  private ride(when: number, vol: number): void {
+    const ctx = this.ctx!
+    const n = ctx.createBufferSource()
+    n.buffer = this.noise
+    const f = ctx.createBiquadFilter()
+    f.type = 'highpass'
+    f.frequency.value = 6500
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(vol, when)
+    g.gain.exponentialRampToValueAtTime(0.0005, when + 0.22)
+    n.connect(f).connect(g).connect(this.drumBus)
+    n.start(when, Math.random())
+    n.stop(when + 0.25)
+  }
+
+  private hat(when: number, vol: number): void {
+    const ctx = this.ctx!
+    const n = ctx.createBufferSource()
+    n.buffer = this.noise
+    const f = ctx.createBiquadFilter()
+    f.type = 'bandpass'
+    f.frequency.value = 3200
+    const g = ctx.createGain()
+    g.gain.setValueAtTime(vol, when)
+    g.gain.exponentialRampToValueAtTime(0.0005, when + 0.06)
+    n.connect(f).connect(g).connect(this.drumBus)
+    n.start(when, Math.random())
+    n.stop(when + 0.08)
+  }
+
   private thump(when: number, vol: number): void {
     const ctx = this.ctx!
     const o = ctx.createOscillator()
@@ -368,7 +548,7 @@ export class AudioManager {
     const g = ctx.createGain()
     g.gain.setValueAtTime(vol, when)
     g.gain.exponentialRampToValueAtTime(0.0005, when + 0.3)
-    o.connect(g).connect(this.musicBus)
+    o.connect(g).connect(this.drumBus)
     o.start(when)
     o.stop(when + 0.35)
   }
