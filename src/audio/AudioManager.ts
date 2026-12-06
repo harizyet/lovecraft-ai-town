@@ -18,12 +18,14 @@ export interface AudioSample {
   alive: number
   madCount: number
   storyReady: number
+  /** The Church of Christ has been turned: its flock are cultists now. */
+  churchConverted: boolean
   policyCount: number
 }
 
 export type Sfx =
   | 'click' | 'open' | 'close' | 'toggle' | 'error' | 'select' | 'pause' | 'resume'
-  | 'speed' | 'confirm' | 'gavel' | 'toll' | 'gong' | 'madness' | 'demon' | 'chronicle' | 'dawn'
+  | 'speed' | 'confirm' | 'gavel' | 'toll' | 'gong' | 'madness' | 'demon' | 'chronicle' | 'dawn' | 'church_fall'
 
 interface Settings {
   muted: boolean
@@ -119,6 +121,14 @@ export class AudioManager {
   private dread = 0 // how far the village has fallen: rises with the story, and only slowly recedes
   private peakAlive = 0
   private nextBeatAt = 0
+  // The church has fallen: the band gives way to a corrupted organ, a wordless choir and a tolling bell.
+  private conv = 0 // 0..1, how far the score has given itself over to it
+  private bandSilentUntil = 0
+  private nextBellAt = 0
+  private organ: { osc: OscillatorNode }[] = []
+  private organGain!: GainNode
+  private choir: { osc: OscillatorNode }[] = []
+  private choirGain!: GainNode
   private padLfo!: GainNode
   private pianoWave!: PeriodicWave
   // The jazz band: scheduled a little ahead on the audio clock, one beat (a pair of swung eighths) at a time.
@@ -299,6 +309,60 @@ export class AudioManager {
     this.dissonance.connect(this.dissonanceGain).connect(this.musicBus)
     this.dissonanceGain.connect(this.reverbSend)
     this.dissonance.start()
+    // The organ: a full, reedy stack of harmonics, held in dark chords.
+    const organHarm = [0, 1, 0.7, 0.9, 0.45, 0.55, 0.3, 0.35, 0.18, 0.12]
+    const organWave = ctx.createPeriodicWave(new Float32Array(organHarm.length), Float32Array.from(organHarm))
+    this.organGain = ctx.createGain()
+    this.organGain.gain.value = 0
+    const organFilter = ctx.createBiquadFilter()
+    organFilter.type = 'lowpass'
+    organFilter.frequency.value = 1400
+    this.organGain.connect(organFilter).connect(this.musicBus)
+    organFilter.connect(this.reverbSend)
+    for (let i = 0; i < 4; i++) {
+      const osc = ctx.createOscillator()
+      osc.setPeriodicWave(organWave)
+      osc.frequency.value = semis(A2, PROGRESSION[0][i])
+      osc.detune.value = (i - 1.5) * 4
+      osc.connect(this.organGain)
+      osc.start()
+      this.organ.push({ osc })
+    }
+    // The choir: three voices on a vowel, breathing slowly, a little flat.
+    this.choirGain = ctx.createGain()
+    this.choirGain.gain.value = 0
+    const vowelA = ctx.createBiquadFilter()
+    vowelA.type = 'bandpass'
+    vowelA.frequency.value = 800
+    vowelA.Q.value = 5
+    const vowelB = ctx.createBiquadFilter()
+    vowelB.type = 'bandpass'
+    vowelB.frequency.value = 1150
+    vowelB.Q.value = 6
+    this.choirGain.connect(vowelA).connect(this.musicBus)
+    this.choirGain.connect(vowelB).connect(this.musicBus)
+    vowelA.connect(this.reverbSend)
+    const breath = ctx.createOscillator()
+    breath.frequency.value = 0.11
+    const breathGain = ctx.createGain()
+    breathGain.gain.value = 0.35
+    breath.connect(breathGain).connect(this.choirGain.gain)
+    breath.start()
+    for (let i = 0; i < 3; i++) {
+      const osc = ctx.createOscillator()
+      osc.type = 'sawtooth'
+      osc.frequency.value = semis(A2, PROGRESSION[0][i] + 12)
+      osc.detune.value = -18 + i * 14
+      const vib = ctx.createOscillator()
+      vib.frequency.value = 4.6 + i * 0.4
+      const vibGain = ctx.createGain()
+      vibGain.gain.value = 9
+      vib.connect(vibGain).connect(osc.detune)
+      vib.start()
+      osc.connect(this.choirGain)
+      osc.start()
+      this.choir.push({ osc })
+    }
   }
 
   private setChord(index: number): void {
@@ -306,9 +370,11 @@ export class AudioManager {
     const t = ctx.currentTime
     const d = this.dread
     // The darker the village, the more often the harmony slips into the wrong chords.
-    const chord = d > 0.3 && Math.random() < (d - 0.2) * 1.1
+    const chord = (d > 0.3 && Math.random() < (d - 0.2) * 1.1) || (this.conv > 0.5 && Math.random() < 0.6)
       ? DARK_CHORDS[Math.floor(Math.random() * DARK_CHORDS.length)]
       : PROGRESSION[index]
+    this.organ.forEach((o, i) => o.osc.frequency.setTargetAtTime(semis(A2, chord[i]), t, 0.8))
+    this.choir.forEach((c, i) => c.osc.frequency.setTargetAtTime(semis(A2, chord[i] + 12), t, 1.2))
     this.pad.forEach((p, i) => p.osc.frequency.setTargetAtTime(semis(A2, chord[i]), t, 2.2))
     this.drone.frequency.setTargetAtTime(semis(A2, chord[0]) / 2, t, 1.5)
     this.dissonance.frequency.setTargetAtTime(semis(A2, chord[0] + (d > 0.6 ? 1 : 6)), t, 3)
@@ -344,14 +410,26 @@ export class AudioManager {
     const deaths = this.peakAlive > 0 ? 1 - s.alive / this.peakAlive : 0
     // How far the story has gone. It climbs with the corruption, the dead, the mad, the Entity and
     // the days, and it falls back only very slowly, so the score keeps getting worse.
-    const story = Math.min(1,
+    let story = Math.min(1,
       s.corruption * 0.55 + deaths * 0.5 + Math.min(0.3, s.madCount * 0.1)
       + (s.demon ? 0.3 : 0) + (s.crisis ? 0.08 : 0) + Math.min(0.12, s.day * 0.008))
+    // A turned church is a drastic change to the world: from then on the score is never lighter than this.
+    if (s.churchConverted) story = Math.max(story, 0.62)
+    this.conv += ((s.churchConverted ? 1 : 0) - this.conv) * (s.churchConverted ? 0.22 : 0.02)
     this.dread += story > this.dread ? (story - this.dread) * 0.05 : (story - this.dread) * 0.004
     // The mood of the moment: a smaller, quicker swing that never adds dissonance.
     const mood = (s.weather === 'storm' ? 0.4 : s.weather === 'rain' ? 0.15 : 0) + (night ? 0.25 : 0)
     this.tension += (mood - this.tension) * 0.1
     const d = this.dread
+    const cv = this.conv
+    this.organGain.gain.setTargetAtTime(cv * 0.085, t, 0.7)
+    this.choirGain.gain.setTargetAtTime(cv * 0.05, t, 1.4)
+    if (cv > 0.3 && now >= this.nextBellAt && !s.paused) {
+      // a bell tolled from the church, with a second a tritone away: the wrong interval, as slow as a funeral
+      this.bell(t + 0.05, 196, 0.2 * cv, 7, this.musicBus)
+      this.bell(t + 0.35, 277, 0.12 * cv, 6, this.musicBus)
+      this.nextBellAt = now + 7 + Math.random() * 4
+    }
 
     const cutoff = (s.paused ? 380 : 2400) - 1500 * d - 600 * this.tension
     this.musicFilter.frequency.setTargetAtTime(Math.max(240, cutoff), t, 0.8)
@@ -403,10 +481,11 @@ export class AudioManager {
 
   private playJazz(now: number, d: number, paused: boolean): void {
     if (paused) { this.pairStart = 0; return }
-    const band = Math.max(0.22, 1 - Math.max(0, d - 0.15) / 0.7) // the band thins as the horror takes hold, but never quite stops: it crawls on
-    const drums = Math.max(0, 1 - Math.max(0, d - 0.1) / 0.45)
+    if (now < this.bandSilentUntil) { this.pairStart = 0; return } // the band stops dead when the church falls
+    const band = (1 - 0.92 * this.conv) * Math.max(0.22, 1 - Math.max(0, d - 0.15) / 0.7) // the band thins as the horror takes hold, but never quite stops: it crawls on
+    const drums = (1 - this.conv) * Math.max(0, 1 - Math.max(0, d - 0.1) / 0.45)
     // Tempo crawls from a driving 180 bpm to almost nothing; the swing goes with it.
-    const bpm = 30 + 150 * Math.pow(1 - d, 1.7)
+    const bpm = (30 + 150 * Math.pow(1 - d, 1.7)) * (1 - 0.3 * this.conv)
     const pair = 60 / bpm
     const swing = 0.64 - 0.14 * Math.min(1, d * 1.6)
     if (this.pairStart < now) this.pairStart = now + 0.05
@@ -919,6 +998,44 @@ export class AudioManager {
       case 'confirm': this.chime(t, 523, 0.14, 0.6); this.chime(t + 0.1, 659, 0.14, 0.6); this.chime(t + 0.2, 784, 0.16, 0.9); break
       case 'chronicle': this.paper(t); this.chime(t + 0.12, 440, 0.1, 0.8); break
       case 'gavel': this.knock(t, 260, 0.6, 0.12); this.knock(t + 0.22, 260, 0.6, 0.12); this.knock(t + 0.44, 240, 0.7, 0.16); break
+      case 'church_fall': {
+        // the needle drags across the record...
+        const n = ctx.createBufferSource()
+        n.buffer = this.noise
+        const nf = ctx.createBiquadFilter()
+        nf.type = 'bandpass'
+        nf.Q.value = 3
+        nf.frequency.setValueAtTime(3500, t)
+        nf.frequency.exponentialRampToValueAtTime(180, t + 0.9)
+        const ng = ctx.createGain()
+        ng.gain.setValueAtTime(0.4, t)
+        ng.gain.exponentialRampToValueAtTime(0.001, t + 1)
+        n.connect(nf).connect(ng).connect(this.sfxBus)
+        n.start(t); n.stop(t + 1.1)
+        // ...an organ cluster blasts out, and the church bell tolls three times, flat
+        for (const semi of [0, 1, 6, 7, 15]) {
+          const o = ctx.createOscillator()
+          o.type = 'sawtooth'
+          o.frequency.value = semis(A2, semi)
+          const lp = ctx.createBiquadFilter()
+          lp.type = 'lowpass'
+          lp.frequency.setValueAtTime(2200, t + 0.3)
+          lp.frequency.exponentialRampToValueAtTime(400, t + 4)
+          const og = ctx.createGain()
+          og.gain.setValueAtTime(0, t + 0.3)
+          og.gain.linearRampToValueAtTime(0.09, t + 0.45)
+          og.gain.exponentialRampToValueAtTime(0.001, t + 4.5)
+          o.connect(lp).connect(og)
+          og.connect(this.sfxBus)
+          og.connect(this.reverbSend)
+          o.start(t + 0.3); o.stop(t + 4.6)
+        }
+        this.bell(t + 0.4, 196, 0.5, 7)
+        this.bell(t + 2.0, 185, 0.42, 7)
+        this.bell(t + 3.6, 175, 0.38, 8)
+        this.bell(t + 0.45, 277, 0.3, 6)
+        break
+      }
       case 'toll': this.bell(t, 110, 0.35, 5); break
       case 'gong': this.bell(t, 82, 0.45, 6.5); this.bell(t + 0.05, 123, 0.2, 5); break
       case 'dawn': this.chime(t, 523, 0.1, 1.4); this.chime(t + 0.25, 659, 0.1, 1.4); this.chime(t + 0.5, 784, 0.1, 1.8); break
@@ -1018,13 +1135,13 @@ export class AudioManager {
     }
   }
 
-  private bell(when: number, freq: number, vol: number, dur: number): void {
+  private bell(when: number, freq: number, vol: number, dur: number, bus: AudioNode = this.sfxBus): void {
     const ctx = this.ctx!
     const g = ctx.createGain()
     g.gain.setValueAtTime(0, when)
     g.gain.linearRampToValueAtTime(vol, when + 0.01)
     g.gain.exponentialRampToValueAtTime(0.0005, when + dur)
-    g.connect(this.sfxBus)
+    g.connect(bus)
     g.connect(this.reverbSend)
     for (const [m, a] of [[1, 1], [2.0, 0.5], [2.4, 0.35], [3.0, 0.25], [4.1, 0.15]] as const) {
       const o = ctx.createOscillator()
@@ -1075,8 +1192,16 @@ export class AudioManager {
   private reactToChanges(s: AudioSample): void {
     const p = this.prev
     this.prev = s
-    if (!p) return
-    if (s.demon && !p.demon) this.play('demon')
+    if (!p) {
+      if (s.churchConverted) { this.conv = 1; this.dread = Math.max(this.dread, 0.62) } // loaded into a fallen village
+      return
+    }
+    if (s.churchConverted && !p.churchConverted) {
+      // the church falls: the band stops dead, the score darkens at once, and the organ and the bell take over
+      this.bandSilentUntil = this.ctx!.currentTime + 3.2
+      this.dread = Math.max(this.dread, 0.62)
+      this.play('church_fall')
+    } else if (s.demon && !p.demon) this.play('demon')
     else if (s.crisis && !p.crisis) this.play('gong')
     else if (s.alive < p.alive) this.play('toll')
     else if (s.madCount > p.madCount) this.play('madness')
