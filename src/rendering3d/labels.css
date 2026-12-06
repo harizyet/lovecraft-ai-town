@@ -48,6 +48,36 @@
 .b3d-occ { margin-top: 2px; font-size: 10px; font-variant: normal; font-style: italic; color: #cfc6ac; }
 .b3d-occ b { color: #ffd76a; font-weight: normal; }
 .b3d.cult .b3d-name { border-color: rgba(140, 255, 170, 0.5); color: #b8ffcb; }
+.bav {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  pointer-events: none;
+}
+.bav-item {
+  position: relative;
+  border-radius: 50%;
+  background: rgba(14, 12, 10, 0.78);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+  flex: none;
+}
+.bav-item svg { display: block; width: 100%; height: 100%; }
+.bav-item.sel { box-shadow: 0 0 0 2px #ffd76a, 0 1px 6px rgba(0, 0, 0, 0.6); }
+.bav-item.talking { animation: bav-talk 1.1s ease-in-out infinite; }
+@keyframes bav-talk { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+.bav-more {
+  min-width: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border-radius: 12px;
+  background: rgba(14, 12, 10, 0.78);
+  color: #e6dcc0;
+  font-size: 11px;
+  box-sizing: border-box;
+}
 .s3d {
   max-width: 190px;
   white-space: normal !important;
