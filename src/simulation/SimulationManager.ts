@@ -828,9 +828,11 @@ export class SimulationManager {
     const now = performance.now()
     if (now - this.audioCorruptionAt > 2500) {
       this.audioCorruptionAt = now
-      let max = 0
-      for (const row of this.world.tiles) for (const tile of row) if (tile.corruption && tile.corruption > max) max = tile.corruption
-      this.audioCorruption = max
+      // how much of the world has been touched, not the worst single tile: one nightmare-struck tile must not
+      // turn the score, only corruption that has really spread
+      let sum = 0
+      for (const row of this.world.tiles) for (const tile of row) if (tile.corruption) sum += tile.corruption
+      this.audioCorruption = Math.min(1, sum / 160)
     }
     let alive = 0
     let mad = 0
