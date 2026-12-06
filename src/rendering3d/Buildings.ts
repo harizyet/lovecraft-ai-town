@@ -557,7 +557,11 @@ export function buildBuilding(b: Building, ctx: BuildCtx): BuildingView {
     case BuildingType.GUARDHOUSE: {
       const wh = 1.3
       g.add(wall(ctx, 'stone', 0x777570, bw, wh, bd * 0.7, 0, 0, bd * 0.15))
-      g.add(box(bw + 0.06, 0.8, bd * 0.7 + 0.06, mat(0x2a2d31), 0, wh, bd * 0.15).translateY(-0.4))
+      // a slate roof over the main block (it used to be a slab sunk into the top of the wall, which
+      // covered the windows and fought with them for the same pixels)
+      const ghRoof = gableRoof(longX ? bd * 0.7 : bw, longX ? bw : bd * 0.7, 0.6, 0.16, roofMat(ctx, slate), longX)
+      ghRoof.position.set(0, wh, bd * 0.15)
+      g.add(ghRoof)
       // tower
       const tw = Math.min(1.2, bw * 0.4)
       g.add(wall(ctx, 'stone', 0x6d6b66, tw, 3.0, tw, -bw / 2 + tw / 2 + 0.2, 0, -bd * 0.25))
@@ -572,7 +576,9 @@ export function buildBuilding(b: Building, ctx: BuildCtx): BuildingView {
       slit.position.set(tx, 2.2, tz + tw / 2 + 0.01)
       g.add(slit)
       addDoor(g, 0.3, bd * 0.5 + 0.01, rnd, 0.5, 0.85)
-      frontWindows(0.95, 1, 0)
+      // the window sits clear of the door: it used to be centred on the same spot as the door frame, so the
+      // two coplanar frames fought for the same pixels
+      addWindow(g, ctx, -0.85, 0.95, bd * 0.5 + 0.01, 'z+', rnd, 0.3, 0.4)
       // blue police-style lamp
       const bl = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshStandardMaterial({ color: 0x223a66, emissive: 0x3a6cd0, emissiveIntensity: 0.6 }))
       bl.position.set(0.85, 1.05, bd * 0.5 + 0.12)
