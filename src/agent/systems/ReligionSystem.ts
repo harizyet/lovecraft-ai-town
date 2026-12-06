@@ -1,4 +1,5 @@
 import { Agent } from '@/agent/Agent'
+import { pronounsOf } from '@/utils/Gender'
 import {
   ActionType,
   AgentAction,
@@ -1423,7 +1424,7 @@ export class ReligionSystem {
       agentId: priest.state.id,
       actionType: ActionType.TALK,
       outcome: 'corrupted',
-      description: `In secret, ${priest.state.name} refounded the congregation of The Church of Christ as "${newName}" -- the price of the forbidden truth ${deityName} bestowed on him after he submitted to the whisper: "${rumour.text}"`,
+      description: `In secret, ${priest.state.name} refounded the congregation of The Church of Christ as "${newName}" -- the price of the forbidden truth ${deityName} bestowed on ${pronounsOf(priest.state).object} after ${pronounsOf(priest.state).subject} submitted to the whisper: "${rumour.text}"`,
       causationIds: [causationId],
       worldStateDelta: { cultId: cult.id, cultName: newName, formerName: 'The Church of Christ', role: 'leader', secret: true },
       observers: [priest.state.id],
@@ -1431,7 +1432,7 @@ export class ReligionSystem {
     this.deps.story.queueStoryMoment(
       'church_corrupted',
       newName,
-      `In secret, ${priest.state.name}, still outwardly the devout Priest of The Church of Christ, refounded its congregation under a new and hidden name: "${newName}" -- having submitted to a whisper from ${deityName} that promised him forbidden knowledge: "${rumour.text}". Its old believers now serve something far older and hungrier, and none of the village's other faithful yet suspect.`,
+      `In secret, ${priest.state.name}, still outwardly the devout Priest of The Church of Christ, refounded its congregation under a new and hidden name: "${newName}" -- having submitted to a whisper from ${deityName} that promised ${pronounsOf(priest.state).object} forbidden knowledge: "${rumour.text}". Its old believers now serve something far older and hungrier, and none of the village's other faithful yet suspect.`,
       priest.state.id,
       event.id
     )
@@ -1464,7 +1465,7 @@ export class ReligionSystem {
     if (this.deps.aiProvider?.isAvailable()) {
       try {
         return await this.deps.aiProvider.generateCultName(
-          'A pious village priest has secretly abandoned his old faith for something ancient, oceanic, and inhuman, in the style of H. P. Lovecraft\'s Innsmouth',
+          `A pious village priest has secretly abandoned their old faith for something ancient, oceanic, and inhuman, in the style of H. P. Lovecraft's Innsmouth`,
           revelationText
         )
       } catch (error) {

@@ -4,6 +4,7 @@ import { World } from '@/world/World'
 import { box, cyl, cone, sphere, mat, hashString, tint, roadWarp, groundHeight, standHeight, glowTexture } from './util'
 import { TileType } from '@/types'
 import { isOpenAir } from './Buildings'
+import { genderOf } from '@/utils/Gender'
 
 // Villagers as small low-poly figures in 1920s dress. One shared pose rig (legs and
 // arms swing when they walk, breathe when they stand), with hats, coats and props
@@ -76,6 +77,8 @@ function coatGeometry(long: boolean): THREE.LatheGeometry {
     : [[0.0, 0.26], [0.2, 0.26], [0.18, 0.4], [0.16, 0.58], [0.14, 0.66], [0.0, 0.68]]
   return new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), 8)
 }
+// A 1920s skirt: straight and loose, from a low waist to the mid-calf.
+const skirtGeo = new THREE.LatheGeometry([[0.0, 0.1], [0.2, 0.1], [0.185, 0.22], [0.15, 0.34], [0.0, 0.36]].map(([x, y]) => new THREE.Vector2(x, y)), 8)
 const coatShort = coatGeometry(false)
 const coatLong = coatGeometry(true)
 
@@ -170,15 +173,17 @@ export class AgentView {
   private buildPerson(agent: AgentState, job: string | undefined): void {
     const h = hashString(agent.name)
     const outsiderJob = agent.outsider?.kind === 'investigator' ? 'Investigator' : agent.outsider?.kind === 'examiner' ? 'Examiner' : undefined
-    const outfit: Outfit = (job && JOB_OUTFITS[job]) || (outsiderJob && JOB_OUTFITS[outsiderJob]) || this.civilian(h)
+    const female = genderOf(agent) === 'female'
+    const outfit: Outfit = adaptOutfit((job && JOB_OUTFITS[job]) || (outsiderJob && JOB_OUTFITS[outsiderJob]) || this.civilian(h), female, h)
     let coatColor = outfit.coat ?? COAT_COLORS[h % COAT_COLORS.length]
     // salt-stained and damp: the coat takes on the sea's colour as the change goes on
     if (agent.transformation) coatColor = new THREE.Color(coatColor).lerp(new THREE.Color(0x4d8a7a), 0.18 * agent.transformation.stage).getHex()
     const skin = mat(SKIN[(h >>> 3) % SKIN.length])
     // the tide's change: the skin goes cold and green-grey, a little more at each stage
     if (agent.transformation) skin.color.lerp(new THREE.Color(0x5f9a86), 0.35 + agent.transformation.stage * 0.2)
-    const trouser = mat(tint(coatColor, 0.55))
-    const s = outfit.scale ?? 1
+    // women wear a skirt to mid-calf over dark stockings; men wear trousers
+    const trouser = mat(female ? 0x2f2823 : tint(coatColor, 0.55))
+    const s = (outfit.scale ?? 1) * (female ? 0.95 : 1)
     this.body.scale.setScalar(1.45 * s)
     this.height = 1.0 * 1.45 * s
 
@@ -199,9 +204,14 @@ export class AgentView {
     legs.add(this.legL, this.legR)
     this.body.add(legs)
 
-    const coat = new THREE.Mesh(outfit.longCoat ? coatLong : coatShort, mat(coatColor))
+    const coat = new THREE.Mesh(outfit.longCoat && !female ? coatLong : coatShort, mat(coatColor))
     coat.castShadow = true
     this.body.add(coat)
+    if (female) {
+      const skirt = new THREE.Mesh(skirtGeo, mat(outfit.longCoat ? coatColor : tint(coatColor, 0.85)))
+      skirt.castShadow = true
+      this.body.add(skirt)
+    }
     if (outfit.apron) this.body.add(box(0.26, 0.4, 0.05, mat(outfit.apron), 0, 0.22, 0.17))
     if (outfit.collar) this.body.add(box(0.12, 0.05, 0.1, mat(0xf0eee6), 0, 0.66, 0.1))
 
@@ -233,9 +243,13 @@ export class AgentView {
     }
     // hair under the hat
     if (outfit.hat !== 'helm' && outfit.hat !== 'hood') {
-      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.125, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), mat(HAIR[(h >>> 5) % HAIR.length]))
+      const hairMat = mat(HAIR[(h >>> 5) % HAIR.length])
+      // a woman's hair is a bob that falls to the jaw, or is pinned up in a bun
+      const bob = female && (h >>> 8) % 2 === 0
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(female ? 0.135 : 0.125, 8, 6, 0, Math.PI * 2, 0, Math.PI * (bob ? 0.78 : 0.55)), hairMat)
       hair.position.set(0, 0.01, -0.012)
       head.add(hair)
+      if (female && !bob) head.add(sphere(0.055, hairMat, 0, 0.0, -0.125, 0))
     }
     this.addHat(head, outfit)
     this.body.add(head)
@@ -923,6 +937,14 @@ function nearestDoor(doors: Map<string, DoorState> | undefined, x: number, z: nu
 }
 
 // Everyone without a trade dresses from their name alone.
+// A woman's version of an outfit: men's caps and bowlers become cloches and kerchiefs.
+export function adaptOutfit(o: Outfit, female: boolean, h: number): Outfit {
+  if (!female) return o
+  const swap: Partial<Record<Hat, Hat>> = { fedora: 'cloche', bowler: 'cloche', flatcap: 'kerchief', broad: 'cloche' }
+  const hat = swap[o.hat]
+  return hat ? { ...o, hat, hatColor: o.hat === 'flatcap' ? 0xa8564a : o.hatColor } : { ...o, hat: o.hat === 'none' && (h >>> 6) % 3 === 0 ? 'cloche' : o.hat }
+}
+
 export function civilianOutfit(h: number): Outfit {
   const hats: Hat[] = ['fedora', 'flatcap', 'cloche', 'bowler', 'kerchief', 'none']
   return { hat: hats[h % hats.length], hatColor: [0x3a352f, 0x4a4036, 0x2d3a4a, 0x5a3a3a, 0x3d4a3a][(h >>> 4) % 5], prop: 'none', longCoat: (h >>> 7) % 3 === 0 }
