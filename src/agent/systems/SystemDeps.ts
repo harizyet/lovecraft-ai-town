@@ -37,6 +37,9 @@ export type ActiveBlockEntry = {
   eventId: string
   rumourId?: string
   fallback?: boolean
+  // Sheltering from a storm: the block holds until the storm has passed, instead of ending the moment the
+  // villager reaches the shelter (which sent them straight back out into it).
+  stormShelter?: boolean
   investigationInterviewStarted?: boolean
   investigationIntervieweeId?: string
   sleepStartedAt?: number

@@ -2,6 +2,7 @@ import { Agent } from '@/agent/Agent'
 import { ActionType, AgentAction, Building, BuildingType, DailySchedule, EmotionalState, ScheduleBlock } from '@/types'
 import { PropheticTask } from '@/ai/AIProvider'
 import { MIN_BRIBE_WEALTH } from './PoliticalSystem'
+import { isClosedBuilding } from '@/utils/AStarPathfinder'
 import { CultSystem } from './CultSystem'
 import { ActiveBlockEntry, SystemDeps } from './SystemDeps'
 
@@ -389,6 +390,13 @@ export class ScheduleSystem {
         this.rollSpontaneousNightmare(agent)
         continue
       }
+      // A villager sheltering from a storm stays under cover until it has passed. Without this the shelter
+      // block ended the instant they arrived, the schedule sent them straight back out, the storm sent them
+      // back in, and so on without end.
+      if (active.stormShelter && this.deps.simManager.getWeather().condition === 'storm') {
+        active.endsAt = Math.max(active.endsAt, now + 10)
+        continue
+      }
       if (now < active.endsAt && !movementFinished) continue
 
       if (active.rumourId && active.action.action === 'investigate') {
@@ -670,6 +678,49 @@ export class ScheduleSystem {
         emotionalState: 'afraid',
         durationMinutes: 30,
       }, [active.eventId])
+      const sheltering = this.state.activeBlocks.get(agentId)
+      if (sheltering && sheltering.action.action === 'move') sheltering.stormShelter = true
+    }
+  }
+
+  // Whatever the cause (a storm, a crisis, a plan that keeps contradicting a reflex), a villager who goes
+  // through the same doors again and again is caught here and kept put for a while. Three trips in and out
+  // within half an hour counts.
+  private doorWatch = new Map<string, { last: string | null; flips: number[]; pin: boolean }>()
+
+  breakDoorLoops(): void {
+    const now = this.getAbsoluteMinute()
+    for (const agent of this.deps.getAgents()) {
+      if (!agent.state.alive || agent.state.demon) continue
+      const building = this.deps.world.getBuildingAt(Math.round(agent.state.position.x), Math.round(agent.state.position.y))
+      const inside = building && isClosedBuilding(building) ? building : null
+      const id = inside?.id ?? null
+      let w = this.doorWatch.get(agent.state.id)
+      if (!w) {
+        this.doorWatch.set(agent.state.id, { last: id, flips: [], pin: false })
+        continue
+      }
+      if (w.last === id) continue
+      w.last = id
+      w.flips.push(now)
+      w.flips = w.flips.filter((t) => now - t <= 30)
+      if (w.flips.length >= 6) {
+        w.flips = []
+        w.pin = true
+      }
+      if (w.pin && inside) {
+        w.pin = false
+        console.warn(`[ScheduleSystem] ${agent.state.name} was going in and out of ${inside.name}; holding them inside for a while.`)
+        this.state.activeBlocks.delete(agent.state.id)
+        this.startBlock(agent, {
+          action: 'idle',
+          target: null,
+          reasoning: 'Staying put for a while rather than going in and out of the same doors',
+          dialogue: '',
+          emotionalState: 'neutral',
+          durationMinutes: 45,
+        })
+      }
     }
   }
 

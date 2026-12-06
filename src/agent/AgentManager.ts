@@ -720,6 +720,7 @@ export class AgentManager {
     this.relicSystem.advanceRelics()
     this.scheduleSystem.preventProlongedIdle()
     this.scheduleSystem.enforceWeatherSafety()
+    this.scheduleSystem.breakDoorLoops()
     this.religionSystem.ensureDailyPropheticClaim()
     this.decisionEngine.processDecisionQueue()
     this.scheduleSystem.ensureDailyPlans()

@@ -423,6 +423,8 @@ The event queues an LLM reaction for affected agents
 - `WorldInteraction.handleWork` sends a villager to their job building (it no longer treats the square as a workplace).
 - `SocialSystem`: at most 6 simultaneous talkers, no new chats while the LLM is saturated, `suppressEncounters` for 45 game minutes after an assembly or court; `AgentManager` closes a conversation when the agent has a route and a non-`talk` block.
 
+- **Sheltering and door loops** (`ScheduleSystem`): in a storm, `enforceWeatherSafety` sends outdoor villagers to the nearest indoor building with a `move` block flagged `stormShelter`, which holds until the storm has passed (it used to end on arrival, so the schedule sent them out again and the storm sent them back in). `breakDoorLoops` is a general guard: six door crossings within 30 game minutes marks a villager, and the next time they are inside their block is replaced by a 45-minute `idle`.
+
 ### Madness Subsystem (`MadnessSystem.ts`)
 - Once a minute, anyone in the open within 10 tiles of a living Entity breaks: sanity goes to 0 and the insanity is permanent, but how is a **d10** roll: 1 amnesia, 2 catatonia, 3 hysteria, 4 terror, 5 mania, 6 paranoia, 7 homicidal rage, 8 worship frenzy, 9 despair, 10 hallucination.
 - The result is stored on `AgentState.madness` (kind, roll, label), logged, shown as a tag on the agent card and injected into the LLM prompt via the entry's `prompt`.
