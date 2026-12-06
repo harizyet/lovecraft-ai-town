@@ -253,10 +253,7 @@ export class World {
       if (maxBuildings !== undefined && this.buildings.size >= maxBuildings) break
       if (roadPositions.length === 0) break
 
-      const size =
-        buildingType === BuildingType.TOWN_SQUARE
-          ? { w: 7, h: 7 }
-          : { w: 4 + Math.floor(Math.random() * 3), h: 4 + Math.floor(Math.random() * 3) }
+      const size = this.footprintFor(buildingType)
       const attempts = 250
       let placed = false
       // The pier is built on the shore: of every spot that fits beside a road, the one nearest the water wins.
@@ -317,6 +314,31 @@ export class World {
         }
       }
     }
+  }
+
+  // How big each kind of building is, in tiles (width x depth, the front being the south side). A cottage is
+  // small, a barn or a market wide, and the meetinghouse the biggest thing in the village.
+  private footprintFor(type: BuildingType): { w: number; h: number } {
+    const options: Record<BuildingType, [number, number][]> = {
+      [BuildingType.HOME]: [[4, 4], [5, 4], [4, 5]],
+      [BuildingType.SHOP]: [[5, 5], [6, 5]],
+      [BuildingType.TOWN_SQUARE]: [[7, 7]],
+      [BuildingType.PARK]: [[7, 6]],
+      [BuildingType.RESTAURANT]: [[5, 5]],
+      [BuildingType.CHURCH]: [[7, 9], [8, 9]],
+      [BuildingType.WORKSHOP]: [[5, 5]],
+      [BuildingType.PIER]: [[5, 4], [6, 4]],
+      [BuildingType.CARPENTER_WORKSHOP]: [[6, 5], [7, 5]],
+      [BuildingType.MARKET]: [[8, 6], [9, 6]],
+      [BuildingType.GUARDHOUSE]: [[5, 5], [6, 5]],
+      [BuildingType.APOTHECARY]: [[5, 5], [5, 6]],
+      [BuildingType.MANOR]: [[7, 6], [8, 6]],
+      [BuildingType.TAVERN]: [[7, 6], [7, 7]],
+      [BuildingType.FARM]: [[8, 7], [9, 7]],
+      [BuildingType.CULT_SHRINE]: [[5, 5]],
+    }
+    const [w, h] = options[type][Math.floor(Math.random() * options[type].length)]
+    return { w, h }
   }
 
   // The nearest water tile to a point, and which side of it the water lies on.

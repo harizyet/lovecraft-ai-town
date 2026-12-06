@@ -454,35 +454,35 @@ export function buildBuilding(b: Building, ctx: BuildCtx): BuildingView {
 
     case BuildingType.CHURCH: {
       const nave = { w: bw, d: bd * 0.78 }
-      const wh = 1.5
+      const wh = 2.25 // the meetinghouse is the tallest, widest thing in the village
       const white = 0xcfcabb
       g.add(wall(ctx, 'clapboard', white, nave.w, wh, nave.d, 0, 0, -bd * 0.11))
       g.add(box(nave.w + 0.06, 0.1, nave.d + 0.06, mat(0x55524a), 0, 0, -bd * 0.11))
-      const roof = gableRoof(nave.w, nave.d, 0.85, 0.2, roofMat(ctx, slate), false)
+      const roof = gableRoof(nave.w, nave.d, 1.35, 0.22, roofMat(ctx, slate), false)
       roof.position.set(0, wh, -bd * 0.11)
       g.add(roof)
       // bell tower at the front
-      const tw = Math.min(1.1, nave.w * 0.34)
+      const tw = Math.min(1.5, nave.w * 0.3)
       const tz = bd / 2 - tw / 2
-      g.add(wall(ctx, 'clapboard', white, tw, 2.5, tw, 0, 0, tz))
-      g.add(box(tw + 0.08, 0.06, tw + 0.08, mat(0x2a2a2a), 0, 2.5, tz))
-      g.add(box(tw * 0.8, 0.5, tw * 0.8, mat(0x1d1a18), 0, 2.56, tz)) // open belfry
-      g.add(cone(tw * 0.62, 1.9, mat(slate), 0, 3.06, tz, 8))
-      g.add(cyl(0.012, 0.012, 0.4, mat(0x1d1d1d), 0, 4.96, tz, 4))
-      g.add(box(0.2, 0.02, 0.02, mat(0xb08d3a), 0, 5.2, tz), box(0.02, 0.2, 0.02, mat(0xb08d3a), 0, 5.1, tz))
+      g.add(wall(ctx, 'clapboard', white, tw, 3.7, tw, 0, 0, tz))
+      g.add(box(tw + 0.08, 0.06, tw + 0.08, mat(0x2a2a2a), 0, 3.7, tz))
+      g.add(box(tw * 0.8, 0.6, tw * 0.8, mat(0x1d1a18), 0, 3.76, tz)) // open belfry
+      g.add(cone(tw * 0.62, 2.4, mat(slate), 0, 4.36, tz, 8))
+      g.add(cyl(0.012, 0.012, 0.5, mat(0x1d1d1d), 0, 6.76, tz, 4))
+      g.add(box(0.2, 0.02, 0.02, mat(0xb08d3a), 0, 7.1, tz), box(0.02, 0.2, 0.02, mat(0xb08d3a), 0, 7.0, tz))
       addDoor(g, 0, tz + tw / 2 + 0.01, rnd, 0.5, 0.95)
       // tall stained-glass windows along both sides
       const sideX = nave.w / 2
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; i < 4; i++) {
         for (const sx of [-1, 1]) {
-          const w = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.75, 0.26), ctx.glassMat)
-          w.position.set(sx * (sideX + 0.01), 0.75, -bd * 0.11 - nave.d * 0.3 + i * nave.d * 0.3)
+          const w = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.1, 0.3), ctx.glassMat)
+          w.position.set(sx * (sideX + 0.01), 1.15, -bd * 0.11 - nave.d * 0.36 + i * nave.d * 0.24)
           g.add(w)
         }
       }
       const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.05, 8), ctx.glassMat)
       rose.rotation.x = Math.PI / 2
-      rose.position.set(0, 2.0, tz + tw / 2 + 0.03)
+      rose.position.set(0, 3.0, tz + tw / 2 + 0.03)
       g.add(rose)
       // steps and the churchyard
       g.add(box(0.9, 0.08, 0.3, mat(0x6d6a63), 0, 0, tz + tw / 2 + 0.2), box(0.8, 0.08, 0.2, mat(0x6d6a63), 0, 0.08, tz + tw / 2 + 0.15))
@@ -493,7 +493,7 @@ export function buildBuilding(b: Building, ctx: BuildCtx): BuildingView {
       g.add(yewt)
       lantern(g, ctx, 0.42, 0.95, tz + tw / 2 + 0.05)
       doorPool(tz + tw / 2, 2.0)
-      top = 5.4
+      top = 7.4
       break
     }
 
