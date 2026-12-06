@@ -865,3 +865,17 @@ Each plot is recorded in the Village Chronicle as a "faction plot" moment.
 
 Hunger and energy rise and fall over the day. A villager who is fed (hunger below 60) and rested (energy above 25) regenerates about 1 HP per game hour; hunger and exhaustion are what wear a body down. Meals come from the tavern (10), the market (5) or the farm (free), and are scaled by the current food situation. World events change these rates through the village-wide conditions above.
 
+## The Mythos events
+
+From day 4, as the village falls, stranger world events join the ordinary ones. How likely they are depends on a dread measure built from the corruption in the ground, the share of villagers who have died, whether any cult exists, and the days that have passed; below a small threshold none occur, and the ordinary events become somewhat rarer as dread rises. Each is put to the assembly like any other event, with its own question, and each response changes how it plays out.
+
+| Event | Source | What happens | The vote |
+|-------|--------|--------------|----------|
+| The Same Dream | Cthulhu | Every villager outside a cult dreams the same drowned city each night; sanity falls and the dream colours their conversation. | Keep a vigil: the dreams thin, sanity recovers. Refuse: the most shaken dreamers (up to two in five) wake as believers and join a cult. |
+| The Stranger in the Black Coat | Nyarlathotep | By day he plants rumours, sours pairs of friends and sets a camp against the other camp's proposals. | Turn him out: he leaves within a day. Allow him: the camps are left estranged, social need falls and the most respected villager loses standing. |
+| The Open Place | Yog-Sothoth | Villagers are moved across the map, lose hours (hunger up, energy down, sanity down) and the weather flickers. | Fence it off: far fewer displacements. Refuse: they keep coming. |
+| The Colour in the Field | the Colour | A source on the farm spreads corruption, hurting everyone near it each hour; crops blight and, after an hour of sustained exposure, ground is permanently blighted. | Burn and fence the farm: it spreads slowly and the harvest is lost. Refuse: it spreads faster and food becomes scarce. |
+| The Wrong Mind | Yith | One villager's mind is replaced: a new trade, a stranger's personality, memories and relationships wiped. Neighbours notice and a rumour starts. | Watch over them: they are tended and the swap ends sooner. Refuse: a rumour that something wears their face spreads, costing them reputation and feeding the courts. After a few days they return, remembering nothing. |
+| The Tide's Bargain | Dagon | The nets are full: meals go much further for the whole event. | Accept: the pact is permanent, one villager changes at once and another every couple of days (stage 1 cold and damp, stage 2 gills and a pull to the water at night, stage 3 barely human), up to two in five of the village. The changed are never changed back. Refuse: the fish vanish and the sea turns sullen. |
+
+The LLM writes each event's text when it is available, templates when it is not, and villagers' prompts describe what has happened to them (a borrowed mind, or the stage of the tide's change).

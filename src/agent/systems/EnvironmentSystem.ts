@@ -1,7 +1,7 @@
 import { ActionType, BuildingType, TileType } from '@/types'
 import { SystemDeps } from './SystemDeps'
 
-type CorruptionSourceKind = 'shrine' | 'demon' | 'ritual'
+type CorruptionSourceKind = 'shrine' | 'demon' | 'ritual' | 'anomaly'
 
 interface CorruptionSource {
   kind: CorruptionSourceKind
@@ -89,10 +89,22 @@ function parseTileKey(key: string): { x: number; y: number } {
 // SimulationManager's global weather (clear/rain/storm), which is ambient
 // and untied to any in-world cause.
 export class EnvironmentSystem {
+  // Temporary sources placed by world events (the Colour fallen on a farm, the Gate). They hold the
+  // corruption up while they exist and let it fade once they are cleared.
+  private anomalies = new Map<string, CorruptionSource>()
+
   constructor(private deps: SystemDeps, public readonly state: EnvironmentState) {}
 
+  public setAnomaly(id: string, x: number, y: number, radius: number, intensity: number, name: string): void {
+    this.anomalies.set(id, { kind: 'anomaly', x, y, radius, intensity, sourceId: id, sourceName: name })
+  }
+
+  public clearAnomaly(id: string): void {
+    this.anomalies.delete(id)
+  }
+
   private collectSources(): CorruptionSource[] {
-    const sources: CorruptionSource[] = []
+    const sources: CorruptionSource[] = [...this.anomalies.values()]
 
     const cultIds = new Set(
       this.deps.getAgents()

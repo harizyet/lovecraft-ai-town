@@ -143,6 +143,8 @@ export class AgentManager {
       getMinuteOfDay: () => this.getMinuteOfDay(),
       getTownCorruptionLevel: () => this.getTownCorruptionLevel(),
       saturateMapCorruption: () => this.environmentSystem.saturateWholeMap(),
+      setCorruptionAnomaly: (id, x, y, radius, intensity, name) => this.environmentSystem.setAnomaly(id, x, y, radius, intensity, name),
+      clearCorruptionAnomaly: (id) => this.environmentSystem.clearAnomaly(id),
 
       runLLMRequestWithRetry: (agentId, label, request, maxAttempts) =>
         this.runLLMRequestWithRetry(agentId, label, request, maxAttempts),
@@ -560,7 +562,7 @@ export class AgentManager {
     return this.narrativeSystem.getStatus()
   }
 
-  public getWorldEventVisual(): { kind: string; level: number } | null {
+  public getWorldEventVisual(): { kind: string; level: number; site?: { x: number; y: number } } | null {
     return this.narrativeSystem.getVisualState()
   }
 

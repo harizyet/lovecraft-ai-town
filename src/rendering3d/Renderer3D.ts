@@ -222,7 +222,7 @@ export class Renderer3D implements GameRenderer {
       this.applyCollapseLook(this.atmosphere.collapse)
       void count
       const ev = snap.simulation.worldEvent ?? null
-      this.eventVis.setEvent((ev?.kind as WorldEventKind | undefined) ?? null, ev?.level ?? 0)
+      this.eventVis.setEvent((ev?.kind as WorldEventKind | undefined) ?? null, ev?.level ?? 0, ev?.site)
       this.eventVis.update(dt, t, this.focus, visibleTiles * 0.62)
       this.terrain?.setEvent(this.eventVis.look.kind, this.eventVis.look.level)
       this.terrain?.setDetail(visibleTiles)

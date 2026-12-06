@@ -5,6 +5,7 @@ import { MS_PER_GAME_HOUR, resetWorldConditions, worldConditions, WorldCondition
 import type { PoliticalSystem } from './PoliticalSystem'
 import type { RumourSystem } from './RumourSystem'
 import { SystemDeps } from './SystemDeps'
+import { isMythos, MythosData, MythosEvents, MythosKind } from './MythosEvents'
 
 // The narrative director. It advances the story of the village on its own: now and then a
 // calamity (famine, drought, sickness...) or a stroke of fortune befalls the whole community
@@ -12,7 +13,7 @@ import { SystemDeps } from './SystemDeps'
 // scheme against one another. The game fixes the *mechanics* of each event and plot; the LLM
 // (when available) writes the story around them, and plain templates stand in when it is not.
 
-export type NarrativeKind = 'famine' | 'drought' | 'plague' | 'harsh_winter' | 'omen' | 'bountiful_harvest'
+export type NarrativeKind = 'famine' | 'drought' | 'plague' | 'harsh_winter' | 'omen' | 'bountiful_harvest' | MythosKind
 export type PlotKind = 'smear' | 'sabotage' | 'vote_rigging'
 type Camp = 'gentry' | 'commons'
 
@@ -131,6 +132,89 @@ const TEMPLATES: Record<NarrativeKind, Template> = {
     stances: { gentry: 'support', commons: 'support' },
     weight: 0, // only after a hard time has passed
   },
+  // ---- the Mythos: stranger events, likelier as the village falls (see MythosEvents) ----
+  shared_dreams: {
+    title: 'The Same Dream',
+    description: 'Everyone in the village has dreamed the same dream: a drowned city of green stone, and something vast that turns in its sleep. People wake pale and talk of nothing else.',
+    question: 'Shall the village keep a waking vigil together at the church until the dreaming stops?',
+    passText: 'The village keeps its vigil. The dreams thin, and the dreamers are steadied.',
+    failText: 'No vigil is kept. The dream returns every night, and some begin to answer it.',
+    days: [3, 4],
+    active: { sanityDrainPerHour: 0.8 },
+    ifPassed: { sanityDrainPerHour: 0.2 },
+    ifRejected: { sanityDrainPerHour: 1.4 },
+    passedInstant: { social: 15 },
+    rejectedInstant: { sanity: -4 },
+    stances: { gentry: 'support', commons: 'split' },
+    weight: 3,
+  },
+  the_stranger: {
+    title: 'The Stranger in the Black Coat',
+    description: 'A tall, soft-spoken stranger has taken a room at the inn. He is generous and curious and always seems to know what you most want to hear. Quarrels follow him about the village.',
+    question: 'Shall the stranger be asked to leave the village?',
+    passText: 'The stranger is shown the road. He goes smiling; the harm done is not undone, but it stops.',
+    failText: 'The stranger stays, and the village slowly comes apart around him.',
+    days: [4, 6],
+    active: {},
+    ifPassed: {},
+    ifRejected: { sanityDrainPerHour: 0.3 },
+    stances: { gentry: 'support', commons: 'oppose' },
+    weight: 2,
+  },
+  the_gate: {
+    title: 'The Open Place',
+    description: 'Where the old boundary stone stands the air has gone thin and strange. Clocks disagree. People go out for a walk and are found elsewhere, hours older, with no road behind them.',
+    question: 'Shall the village mark off the place and forbid anyone to go near it?',
+    passText: 'The place is fenced and avoided, and the strangeness mostly keeps to it.',
+    failText: 'Nothing is done. The strangeness spreads, and more people are lost to it.',
+    days: [3, 5],
+    active: { energyRate: 1.25 },
+    ifPassed: { energyRate: 1.05 },
+    ifRejected: { energyRate: 1.5, sanityDrainPerHour: 0.5 },
+    stances: { gentry: 'support', commons: 'split' },
+    weight: 2,
+  },
+  the_colour: {
+    title: 'The Colour in the Field',
+    description: 'A shining stone fell on the farm in the night and gives off a light of no colour anyone can name. The crops nearby have turned grey and brittle, and the well tastes of metal.',
+    question: 'Shall the farm be fenced off and its harvest burned?',
+    passText: 'The farm is fenced and burned. The blight spreads slowly if at all, but the harvest is lost.',
+    failText: 'The farm is left alone. The colour spreads, and everything near it sickens.',
+    days: [4, 6],
+    active: { foodRelief: 0.8, drainPerHour: 0.1 },
+    ifPassed: { foodRelief: 0.75 },
+    ifRejected: { foodRelief: 0.5, hungerRate: 1.3, drainPerHour: 0.3 },
+    passedInstant: { wealth: -6 },
+    stances: { gentry: 'support', commons: 'oppose' },
+    weight: 2,
+  },
+  wrong_mind: {
+    title: 'The Wrong Mind',
+    description: 'A villager woke a stranger to themselves. They do not know their own neighbours, they ask what year it is, and they speak of vast halls full of books and things that have not happened yet.',
+    question: 'Shall the afflicted be kept quietly at the apothecary, watched over and left in peace?',
+    passText: 'They are cared for and left in peace until whatever this is lets them go.',
+    failText: 'They are left to wander, and the whispering begins that something else is wearing their face.',
+    days: [3, 4],
+    active: {},
+    ifPassed: {},
+    ifRejected: { sanityDrainPerHour: 0.3 },
+    stances: { gentry: 'support', commons: 'support' },
+    weight: 2,
+  },
+  tide_pact: {
+    title: "The Tide's Bargain",
+    description: 'The nets have never been so full. A voice from the water, heard by the fishermen and the drunk, offers more fish than the village can eat, and asks only that the village remember its promise.',
+    question: "Shall the village accept the sea's bargain?",
+    passText: 'The village accepts. The nets are full and every table is laden, and the first of the changes has already begun.',
+    failText: 'The village refuses. The fish vanish and the water turns sullen.',
+    days: [5, 7],
+    active: { foodRelief: 1.5, hungerRate: 0.7 },
+    ifPassed: { foodRelief: 1.5, hungerRate: 0.7, regenMul: 1.3 },
+    ifRejected: { foodRelief: 0.6, energyRate: 1.2, drainPerHour: 0.3 },
+    passedInstant: { wealth: 8, hunger: -25 },
+    stances: { gentry: 'support', commons: 'support' },
+    weight: 2,
+  },
 }
 
 export interface NarrativeEvent {
@@ -147,6 +231,7 @@ export interface NarrativeEvent {
   outcome?: 'passed' | 'rejected'
   mods: WorldConditionMods
   proposalId: string
+  data?: MythosData
 }
 
 export interface FactionPlot {
@@ -172,10 +257,12 @@ export interface NarrativeState {
   lastHardTimeEndDay: number
   voteBias: { camp: Camp; stance: 'support' | 'oppose'; untilDay: number } | null
   generating: boolean
+  // The Tide's Bargain, once signed: the village keeps paying it.
+  pact: { signedDay: number; lastDay: number } | null
 }
 
 export function createNarrativeState(): NarrativeState {
-  return { events: [], plots: [], counter: 0, lastEventDay: 0, lastPlotDay: 0, lastHardTimeEndDay: 0, voteBias: null, generating: false }
+  return { events: [], plots: [], counter: 0, lastEventDay: 0, lastPlotDay: 0, lastHardTimeEndDay: 0, voteBias: null, generating: false, pact: null }
 }
 
 const CAMP_NAMES: Record<Camp, string> = { gentry: 'the Gentry', commons: 'the Commons' }
@@ -196,13 +283,23 @@ const SMEARS: Record<Camp, string[]> = {
 
 export class NarrativeSystem {
   private lastMinuteChecked = -1
+  private lastHourChecked = -1
+  private lastDayChecked = -1
+  private peakLiving = 0
+  private mythos: MythosEvents
 
   constructor(
     private deps: SystemDeps,
     public readonly state: NarrativeState,
     private political: PoliticalSystem,
     private rumours: RumourSystem
-  ) {}
+  ) {
+    this.mythos = new MythosEvents(deps, rumours, {
+      setVoteBias: (camp, stance, untilDay) => { this.state.voteBias = { camp, stance, untilDay } },
+      worsen: (victim, other, amount) => this.worsen(victim, other, amount),
+      signPact: (day) => { this.state.pact = { signedDay: day, lastDay: day } },
+    })
+  }
 
   // ---- public surface -------------------------------------------------------------------
 
@@ -222,11 +319,11 @@ export class NarrativeSystem {
   }
 
   // What the 3D view should dress the world as: the event in force and how strongly.
-  public getVisualState(): { kind: NarrativeKind; level: number } | null {
+  public getVisualState(): { kind: NarrativeKind; level: number; site?: { x: number; y: number } } | null {
     const e = this.getActiveEvents()[0]
     if (!e) return null
     const eased = e.status === 'active' && e.outcome === 'passed' && e.kind !== 'bountiful_harvest' ? 0.6 : 1
-    return { kind: e.kind, level: eased }
+    return { kind: e.kind, level: eased, site: e.data?.site }
   }
 
   // The camp members' agreed line for the next assembly vote, if a plot has set one.
@@ -249,6 +346,20 @@ export class NarrativeSystem {
     }
     this.applyConditions()
 
+    // the Mythos events act hour by hour, and a signed pact keeps claiming its price
+    const hourIndex = Math.floor(minute / 60)
+    if (hourIndex !== this.lastHourChecked) {
+      this.lastHourChecked = hourIndex
+      const hourOfDay = Math.floor(this.deps.getMinuteOfDay() / 60)
+      for (const e of this.getActiveEvents()) if (isMythos(e.kind)) this.mythos.hourly(e, hourOfDay)
+      this.mythos.progressTransformations(hourOfDay)
+    }
+    if (day !== this.lastDayChecked) {
+      this.lastDayChecked = day
+      this.mythos.releaseOverdue(day)
+      this.payPact(day)
+    }
+
     if (this.state.generating) return
     const living = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon)
     if (living.length < 3) return
@@ -265,14 +376,40 @@ export class NarrativeSystem {
     }
   }
 
+  // A signed pact never ends: every couple of days another villager begins to change, up to two in five.
+  private payPact(day: number): void {
+    const pact = this.state.pact
+    if (!pact || day - pact.lastDay < 2) return
+    const living = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon)
+    if (living.filter((a) => a.state.transformation).length >= Math.ceil(living.length * 0.4)) return
+    pact.lastDay = day
+    this.mythos.transformOne()
+  }
+
+  // 0..1: how far the village has fallen, from the corruption in its ground, its dead, its cults and its days.
+  private dreadFactor(day: number, living: Agent[]): number {
+    this.peakLiving = Math.max(this.peakLiving, living.length)
+    const deaths = this.peakLiving > 0 ? 1 - living.length / this.peakLiving : 0
+    const cults = living.some((a) => a.state.cult) ? 0.25 : 0
+    return Math.max(0, Math.min(1, this.deps.getTownCorruptionLevel() * 1.5 + deaths * 1.5 + cults + Math.min(0.3, day * 0.02)))
+  }
+
   private hourOfDay(): number {
     return this.deps.getMinuteOfDay() / 60
   }
 
   private chooseKind(day: number, living: Agent[]): NarrativeKind {
     const avgHunger = living.reduce((s, a) => s + a.state.needs.hunger, 0) / living.length
+    const dread = this.dreadFactor(day, living)
     const weights = (Object.keys(TEMPLATES) as NarrativeKind[]).map((k) => {
       let w = TEMPLATES[k].weight
+      if (isMythos(k)) {
+        // the stranger events wait until the village has begun to fall, then become likelier as it does
+        w = day < 4 || dread < 0.12 ? 0 : w * dread * 3
+        if (k === 'tide_pact' && this.state.pact) w = 0
+      } else {
+        w *= 1 - 0.5 * dread
+      }
       if (k === 'famine' && avgHunger > 50) w += 3
       if (k === 'omen') w += this.deps.getTownCorruptionLevel() * 6
       if (k === 'bountiful_harvest' && this.state.lastHardTimeEndDay > 0 && day - this.state.lastHardTimeEndDay <= 4) w = 4
@@ -333,6 +470,7 @@ export class NarrativeSystem {
       event.proposalId = event.id
       this.state.events.push(event)
       if (tpl.weather) this.deps.simManager.setWeatherByDivineIntervention(tpl.weather)
+      if (isMythos(kind)) this.mythos.begin(event)
       this.applyConditions()
 
       const logged = this.deps.eventBus.emit({
@@ -375,6 +513,7 @@ export class NarrativeSystem {
     event.mods = passed ? tpl.ifPassed : tpl.ifRejected
     const instant = passed ? tpl.passedInstant : tpl.rejectedInstant
     if (instant) this.applyInstant(instant)
+    if (isMythos(event.kind)) this.mythos.resolve(event, passed)
     this.applyConditions()
     return passed ? event.passText : event.failText
   }
@@ -391,7 +530,8 @@ export class NarrativeSystem {
 
   private endEvent(e: NarrativeEvent): void {
     e.status = 'resolved'
-    if (e.kind !== 'bountiful_harvest' && e.kind !== 'omen') this.state.lastHardTimeEndDay = this.deps.getCurrentDay()
+    if (isMythos(e.kind)) this.mythos.end(e)
+    if (e.kind !== 'bountiful_harvest' && e.kind !== 'omen' && !isMythos(e.kind)) this.state.lastHardTimeEndDay = this.deps.getCurrentDay()
     this.deps.eventBus.emit({
       type: 'world_event',
       agentId: 'world',

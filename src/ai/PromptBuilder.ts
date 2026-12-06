@@ -8,7 +8,7 @@ interface LastActionInfo {
 }
 
 const KEY_MOMENT_LABELS: Record<StoryMomentKind, string> = {
-  world_event: "a calamity or turn of fortune that befalls the whole village -- a famine, drought, sickness, bitter winter, ill omen or unlooked-for plenty -- written as the community's slow, anxious reckoning with it, as a chronicler of a small New England hill town in the 1920s would record it: weather, stores, faces at the church door, and the assembly called to decide what must be done",
+  world_event: "a calamity, uncanny visitation or turn of fortune that befalls the whole village -- a famine, drought, sickness, bitter winter, ill omen, unlooked-for plenty, a dream shared by everyone, a charming stranger who sets neighbour against neighbour, a place where space and time slip, a colour that falls from the sky and blights the land, a mind swapped for another, or the sea's bargain and its price -- written as the community's slow, anxious reckoning with it, as a chronicler of a small New England hill town in the 1920s would record it: weather, stores, faces at the church door, and the assembly called to decide what must be done",
   faction_plot: "a quiet, deniable stroke in the long cold war between the village's two political camps, the Gentry and the Commons -- a whisper, a favour called in, a ledger tampered with -- written as the careful, knowing account of something the plotters believe no one has noticed, in the tone of small-town political intrigue",
   cult_formed: 'the founding of a new cult',
   prophet_appointed: 'the birth of a new prophet',
@@ -156,7 +156,26 @@ Write up to ${remainingTurns} more turns continuing this conversation, alternati
     const state = agent.state
     const relationship = state.relationships.find((entry) => entry.agentId === other.state.id)
     const recent = state.memory.recent.slice(-3)
-    return `${state.name} (${state.currentJob ?? 'no job'}): personality - aggression ${state.personality.aggression.toFixed(1)}, friendliness ${state.personality.friendliness.toFixed(1)}, curiosity ${state.personality.curiosity.toFixed(1)}, caution ${state.personality.caution.toFixed(1)}. Emotional state: ${state.emotionalState}. Relationship to ${other.state.name}: ${relationship ? `${relationship.type} (${relationship.strength}/100)` : 'not personally known'}.${recent.length ? ` Recent memory: ${recent.map((e) => e.description).join('; ')}` : ''}${state.secretProphet ? ` ${state.name} is secretly the true leader of ${state.cult?.name ?? 'a hidden cult'} but must speak here as an ordinary ${state.currentJob ?? 'villager'} and never reveal this.` : ''}${agent.isInsane() ? `${this.madnessLine(state)} ${state.name} is insane${state.permanentInsanity ? ` (permanently, from ${state.permanentInsanity.reason})` : ' (from severe low sanity)'}: their lines should be unstable, panicked, obsessive, fearful, or erratic -- fractured thoughts, non sequiturs, paranoia, or raving -- never calm, coherent, ordinary small talk.` : this.formatExistentialPersona(state)}${this.formatDreamPersona(state)}`
+    return `${state.name} (${state.currentJob ?? 'no job'}): personality - aggression ${state.personality.aggression.toFixed(1)}, friendliness ${state.personality.friendliness.toFixed(1)}, curiosity ${state.personality.curiosity.toFixed(1)}, caution ${state.personality.caution.toFixed(1)}. Emotional state: ${state.emotionalState}. Relationship to ${other.state.name}: ${relationship ? `${relationship.type} (${relationship.strength}/100)` : 'not personally known'}.${recent.length ? ` Recent memory: ${recent.map((e) => e.description).join('; ')}` : ''}${state.secretProphet ? ` ${state.name} is secretly the true leader of ${state.cult?.name ?? 'a hidden cult'} but must speak here as an ordinary ${state.currentJob ?? 'villager'} and never reveal this.` : ''}${agent.isInsane() ? `${this.madnessLine(state)} ${state.name} is insane${state.permanentInsanity ? ` (permanently, from ${state.permanentInsanity.reason})` : ' (from severe low sanity)'}: their lines should be unstable, panicked, obsessive, fearful, or erratic -- fractured thoughts, non sequiturs, paranoia, or raving -- never calm, coherent, ordinary small talk.` : this.formatExistentialPersona(state)}${this.formatDreamPersona(state)}${this.mythosLine(state)}`
+  }
+
+  // What the Mythos world events have done to this villager, phrased for the model: a borrowed mind
+  // (the Wrong Mind) or the slow change of the Tide's Bargain.
+  private mythosLine(state: AgentState): string {
+    const parts: string[] = []
+    if (state.displaced) {
+      parts.push(`YOU ARE NOT YOURSELF: for some days another mind has been wearing you. You do not recognise your neighbours or know who you were; you do not quite know what year it is, you are astonished by ordinary things, you speak of vast halls of books and of things that have not happened yet, and you study everyone with careful curiosity, as if they were a foreign people. You never explain it, because you do not understand it.`)
+    }
+    const t = state.transformation
+    if (t) {
+      parts.push(t.stage === 1
+        ? `THE TIDE HAS TOUCHED YOU: your skin is cold and damp, you are drawn to the water, you eat fish with unusual hunger, and you are hiding that something is wrong with you.`
+        : t.stage === 2
+        ? `THE TIDE IS CHANGING YOU: you have gills of a sort at the throat and wide unblinking eyes, you hum tunes that are not human, you long for the sea at night, and you are torn between shame and a growing joy about it.`
+        : `YOU ARE BARELY HUMAN NOW: the sea has nearly claimed you. You speak of the deep with reverent joy, you pity those who cannot hear its song, and you want others to share the bargain.`)
+    }
+    return parts.length ? `${parts.join(' ')}
+` : ''
   }
 
   // The d10 result of a villager who has seen the Entity, phrased for the model.
@@ -223,7 +242,7 @@ Your hunger: ${state.needs.hunger.toFixed(0)}/100 (0 is full, 100 is starving)
 Your energy: ${state.needs.energy.toFixed(0)}/100
 Your social need: ${state.needs.social.toFixed(0)}/100
 Your current emotional state: ${state.emotionalState}
-${agent.isInsane() ? `${this.madnessLine(state)}
+${this.mythosLine(state)}${agent.isInsane() ? `${this.madnessLine(state)}
 INSANITY: You are insane (severe low sanity or permanent insanity). Your thoughts are fractured, panicked, erratic, or obsessive. Your schedule must reflect this mental instability. You should NOT plan routine tasks like working, eating, or sleeping normally. Instead, schedule actions that reflect your madness, such as wandering, praying/preaching obsessively, ranting, talking to yourself, or idling in confusion. Self-destruction/suicide (attacking yourself) is a potential, though rare, outcome you might contemplate.` : `NIGHTTIME SLEEP: Nighttime is between 20:00 and 06:00. Unless you are insane, you MUST prioritize and schedule a continuous block of at least 5-6 hours (300-360 minutes) of sleep (action "sleep") at your home (${homeName}) during these hours (e.g. from 23:00 to 05:00, or 00:00 to 06:00). Do not plan secular work or active chores during late night hours.`}
 ${this.formatSanity(state)}
 Your personality: aggression ${state.personality.aggression.toFixed(1)}, friendliness ${state.personality.friendliness.toFixed(1)}, curiosity ${state.personality.curiosity.toFixed(1)}, caution ${state.personality.caution.toFixed(1)}, ambition ${state.personality.ambition.toFixed(1)}, creativity ${state.personality.creativity.toFixed(1)}.
@@ -395,7 +414,7 @@ Your spiritual beliefs:
 - Faith: ${state.beliefSystem.faith.toFixed(0)}/100
 - Deities: ${state.beliefSystem.deities.length > 0 ? state.beliefSystem.deities.map((deity) => `${deity.name} (${deity.confidence.toFixed(0)}% confidence, ${deity.revelationCount} attributed messages)`).join('; ') : 'none'}
 - Treat claimed divine origins according to your own faith and rumour stance. Do not assume divine attribution proves the factual claim.
-${agent.isInsane() ? `${this.madnessLine(state)}
+${this.mythosLine(state)}${agent.isInsane() ? `${this.madnessLine(state)}
 - INSANITY: You are insane (severe low sanity or permanent insanity). Respond in an unstable, panicked, obsessive, fearful, or erratic manner. Your mind rejects normal needs, so you cannot successfully rest, sleep, or eat. You may wander, rant/talk to others, or perform chaotic actions. Self-destruction/suicide (attacking yourself) is a potential, though rare, outcome you might contemplate.` : this.formatExistentialSchedule(state)}
 ${this.formatSanity(state)}
 ${state.wealth >= 10 ? `- Bribery: with at least 10 wealth, you may use bribe with the exact name of any other living villager to offer them coin in exchange for a personal favor. They may refuse. This does not buy a vote outright, but a villager who accepts your gift may feel obliged to support you later, including in a village assembly vote.` : ''}

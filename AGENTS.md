@@ -78,7 +78,7 @@ ai-town/
 │   ├── audio/AudioManager.ts          # WebAudio: UI sounds, adaptive jazz score, ambience; singleton `audio`
 │   ├── mobile/                        # MobileLayout.ts + mobile.css: bottom-sheet panels on touch screens
 │   ├── agent/WorldConditions.ts       # Village-wide modifiers written by world events, read by Agent.updateNeeds
-│   ├── agent/systems/NarrativeSystem.ts, MadnessSystem.ts   # World events / faction plots; the d10 madness table
+│   ├── agent/systems/NarrativeSystem.ts, MythosEvents.ts, MadnessSystem.ts   # World events / faction plots; the Mythos events; the d10 madness table
 │   ├── rendering/RendererNotice.ts, avatar.ts               # "why 2D" notice; procedural portraits
 │   ├── diag.ts                        # ?diag=1 WebGL diagnostics page
 │   ├── theme.css                      # The 1920s UI theme
@@ -436,6 +436,12 @@ The event queues an LLM reaction for affected agents
 - The LLM writes the text through `generateNarrativeText` (guided JSON, `NARRATIVE_SCHEMA`); templates stand in if it fails. Both emit story moments `world_event` / `faction_plot`.
 - `getVisualState()` feeds the renderer (`EventVisuals`, atmosphere tint, villager looks).
 - Game time: 1 game minute = 6,000 ms of simulation delta; 1 game hour = 360,000 ms.
+
+- **Mythos events** (`systems/MythosEvents.ts`): `shared_dreams`, `the_stranger`, `the_gate`, `the_colour`, `wrong_mind` and `tide_pact` are extra `NarrativeKind`s with the same template, vote and conditions flow. `NarrativeSystem` calls `mythos.begin / resolve / hourly / end` and, daily, `releaseOverdue` and `payPact`. They only enter the pool from day 4 once `dreadFactor` (corruption, deaths, cults, days) is above 0.12, and weight rises with it. Per-event data lives in `NarrativeEvent.data` (`MythosData`: site, startedMinute, expelled, vigil, victimId, warpedAt).
+  - Reuses: the dream system (`AgentState.dream`), the rumour system (sourced from `'world'`), `EnvironmentSystem` via temporary corruption anomalies (`setCorruptionAnomaly` / `clearCorruptionAnomaly` on `SystemDeps`), relationships, cult membership (`devotion` joins), weather intervention and the political vote bias.
+  - New state: `AgentState.displaced` (the Yith swap: originals kept so the mind can be returned), `AgentState.transformation` (Dagon, stage 1–3, permanent) and `AgentState.warpCount` (the 3D view jumps instead of gliding). `NarrativeState.pact` records a signed Tide's Bargain.
+  - Prompts: `PromptBuilder.mythosLine` describes the borrowed mind or the stage of the change in conversation, schedule and decision prompts.
+  - Visuals: palettes in `EventVisuals`, tints in `Terrain`, a pillar of light over the Colour or the Gate (`getVisualState().site`), and sea-green skin and coat on the changed (`Agents`).
 
 ### 3D Renderer (`rendering3d/`)
 - `Renderer3D` implements the same `GameRenderer` interface as the Phaser scene. `createRenderer` (`rendering/Renderer.ts`) picks 3D or 2D, shows a notice with the reason for any fallback, and retries with plain settings.
