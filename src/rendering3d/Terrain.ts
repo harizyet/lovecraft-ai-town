@@ -52,14 +52,19 @@ function gnarledTree(variant: number): THREE.BufferGeometry {
     const len = 0.45 + rnd() * 0.5
     const limb = new THREE.CylinderGeometry(0.008, 0.03, len, 4)
     limb.translate(0, len / 2, 0)
-    limb.rotateZ(0.6 + rnd() * 0.7)
-    limb.rotateY((i / limbs) * Math.PI * 2 + rnd())
-    limb.translate(0, h * (0.55 + rnd() * 0.4), 0)
+    const tilt = 0.6 + rnd() * 0.7
+    const turn = (i / limbs) * Math.PI * 2 + rnd()
+    const base = h * (0.55 + rnd() * 0.4)
+    limb.rotateZ(tilt)
+    limb.rotateY(turn)
+    limb.translate(0, base, 0)
     parts.push(colored(limb, bark))
     if (rnd() < 0.55) {
+      // a clump of clinging leaves sits on the end of the limb (the tip after the same rotations)
       const leaf = new THREE.IcosahedronGeometry(0.08 + rnd() * 0.07, 0)
-      const a = (i / limbs) * Math.PI * 2 + rnd()
-      leaf.translate(Math.cos(a) * 0.4, h * 0.95 + rnd() * 0.5, Math.sin(a) * 0.4)
+      const tipX = -len * Math.sin(tilt) * Math.cos(turn)
+      const tipZ = len * Math.sin(tilt) * Math.sin(turn)
+      leaf.translate(tipX * 0.92, base + len * Math.cos(tilt) * 0.92, tipZ * 0.92)
       parts.push(colored(leaf, [0x5e4a2c, 0x6b5a30, 0x474626][Math.floor(rnd() * 3)]))
     }
   }
