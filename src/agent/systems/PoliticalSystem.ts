@@ -144,7 +144,7 @@ export class PoliticalSystem {
     // the vote themselves, proposing their own elevation to the assembly.
     const convener = proposal.effect === 'propose_alderman'
       ? living.find((agent) => agent.state.id === proposal.targetLeaderAgentId) ?? aldermanCandidate!
-      : living.find((agent) => agent.state.currentJob === 'Steward') ??
+      : living.find((agent) => agent.state.currentJob === 'Selectman') ??
         living.reduce((best, agent) => (agent.state.reputation > best.state.reputation ? agent : best))
 
     // The target of an outlaw-the-outsider vote does not get to vote on

@@ -497,27 +497,50 @@ export function buildBuilding(b: Building, ctx: BuildCtx): BuildingView {
       break
     }
 
-    case BuildingType.SMITHY: {
-      const wh = 1.25
-      g.add(wall(ctx, 'stone', 0x6d6a64, bw, wh, bd))
-      const roof = gableRoof(longX ? bd : bw, longX ? bw : bd, 0.75, 0.22, roofMat(ctx, 0x6a7078), longX)
+    case BuildingType.PIER: {
+      // A weathered boathouse on the shore, with a wooden jetty running out over the water.
+      const wh = 1.2
+      g.add(wall(ctx, 'clapboard', 0x6f6a5e, bw, wh, bd)) // grey, salt-bleached boards
+      g.add(box(bw + 0.06, 0.08, bd + 0.06, mat(0x4a4338), 0, 0, 0)) // sill
+      const roof = gableRoof(longX ? bd : bw, longX ? bw : bd, 0.65, 0.2, roofMat(ctx, 0x4d5a52), longX)
       roof.position.y = wh
       g.add(roof)
-      // big forge chimney with ember glow
-      g.add(wall(ctx, 'brick', 0x5e342c, 0.5, 2.5, 0.5, bw * 0.28, 0, -bd * 0.2))
-      g.add(box(0.6, 0.08, 0.6, mat(0x3a3a38), bw * 0.28, 2.5, -bd * 0.2))
-      // open forge face: dark bay with the fire in it
-      g.add(box(1.2, 0.8, 0.06, mat(0x120e0c), -0.3, 0, frontZ + 0.01))
-      const fire = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.2, 0.1), ctx.fireMat)
-      fire.position.set(-0.3, 0.25, frontZ + 0.05)
-      g.add(fire)
-      g.add(box(0.3, 0.2, 0.3, mat(0x2a2a2a, { metal: 0.7 }), 0.5, 0, frontZ + 0.35)) // anvil
-      g.add(box(0.14, 0.12, 0.5, mat(0x2a2a2a, { metal: 0.7 }), 0.5, 0.2, frontZ + 0.35))
-      g.add(box(0.5, 0.18, 0.4, mat(0x151515), -bw / 2 + 0.3, 0, frontZ + 0.3)) // coal
-      const pool = groundGlow(0xff7a2a, 2.4, ctx.poolMat)
-      pool.position.set(-0.3, 0.05, frontZ + 0.7)
-      g.add(pool)
-      top = 3.0
+      addDoor(g, -0.3, frontZ + 0.01, rnd, 0.5, 0.85)
+      addWindow(g, ctx, 0.55, 0.9, frontZ + 0.01, 'z+', rnd, 0.28, 0.3)
+      lantern(g, ctx, 0.0, 0.95, frontZ + 0.05)
+      doorPool(frontZ)
+      // nets spread to dry on poles beside the door, and creels and a barrel
+      for (const nx of [-bw / 2 + 0.2, -bw / 2 + 1.0]) g.add(cyl(0.03, 0.03, 0.9, mat(0x5a432b), nx, 0, frontZ + 0.4, 5))
+      g.add(box(0.8, 0.5, 0.03, mat(0x9a8f6a), -bw / 2 + 0.6, 0.35, frontZ + 0.4))
+      g.add(cyl(0.16, 0.16, 0.34, mat(0x5a432b), bw / 2 - 0.3, 0, frontZ + 0.35, 8))
+      for (let i = 0; i < 3; i++) g.add(box(0.2, 0.12, 0.16, mat(0x7a5a34), bw / 2 - 0.9 + i * 0.22, 0, frontZ + 0.55))
+      // the jetty: planks on piles, running out toward the water
+      const side = b.waterSide ?? 's'
+      const jet = new THREE.Group()
+      const reach = 3.0
+      const jw = 0.7
+      for (let i = 0; i < 12; i++) jet.add(box(jw, 0.04, 0.2, mat(i % 2 ? 0x77684a : 0x6a5c40), 0, 0.17, i * 0.25 + 0.15))
+      for (let i = 0; i < 4; i++) for (const sx of [-jw / 2, jw / 2]) jet.add(cyl(0.05, 0.05, 0.7, mat(0x3f3324), sx, -0.18, i * 0.9 + 0.2, 6))
+      jet.add(box(jw, 0.03, 0.04, mat(0x3f3324), 0, 0.2, 0.0))
+      const bollard = cyl(0.05, 0.06, 0.16, mat(0x2a2a2a), jw / 2 - 0.05, 0.2, reach - 0.1, 6)
+      jet.add(bollard)
+      // a rowboat tied alongside
+      const hull = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 6), mat(0x4a5a66))
+      hull.scale.set(0.8, 0.28, 1.5)
+      hull.position.set(jw / 2 + 0.5, 0.05, reach * 0.55)
+      jet.add(hull)
+      jet.add(box(0.5, 0.04, 0.12, mat(0x7a5a34), jw / 2 + 0.5, 0.18, reach * 0.55)) // a thwart
+      jet.add(cyl(0.015, 0.015, 0.9, mat(0x5a432b), jw / 2 + 0.78, 0.2, reach * 0.5, 4).rotateX(Math.PI / 2)) // an oar
+      // from the edge of the boathouse, toward the water
+      const rot = { s: 0, n: Math.PI, e: Math.PI / 2, w: -Math.PI / 2 }[side]
+      jet.rotation.y = rot
+      const edge = side === 's' || side === 'n' ? bd / 2 : bw / 2
+      const lateral = side === 's' ? bw * 0.32 : side === 'n' ? -bw * 0.25 : 0
+      const lx = side === 's' || side === 'n' ? lateral : (side === 'e' ? edge : -edge)
+      const lz = side === 's' ? edge : side === 'n' ? -edge : 0
+      jet.position.set(lx, 0, lz)
+      g.add(jet)
+      top = 2.2
       break
     }
 
@@ -597,13 +620,13 @@ export function buildBuilding(b: Building, ctx: BuildCtx): BuildingView {
       g.add(roof)
       chimney(g, ctx, bw * 0.3, wh + 0.3, 0, 0.8)
       addDoor(g, 0.45, frontZ + 0.01, rnd)
-      // bay window with glowing green jars
+      // the dispensary's bay window with glowing green jars
       g.add(box(1.0, 0.55, 0.3, mat(0xc9c4b4), -0.45, 0.45, frontZ + 0.14))
       const jars = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.34, 0.05), ctx.greenMat)
       jars.position.set(-0.45, 0.72, frontZ + 0.3)
       g.add(jars)
       addWindow(g, ctx, 0, 1.2, frontZ + 0.01, 'z+', rnd, 0.3, 0.36)
-      // hanging sign: mortar & pestle
+      // hanging sign: the doctor's brass plate and a mortar and pestle
       g.add(box(0.04, 0.04, 0.45, mat(0x1d1d1d), 1.0, 1.2, frontZ + 0.22))
       g.add(cyl(0.1, 0.07, 0.12, mat(0xb08d3a, { metal: 0.6 }), 1.0, 0.8, frontZ + 0.45, 6))
       for (let i = 0; i < 3; i++) g.add(box(0.22, 0.14, 0.14, mat(0x3a2d22), -bw / 2 + 0.2 + i * 0.28, 0, frontZ + 0.28)) // herb planters

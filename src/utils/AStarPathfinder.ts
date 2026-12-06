@@ -4,7 +4,7 @@ import { World } from '@/world/World'
 // Pathfinding over the tile grid. Villagers walk like people:
 //  - 8-way movement, but never cutting a corner past a wall or tree;
 //  - roads and paths are cheaper than open grass, so they keep to the roads;
-//  - closed buildings (homes, the church, the smithy...) can only be entered through their door,
+//  - closed buildings (homes, the church, the pier...) can only be entered through their door,
 //    from the doorstep in front of it. Inside, they move freely;
 //  - the route is then pulled straight (string-pulled) wherever a straight walk is as cheap, so
 //    they do not zig-zag along the grid.
@@ -17,7 +17,7 @@ const CLOSED = new Set<BuildingType>([
   BuildingType.TAVERN,
   BuildingType.MANOR,
   BuildingType.CHURCH,
-  BuildingType.SMITHY,
+  BuildingType.PIER,
   BuildingType.WORKSHOP,
   BuildingType.GUARDHOUSE,
   BuildingType.APOTHECARY,

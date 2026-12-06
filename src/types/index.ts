@@ -46,7 +46,7 @@ export enum BuildingType {
   RESTAURANT = 'restaurant',
   CHURCH = 'church',
   WORKSHOP = 'workshop',
-  SMITHY = 'smithy',
+  PIER = 'pier',
   CARPENTER_WORKSHOP = 'carpenter_workshop',
   MARKET = 'market',
   GUARDHOUSE = 'guardhouse',
@@ -80,6 +80,8 @@ export interface Building {
   description: string
   interiorTiles?: Tile[][]
   cultId?: string
+  // For a pier: the side the water lies on ('n' is up the map), so the jetty runs out over it.
+  waterSide?: 'n' | 's' | 'e' | 'w'
 }
 
 export interface WorldObject {
@@ -126,23 +128,23 @@ export interface ForbiddenRelic {
 // without a circular import; Agent.ts's JOBS array is the runtime list and
 // is typed against this union.
 export type Job =
-  | 'Blacksmith'
+  | 'Fisherman'
   | 'Carpenter'
   | 'Merchant'
-  | 'Town Guard'
-  | 'Healer'
-  | 'Steward'
+  | 'Constable'
+  | 'Doctor'
+  | 'Selectman'
   | 'Innkeeper'
   | 'Farmer'
   | 'Priest'
 
 export const ALL_JOBS: readonly Job[] = [
-  'Blacksmith',
+  'Fisherman',
   'Carpenter',
   'Merchant',
-  'Town Guard',
-  'Healer',
-  'Steward',
+  'Constable',
+  'Doctor',
+  'Selectman',
   'Innkeeper',
   'Farmer',
   'Priest',

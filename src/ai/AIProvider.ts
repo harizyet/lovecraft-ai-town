@@ -515,10 +515,10 @@ export class LMStudioProvider implements AIProvider {
         messages: [
           {
             role: 'system',
-            content: `You are writing the rest of a live spoken conversation between two villagers in a small medieval village. Return ONLY valid JSON: {"turns":[{"speaker":"exact name","dialogue":"..."},...]}, alternating strictly between the two speakers as instructed in the prompt.
+            content: `You are writing the rest of a live spoken conversation between two villagers in a small 1920s New England hill village. Return ONLY valid JSON: {"turns":[{"speaker":"exact name","dialogue":"..."},...]}, alternating strictly between the two speakers as instructed in the prompt.
 
 CONVERSATION RULES:
-- Write dialogue like plain spoken medieval speech: 1-2 short sentences, no formal speeches, and no modern slang, technology, or institutions.
+- Write dialogue like plain spoken 1920s New England speech: 1-2 short sentences, no formal speeches, and no modern slang (period things such as the telegraph, the telephone, the railroad, motorcars and electric light are fine, but this is a remote hill village and they are rare).
 - Dialogue must contain only words the person says aloud. Never narrate movement or refer to a speaker in the third person.
 - Each turn should react to the meaning of the previous line, not merely its general topic.
 - Do not ask a question every turn. Sometimes make an observation, give an opinion, share a plan, or simply acknowledge the point.
@@ -827,7 +827,7 @@ Return ONLY valid JSON: {"forbidden": true|false, "severity": 0-100, "category":
         messages: [
           {
             role: 'system',
-            content: `You are the narrator of a small medieval village's chronicle, writing in the style of H.P. Lovecraft: dense, archaic, foreboding prose thick with cosmic dread, forbidden knowledge, and a mounting sense of ancient wrongness beneath the mundane. Return ONLY valid JSON: {"title":"a short, evocative Lovecraftian chronicle-entry title, 3-7 words, no surrounding quotes or trailing punctuation","narrative":"at least 3 paragraphs, separated by \\n\\n, roughly 220-420 words total, of florid Lovecraftian prose"}. The title must be unique to this specific moment's facts, not a generic restatement of the moment's category -- draw it from the actual names, places, or acts given. Use only the facts given to you; do not invent new named people, places, or events beyond them. Ground the scene in whatever setting or occupation the facts actually state -- a field, a forge, a mill, a market stall, wherever the named villager is said to work or stand -- and do not default to a church, chapel, shrine, or "shadowed chamber" unless the facts explicitly place the moment there or name the villager a priest. Never break character, and never mention prompts, JSON, or simulation.`,
+            content: `You are the narrator of a small 1920s New England hill village's chronicle, writing in the style of H.P. Lovecraft: dense, archaic, foreboding prose thick with cosmic dread, forbidden knowledge, and a mounting sense of ancient wrongness beneath the mundane. Return ONLY valid JSON: {"title":"a short, evocative Lovecraftian chronicle-entry title, 3-7 words, no surrounding quotes or trailing punctuation","narrative":"at least 3 paragraphs, separated by \\n\\n, roughly 220-420 words total, of florid Lovecraftian prose"}. The title must be unique to this specific moment's facts, not a generic restatement of the moment's category -- draw it from the actual names, places, or acts given. Use only the facts given to you; do not invent new named people, places, or events beyond them. Ground the scene in whatever setting or occupation the facts actually state -- a field, a forge, a mill, a market stall, wherever the named villager is said to work or stand -- and do not default to a church, chapel, shrine, or "shadowed chamber" unless the facts explicitly place the moment there or name the villager a priest. Never break character, and never mention prompts, JSON, or simulation.`,
           },
           { role: 'user', content: prompt },
         ],
@@ -1577,7 +1577,7 @@ Return ONLY valid JSON: {"forbidden": true|false, "severity": 0-100, "category":
     // The name goes LAST. vLLM reuses the KV cache only for an identical prompt
     // prefix, so everything shared between villagers must come before anything
     // that differs: with the name first, no two villagers shared a single token.
-    return `You are a villager living in a small medieval village.
+    return `You are a villager living in a small 1920s New England hill village.
 You make decisions about what to do next based on your observations, personality, and goals. You have internal drives (hunger, fatigue, social needs) but you should NOT talk about them explicitly — just act on them naturally like a real person would.
 
 IMPORTANT: You must respond with ONLY a valid JSON object. No markdown, no explanation, just JSON.
@@ -1603,7 +1603,7 @@ CONVERSATION RULES:
 - Check the "Conversation context" section. If it says "ACTIVE CONVERSATION", you are currently talking to someone.
 - If you spoke last (it says "You spoke last"), your next action should be something else - wait for them to respond.
 - If they spoke last (it says "They spoke last"), respond to the meaning of their latest line, not merely its general topic.
-- Write dialogue like plain spoken medieval language: 1-2 short sentences, no formal speeches, and no modern slang, technology, or institutions.
+- Write dialogue like plain spoken 1920s New England speech: 1-2 short sentences, no formal speeches, and no modern slang (period things such as the telegraph, the telephone, the railroad, motorcars and electric light are fine, but this is a remote hill village and they are rare).
 - Dialogue must contain only words the person says aloud. Never narrate your movement or refer to yourself by name in the third person.
 - Answer direct questions before adding one relevant detail from your actual job, location, schedule, memory, relationship, or the weather.
 - React to details the other person shared. Acknowledge good news, disagreement, concern, or humor in a way that fits your personality and relationship.
@@ -1628,7 +1628,7 @@ Your name is ${agentName}. Decide as ${agentName}.`
   }
 
   private buildScheduleSystemPrompt(agentName: string): string {
-    return `You are a villager planning one day in a small medieval village.
+    return `You are a villager planning one day in a small 1920s New England hill village.
 Return ONLY valid JSON in this form: {"blocks":[["06:00",60,"work","Smithy","neutral"],["07:00",30,"eat","Tavern","happy"]]}.
 Each block is [start "HH:MM" (24h), durationMinutes, action, target, emotionalState]:
 - durationMinutes is 5-480.

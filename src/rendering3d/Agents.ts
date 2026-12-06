@@ -32,7 +32,7 @@ export const EMOTION_COLORS: Record<EmotionalState, number> = {
 type CarryKind = 'oil' | 'bullseye' | 'torch'
 
 export type Hat = 'none' | 'fedora' | 'bowler' | 'flatcap' | 'cloche' | 'straw' | 'constable' | 'hood' | 'broad' | 'helm' | 'kerchief'
-type Prop = 'none' | 'hammer' | 'saw' | 'baton' | 'bag' | 'pitchfork' | 'book' | 'staff' | 'sword' | 'tankard' | 'ledger' | 'lantern'
+type Prop = 'none' | 'rod' | 'hammer' | 'saw' | 'baton' | 'bag' | 'pitchfork' | 'book' | 'staff' | 'sword' | 'tankard' | 'ledger' | 'lantern'
 
 export interface Outfit {
   coat?: number
@@ -47,12 +47,12 @@ export interface Outfit {
 }
 
 export const JOB_OUTFITS: Record<string, Outfit> = {
-  Blacksmith: { coat: 0x4a4038, hat: 'flatcap', hatColor: 0x2a2a2a, prop: 'hammer', apron: 0x2a1f18 },
+  Fisherman: { coat: 0xb89a2e, hat: 'broad', hatColor: 0xc9a82a, prop: 'rod', longCoat: true }, // oilskins and a sou'wester
   Carpenter: { coat: 0x7a6a4a, hat: 'flatcap', hatColor: 0x5a4a32, prop: 'saw', apron: 0x8a7a58 },
   Merchant: { coat: 0x3a3048, hat: 'bowler', hatColor: 0x1d1a1f, prop: 'bag' },
-  'Town Guard': { coat: 0x1f2a46, hat: 'constable', prop: 'baton', longCoat: true },
-  Healer: { coat: 0xd8d6cc, hat: 'none', prop: 'bag', longCoat: true },
-  Steward: { coat: 0x2c2c34, hat: 'bowler', hatColor: 0x14141a, prop: 'ledger', longCoat: true },
+  'Constable': { coat: 0x1f2a46, hat: 'constable', prop: 'baton', longCoat: true },
+  Doctor: { coat: 0xd8d6cc, hat: 'none', prop: 'bag', longCoat: true },
+  Selectman: { coat: 0x2c2c34, hat: 'bowler', hatColor: 0x14141a, prop: 'ledger', longCoat: true },
   Innkeeper: { coat: 0x6b4a3a, hat: 'none', prop: 'tankard', apron: 0xd6d2c2 },
   Farmer: { coat: 0x4f5f43, hat: 'straw', prop: 'pitchfork' },
   Priest: { coat: 0x141416, hat: 'none', prop: 'book', longCoat: true, collar: true },
@@ -316,6 +316,13 @@ export class AgentView {
     const wood = mat(0x5a432b)
     const iron = mat(0x2a2a2c, { metal: 0.7, rough: 0.4 })
     switch (prop) {
+      case 'rod': {
+        // a long pole carried upright, a line and a small hook
+        add(cyl(0.012, 0.012, 1.1, wood, 0, 0, 0, 5), 0, -0.3)
+        add(cyl(0.003, 0.003, 0.4, mat(0xd8d4c4), 0, 0, 0, 3), 0.0, 0.5, 0.05)
+        add(box(0.14, 0.1, 0.1, mat(0x7a5a34)), 0.1, -0.5, 0.06) // a creel
+        break
+      }
       case 'hammer':
         add(cyl(0.015, 0.015, 0.32, wood, 0, 0, 0, 5))
         add(box(0.16, 0.08, 0.08, iron), 0, 0.02)
@@ -360,10 +367,10 @@ export class AgentView {
   }
 
   // The light a villager carries after dark. 1920s New England: a brass-and-glass hurricane oil
-  // lantern for most; the Town Guard has a police bull's-eye lantern that throws a beam; the
+  // lantern for most; the Constable has a police bull's-eye lantern that throws a beam; the
   // Investigator has one of the new electric hand torches.
   private buildCarry(job: string | undefined, outsider: string | undefined): void {
-    this.carryKind = job === 'Town Guard' ? 'bullseye' : outsider === 'investigator' || job === 'Investigator' ? 'torch' : 'oil'
+    this.carryKind = job === 'Constable' ? 'bullseye' : outsider === 'investigator' || job === 'Investigator' ? 'torch' : 'oil'
     const brass = mat(0x9a7a3a, { metal: 0.7, rough: 0.4 })
     const iron = mat(0x1f1f21, { metal: 0.6, rough: 0.5 })
     const glass = new THREE.MeshBasicMaterial({ color: this.carryKind === 'torch' ? 0xfff2cc : 0xffc766 })

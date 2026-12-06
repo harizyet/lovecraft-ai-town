@@ -47,7 +47,7 @@ const KEY_MOMENT_LABELS: Record<StoryMomentKind, string> = {
 export class PromptBuilder {
   public buildKeyMomentNarrationPrompt(kind: StoryMomentKind, facts: string): string {
     const momentLabel = KEY_MOMENT_LABELS[kind]
-    return `A pivotal moment has just occurred in a small medieval village: ${momentLabel}.
+    return `A pivotal moment has just occurred in a small 1920s New England hill village: ${momentLabel}.
 
 Facts: ${facts}
 
@@ -152,14 +152,14 @@ ${state.memory.summary ? `Long-term memory: ${state.memory.summary}\n` : ''}${st
     remainingTurns: number
   ): string {
     const respondentName = openingSpeakerName === agentA.state.name ? agentB.state.name : agentA.state.name
-    return `Two villagers are talking in a small medieval village: ${agentA.state.name} and ${agentB.state.name}.
+    return `Two villagers are talking in a small 1920s New England hill village: ${agentA.state.name} and ${agentB.state.name}.
 Topic: ${topic}
 ${openingSpeakerName} just said: "${openingLine}"
 
 ${this.formatConversationPersona(agentA, agentB, allAgents)}
 ${this.formatConversationPersona(agentB, agentA, allAgents)}
 
-Write up to ${remainingTurns} more turns continuing this conversation, alternating strictly starting with ${respondentName}. Speak as medieval villagers would: plain, period-appropriate speech fitting their trade and station, with no modern slang, technology, or institutions. Stop earlier than ${remainingTurns} turns if the conversation naturally winds down. Return ONLY JSON: {"turns":[{"speaker":"exact name","dialogue":"..."}]}.`
+Write up to ${remainingTurns} more turns continuing this conversation, alternating strictly starting with ${respondentName}. Speak as plain 1920s New England villagers would: plain, period-appropriate speech fitting their trade and station, with no modern slang (a telephone, a motorcar or the telegraph may be mentioned, but are rare in this remote hill village). Stop earlier than ${remainingTurns} turns if the conversation naturally winds down. Return ONLY JSON: {"turns":[{"speaker":"exact name","dialogue":"..."}]}.`
   }
 
   private formatConversationPersona(agent: Agent, other: Agent, allAgents: Agent[]): string {

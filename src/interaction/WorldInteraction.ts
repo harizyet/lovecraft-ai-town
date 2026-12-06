@@ -5,12 +5,12 @@ import { ActionType, BuildingType, SimulationEvent, TileType } from '@/types'
 import { EventBus } from '@/interaction/EventBus'
 
 const JOB_BUILDING_TYPES: Record<string, string> = {
-  Blacksmith: 'smithy',
+  Fisherman: 'pier',
   Carpenter: 'carpenter_workshop',
   Merchant: 'market',
-  'Town Guard': 'guardhouse',
-  Healer: 'apothecary',
-  Steward: 'manor',
+  'Constable': 'guardhouse',
+  Doctor: 'apothecary',
+  Selectman: 'manor',
   Innkeeper: 'tavern',
   Farmer: 'farm',
   Priest: 'church',
@@ -271,7 +271,7 @@ export class WorldInteraction {
         }
 
       case BuildingType.WORKSHOP:
-      case BuildingType.SMITHY:
+      case BuildingType.PIER:
       case BuildingType.CARPENTER_WORKSHOP:
         return () => {
           const tool = {

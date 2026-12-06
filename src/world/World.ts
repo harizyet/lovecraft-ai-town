@@ -238,7 +238,7 @@ export class World {
       BuildingType.FARM,
       BuildingType.HOME,
       BuildingType.TAVERN,
-      BuildingType.SMITHY,
+      BuildingType.PIER,
       BuildingType.MARKET,
       BuildingType.CARPENTER_WORKSHOP,
       BuildingType.MANOR,
@@ -259,7 +259,29 @@ export class World {
           : { w: 4 + Math.floor(Math.random() * 3), h: 4 + Math.floor(Math.random() * 3) }
       const attempts = 250
       let placed = false
-      for (let i = 0; i < attempts; i++) {
+      // The pier is built on the shore: of every spot that fits beside a road, the one nearest the water wins.
+      if (buildingType === BuildingType.PIER) {
+        let best: { x: number; y: number; d: number } | null = null
+        for (let i = 0; i < 600; i++) {
+          const roadPos = roadPositions[Math.floor(Math.random() * roadPositions.length)]
+          const side = Math.random() > 0.5 ? 1 : -1
+          const offsetAxis = Math.random() > 0.5
+          const bx = offsetAxis ? (side > 0 ? roadPos.x + 2 : roadPos.x - size.w - 1) : roadPos.x - Math.floor(size.w / 2)
+          const by = offsetAxis ? roadPos.y - Math.floor(size.h / 2) : (side > 0 ? roadPos.y + 2 : roadPos.y - size.h - 1)
+          if (!this.canPlaceBuilding(bx, by, size.w, size.h)) continue
+          const water = this.nearestWater(bx + size.w / 2, by + size.h / 2)
+          if (water && (!best || water.d < best.d)) best = { x: bx, y: by, d: water.d }
+        }
+        if (best) {
+          const building = this.createBuilding(buildingType, best.x, best.y, size.w, size.h)
+          const water = this.nearestWater(best.x + size.w / 2, best.y + size.h / 2)
+          if (water) building.waterSide = water.side
+          this.buildings.set(building.id, building)
+          this.markBuildingTiles(best.x, best.y, size.w, size.h, building.id)
+          placed = true
+        }
+      }
+      for (let i = 0; i < attempts && !placed; i++) {
         const roadPos =
           roadPositions[Math.floor(Math.random() * roadPositions.length)]
         const side = Math.random() > 0.5 ? 1 : -1
@@ -295,6 +317,24 @@ export class World {
         }
       }
     }
+  }
+
+  // The nearest water tile to a point, and which side of it the water lies on.
+  private nearestWater(cx: number, cy: number): { d: number; side: 'n' | 's' | 'e' | 'w' } | null {
+    let best: { d: number; dx: number; dy: number } | null = null
+    for (let y = 0; y < this.height; y++) {
+      for (let x = 0; x < this.width; x++) {
+        const t = this.tiles[y][x].type
+        if (t !== TileType.WATER && t !== TileType.BRACKISH_WATER) continue
+        const dx = x + 0.5 - cx
+        const dy = y + 0.5 - cy
+        const d = Math.hypot(dx, dy)
+        if (!best || d < best.d) best = { d, dx, dy }
+      }
+    }
+    if (!best) return null
+    const side = Math.abs(best.dx) > Math.abs(best.dy) ? (best.dx > 0 ? 'e' : 'w') : (best.dy > 0 ? 's' : 'n')
+    return { d: best.d, side }
   }
 
   private findRoadPositions(): Vector2[] {
@@ -364,43 +404,45 @@ export class World {
     const names: Record<BuildingType, string[]> = {
       [BuildingType.HOME]: [
         'Timber Cottage',
-        'Wattle and Daub House',
+        'Saltbox House',
         'Stone Hearth Cottage',
-        'Thatchroof Dwelling',
+        'Cape Cod Cottage',
+        'Clapboard Farmhouse',
+        'Gambrel House',
       ],
-      [BuildingType.SHOP]: ['Village Chandler', 'General Goods Stall'],
+      [BuildingType.SHOP]: ['General Store', 'Village Chandler'],
       [BuildingType.TOWN_SQUARE]: ['Market Square'],
-      [BuildingType.RESTAURANT]: ['Cookhouse', 'Alehouse Kitchen'],
-      [BuildingType.WORKSHOP]: ['Artisan Workshop', 'Craft Hall'],
-      [BuildingType.CHURCH]: ['Parish Church', 'Stone Chapel'],
+      [BuildingType.RESTAURANT]: ['Corner Lunchroom', 'The Ladies’ Tea Room'],
+      [BuildingType.WORKSHOP]: ['Joiner’s Shop', 'Cooper’s Shop'],
+      [BuildingType.CHURCH]: ['First Congregational Church', 'Stone Chapel', 'The Old Meetinghouse'],
       [BuildingType.PARK]: ['Village Green'],
-      [BuildingType.SMITHY]: ['The Village Smithy', 'Ironfire Forge'],
-      [BuildingType.CARPENTER_WORKSHOP]: ['Carpenter’s Workshop', 'Woodwright’s Yard'],
-      [BuildingType.MARKET]: ['Covered Market', 'Merchants’ Market'],
-      [BuildingType.GUARDHOUSE]: ['Town Guardhouse', 'Watch House'],
-      [BuildingType.APOTHECARY]: ['Herbalist’s Apothecary', 'House of Physic'],
-      [BuildingType.MANOR]: ['Steward’s Manor', 'Manor Hall'],
-      [BuildingType.TAVERN]: ['The Crown and Boar', 'The Pilgrim’s Rest'],
+      [BuildingType.PIER]: ['Hallett’s Pier', 'The Fishing Pier', 'Boat Landing'],
+      [BuildingType.CARPENTER_WORKSHOP]: ['Carpenter’s Shop', 'Boatwright’s Yard'],
+      [BuildingType.MARKET]: ['Grange Market', 'Saturday Market'],
+      [BuildingType.GUARDHOUSE]: ['Constable’s Office', 'Town Lockup'],
+      [BuildingType.APOTHECARY]: ['Village Clinic', 'Dr. Whitcomb’s Clinic'],
+      [BuildingType.MANOR]: ['Town Hall', 'Selectmen’s Hall'],
+      [BuildingType.TAVERN]: ['The Pilgrim’s Rest Inn', 'Harrow’s Boarding House'],
       [BuildingType.FARM]: ['Village Farmstead', 'Common Fields Farm'],
       [BuildingType.CULT_SHRINE]: ['Hidden Shrine', 'Sacred Grove', 'Forgotten Altar'],
     }
 
     const descriptions: Record<BuildingType, string> = {
-      [BuildingType.HOME]: 'A comfortable home for resting and sleeping.',
-      [BuildingType.SHOP]: 'A shop where goods are sold.',
-      [BuildingType.TOWN_SQUARE]: 'The central gathering place of the town.',
-      [BuildingType.RESTAURANT]: 'A place to eat and socialize.',
-      [BuildingType.WORKSHOP]: 'A workshop for repairs and crafting.',
-      [BuildingType.CHURCH]: 'A community building and office.',
-      [BuildingType.PARK]: 'A peaceful area with trees and open space.',
-      [BuildingType.SMITHY]: 'A hot stone forge where the blacksmith shapes iron and repairs tools.',
-      [BuildingType.CARPENTER_WORKSHOP]: 'A timber yard and workshop for carpentry and joinery.',
-      [BuildingType.MARKET]: 'A covered market where merchants trade food, cloth, tools, and household goods.',
-      [BuildingType.GUARDHOUSE]: 'The fortified post of the town guard beside the village approaches.',
-      [BuildingType.APOTHECARY]: 'A healer’s shop filled with herbs, salves, and medicinal preparations.',
-      [BuildingType.MANOR]: 'The manor hall where the steward administers village affairs.',
-      [BuildingType.TAVERN]: 'A busy tavern offering ale, meals, lodging, and conversation.',
-      [BuildingType.FARM]: 'A working farmstead with fields, livestock, and stored produce.',
+      [BuildingType.HOME]: 'A clapboard home for resting and sleeping.',
+      [BuildingType.SHOP]: 'A general store where dry goods, tinned food and hardware are sold.',
+      [BuildingType.TOWN_SQUARE]: 'The central gathering place of the village, with the soldiers’ monument.',
+      [BuildingType.RESTAURANT]: 'A place to eat and talk.',
+      [BuildingType.WORKSHOP]: 'A shop for joinery, barrels and repairs.',
+      [BuildingType.CHURCH]: 'The white meetinghouse where the village worships and keeps its records.',
+      [BuildingType.PARK]: 'The village green: grass, elms and a bench or two.',
+      [BuildingType.PIER]: 'A weathered boathouse and wooden pier where the fisherman keeps his boat, mends nets and cleans the catch.',
+      [BuildingType.CARPENTER_WORKSHOP]: 'A timber yard and shop for carpentry, joinery and boat repair.',
+      [BuildingType.MARKET]: 'The Grange market, where farmers and storekeepers trade produce, cloth, tools and household goods.',
+      [BuildingType.GUARDHOUSE]: 'The constable’s stone office and lockup beside the village approaches.',
+      [BuildingType.APOTHECARY]: 'The doctor’s clinic: a waiting room, a consulting room and a small dispensary of glass bottles and a brass scale.',
+      [BuildingType.MANOR]: 'The town hall, where the selectmen administer village affairs and keep its books.',
+      [BuildingType.TAVERN]: 'A busy inn and boarding house offering meals, lodging, strong cider and conversation.',
+      [BuildingType.FARM]: 'A working farmstead with fields, an orchard, livestock and stored produce.',
       [BuildingType.CULT_SHRINE]: 'A shrine raised by a cult for its own private rites and gatherings.',
     }
 
