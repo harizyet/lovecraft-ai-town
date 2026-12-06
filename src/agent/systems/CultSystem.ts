@@ -2261,16 +2261,16 @@ export class CultSystem {
         steps: ['Engaged the most curious-looking regulars.'],
       },
     },
-    Blacksmith: {
+    Fisherman: {
       primitive: 'relic_exposure',
       risk: 'moderate',
       narrative: {
-        coverStory: 'Forging ironwork for the day\'s orders.',
-        method: 'Marked a horseshoe with a hidden symbol before handing it over as a "ward".',
-        steps: ['Chose a customer unlikely to look closely at the marking.'],
+        coverStory: 'Mending nets on the pier as the tide turned.',
+        method: 'Knotted a hidden sign into a net and a charm of strange shells into the catch he sold as a "ward".',
+        steps: ['Chose a customer who would never think to look closely at the knot.'],
       },
     },
-    'Town Guard': {
+    'Constable': {
       primitive: 'conversion_influence',
       risk: 'moderate',
       narrative: {
@@ -2279,7 +2279,7 @@ export class CultSystem {
         steps: ['Lingered longest with the most receptive villagers on the route.'],
       },
     },
-    Healer: {
+    Doctor: {
       primitive: 'relic_exposure',
       risk: 'moderate',
       narrative: {
@@ -2288,7 +2288,7 @@ export class CultSystem {
         steps: ['Chose a patient already troubled by bad dreams.'],
       },
     },
-    Steward: {
+    Selectman: {
       primitive: 'relic_exposure',
       risk: 'moderate',
       narrative: {
@@ -2444,7 +2444,7 @@ export class CultSystem {
   // Radius within which a nearby authority figure can notice a preparing
   // scheme -- matches Agent.proximityRadius (the same radius hasNearbyPriest
   // implicitly uses via getNearbyAgents).
-  private static readonly SCHEME_WITNESS_JOBS = ['Priest', 'Town Guard', 'Examiner']
+  private static readonly SCHEME_WITNESS_JOBS = ['Priest', 'Constable', 'Examiner']
 
   // Begins the leader's travel-then-prepare occupation for a just-proposed
   // scheme: seeds a synthetic activeBlocks entry (bypassing startBlock --

@@ -48,7 +48,7 @@ Villagers may:
 
 Witnesses within observation range receive memories of violence, theft, death, help, and destruction. Significant harmful events can seed natural rumours. Death removes the victim from active life while leaving a body in the world, and witnesses can spread news of the death.
 
-A villager whose health falls below 50 is compelled toward recovery: once their sleep and hunger needs are already satisfied, and they are not mid-sleep, mid-flee, or mid-attack, they head to the apothecary and work there for treatment. This compulsion latches on below the threshold and holds until health is fully restored, rather than releasing the instant health ticks back above 50. Only permanently insane villagers are excluded, matching how they are already excluded from the ordinary nightly sleep schedule.
+A villager whose health falls below 50 is compelled toward recovery: once their sleep and hunger needs are already satisfied, and they are not mid-sleep, mid-flee, or mid-attack, they head to the clinic and work there for treatment. This compulsion latches on below the threshold and holds until health is fully restored, rather than releasing the instant health ticks back above 50. Only permanently insane villagers are excluded, matching how they are already excluded from the ordinary nightly sleep schedule.
 
 Attacks are explicit recorded events classified as `violent_incident`, including the attacker, victim, damage, resulting health, survival, causation, and witnesses. Every attack creates a distinct event-backed belief, even when the same attacker strikes the same victim repeatedly in one day. The victim forms this belief from direct personal experience with believer stance and full confidence; they do not receive it as hearsay from their attacker. The natural-rumour representation retains the attack event as its evidence source.
 
@@ -67,19 +67,20 @@ Reputation ranges from 0 to 100 and affects how credible a villager is as a rumo
 - Building destruction: reputation loss.
 - Healing another villager: reputation gain.
 
-The generated village includes a workplace for every medieval job: the
-blacksmith works at the smithy, carpenter at the carpenter's workshop,
-merchant at the market, town guard at the guardhouse (or town square), healer
-at the apothecary, steward at the manor, innkeeper at the tavern, farmer at the
-farm, and priest at the church. Procedural building names and descriptions use
-the same medieval setting.
+The generated village includes a workplace for every job: the fisherman works at
+the boathouse and pier (built on the shore, with a jetty over the water), the
+carpenter at the carpenter's shop, the merchant at the Grange market, the
+constable at the constable's office and lockup (or the town square), the doctor
+at the village clinic, the selectman at the town hall, the innkeeper at the inn,
+the farmer at the farm, and the priest at the meetinghouse. Procedural building
+names and descriptions use the same 1920s New England setting.
 
 Building footprints maintain a two-tile clearance from one another and cannot
 consume road or water tiles. Road-side placement accounts for the complete
 width or height of a building on both sides of the road, with a deterministic
 free-space fallback when randomized placement fails. Loading an older save
 rebuilds building tiles and relocates overlapping rectangles. Building labels
-are constrained inside their footprints so long medieval names do not visually
+are constrained inside their footprints so long names do not visually
 overlap neighboring structures.
 
 Priests do not learn cult membership merely by witnessing suspicious conduct or
@@ -564,7 +565,7 @@ This consistency check now also applies uniformly after any non-cultist voter's 
 ## Political system
 
 Every villager has a `wealth` score from 0 to 100, seeded at creation with a
-mild bias toward commerce-facing trades (Merchant, Steward, Innkeeper skew
+mild bias toward commerce-facing trades (Merchant, Selectman, Innkeeper skew
 wealthier; Farmer and Carpenter skew more modest). After the initial village
 is generated, villagers are ranked by wealth and split at the median into two
 political camps of as-equal-as-possible size: the wealthier half forms **The
@@ -579,10 +580,10 @@ the same wealth-ranked split.
 The village periodically convenes a policy vote using the resolution court's
 gathering and sequential-statement-and-vote machinery, but for a town-wide
 policy question instead of a personal accusation. There is no defendant and
-no defense phase. A vote is convened by the Steward when present, or
+no defense phase. A vote is convened by the Selectman when present, or
 otherwise the living villager with the highest reputation, from a small
 catalog of proposals (grow more crops, expand trade, strengthen the guard,
-fund the apothecary, commission construction), each tied to a beneficiary job
+fund the clinic, commission construction), each tied to a beneficiary job
 and a wealth reward. A resolution court and a policy vote cannot be active at
 the same time; each preempts the other from starting.
 
@@ -641,7 +642,7 @@ remains in place if that narration is skipped or fails.
 
 A living cult leader or founder may propose themselves for the office of
 Village Alderman using the same assembly machinery as other political
-questions, convening the vote personally rather than through the Steward or
+questions, convening the vote personally rather than through the Selectman or
 highest-reputation villager. Unlike every other proposal, this one requires
 true unanimity: every single living villager must vote to support it, and one
 opposing vote defeats it. A villager who belongs to the proposing leader's
@@ -791,9 +792,9 @@ An LLM is asked to invent the scheme's flavor, but it is deliberately given only
 ### The two tactics
 
 - **A planted object** (idol, charm, marked trinket, tainted batch, consecrated token) — placed near a building of the leader's own trade, where an unsuspecting villager may later stumble on it. This becomes an ordinary Forbidden Relic (see above), so it is discovered, read, and reacted to through the exact same proximity mechanic as any relic left behind by an investigator's own writing — no separate discovery system exists for it. Depending on how potent the leader's own standing makes the scheme, the object may carry nothing more than a quiet pull toward the cult, or it may cross into genuine forbidden knowledge with the same sanity risk a written relic poses. A merchant's trinket can never carry that risk regardless of potency — some vocations simply aren't plausible carriers of real lore, however bold the merchant is willing to be.
-- **Quiet influence** — using ordinary daily contact near the leader's own workplace (customers at a stall, patients at the apothecary, a congregation at the pulpit) to nudge nearby villagers a little further toward the cult, with nothing physical left behind. This uses the same underlying conversion-progress mechanic as ordinary preaching, just scaled by the scheme's computed potency rather than a flat rate.
+- **Quiet influence** — using ordinary daily contact near the leader's own workplace (customers at a stall, patients at the clinic, a congregation at the pulpit) to nudge nearby villagers a little further toward the cult, with nothing physical left behind. This uses the same underlying conversion-progress mechanic as ordinary preaching, just scaled by the scheme's computed potency rather than a flat rate.
 
-Every vocation affords quiet influence. A planted object is only available to trades with a plausible physical craft or private access — farmer, carpenter, merchant, blacksmith, healer, steward, innkeeper, and priest — each tuned to how severe and lore-bearing an object that trade could credibly produce (a blessed relic from a priest can carry real forbidden knowledge; a peddled trinket from a merchant never can). The Town Guard has no natural object to plant, but their authority gives them unusually strong quiet-influence leverage instead — villagers cannot as easily decline a guard's attention the way they could a stranger's.
+Every vocation affords quiet influence. A planted object is only available to trades with a plausible physical craft or private access — farmer, carpenter, merchant, fisherman, doctor, selectman, innkeeper, and priest — each tuned to how severe and lore-bearing an object that trade could credibly produce (a blessed relic from a priest can carry real forbidden knowledge; a peddled trinket from a merchant never can). The Constable has no natural object to plant, but their authority gives them unusually strong quiet-influence leverage instead — villagers cannot as easily decline a guard's attention the way they could a stranger's.
 
 ### Guardrails
 
@@ -807,7 +808,7 @@ A scheme is not instant. Once the leader decides on one, they physically travel 
 
 There are now two separate ways a scheme can be noticed, corresponding to its two stages:
 
-- **During preparation**: if a Priest, Town Guard, or Examiner happens to be nearby while the leader is quietly occupied at their trade, there's a small chance — raised by the witness's own curiosity, lowered by the leader's caution — that they notice something is off. This doesn't interrupt or weaken the scheme; it simply plants an ordinary, unverified rumour naming the leader as having behaved strangely, which then has to make its way through the same propagation, investigation, and court machinery as any other suspicion before it amounts to anything. A leader is never told they were seen.
+- **During preparation**: if a Priest, Constable, or Examiner happens to be nearby while the leader is quietly occupied at their trade, there's a small chance — raised by the witness's own curiosity, lowered by the leader's caution — that they notice something is off. This doesn't interrupt or weaken the scheme; it simply plants an ordinary, unverified rumour naming the leader as having behaved strangely, which then has to make its way through the same propagation, investigation, and court machinery as any other suspicion before it amounts to anything. A leader is never told they were seen.
 - **After the fact**: a scheme that plants a relic gets caught the same way any relic does — a villager who wanders close enough reads it, and depending on what it actually contains, that can end in nothing more than a quiet nudge toward the cult, or in the same sanity risk (and eventual investigation trail) that any other forbidden writing poses. Nothing about a scheme-planted relic is hidden from the systems that already watch for this — investigators, priests, and the Sheriff treat it exactly like an ordinary relic once it's found.
 
 ## Village endings

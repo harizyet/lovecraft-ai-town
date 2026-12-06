@@ -3,12 +3,12 @@
 // Prophet/Investigator/Examiner reuse the same symbols already used as their
 // role markers elsewhere in the UI, so the two icon systems stay consistent.
 const JOB_ICONS: Record<string, string> = {
-  Blacksmith: '🔨',
+  Fisherman: '🎣',
   Carpenter: '🪚',
   Merchant: '💰',
-  'Town Guard': '⚔️',
-  Healer: '⚕️',
-  Steward: '📜',
+  'Constable': '⚔️',
+  Doctor: '⚕️',
+  Selectman: '📜',
   Innkeeper: '🍺',
   Farmer: '🌾',
   Priest: '✝️',

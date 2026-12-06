@@ -297,7 +297,7 @@ export class MythosEvents {
             }
           }
         } else if (fate === 'futile') {
-          this.emit('answer_futile', 'They kept the afflicted at the apothecary and watched them day and night. It made no difference; they are as far away as ever.')
+          this.emit('answer_futile', 'They kept the afflicted at the clinic and watched them day and night. It made no difference; they are as far away as ever.')
         }
         break
       }

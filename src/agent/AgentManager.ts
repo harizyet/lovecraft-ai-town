@@ -1319,12 +1319,12 @@ export class AgentManager {
     if (!job) return null
 
     const buildingTypes: Record<string, string> = {
-      Blacksmith: 'smithy',
+      Fisherman: 'pier',
       Carpenter: 'carpenter_workshop',
       Merchant: 'market',
-      'Town Guard': 'guardhouse',
-      Healer: 'apothecary',
-      Steward: 'manor',
+      'Constable': 'guardhouse',
+      Doctor: 'apothecary',
+      Selectman: 'manor',
       Innkeeper: 'tavern',
       Farmer: 'farm',
       Priest: 'church',

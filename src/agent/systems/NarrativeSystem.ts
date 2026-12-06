@@ -75,7 +75,7 @@ const TEMPLATES: Record<NarrativeKind, Template> = {
   plague: {
     title: 'The Fever',
     description: 'A wasting fever has come to the village. People take to their beds, and nobody agrees where it came from.',
-    question: 'Shall the sick be quarantined and the apothecary given the village\'s support?',
+    question: 'Shall the sick be quarantined and the clinic given the village\'s support?',
     passText: 'The sick are kept apart and tended; the fever loosens its grip.',
     failText: 'No quarantine is agreed. The fever spreads from house to house.',
     days: [4, 5],
@@ -191,7 +191,7 @@ const TEMPLATES: Record<NarrativeKind, Template> = {
   wrong_mind: {
     title: 'The Wrong Mind',
     description: 'A villager woke a stranger to themselves. They do not know their own neighbours, they ask what year it is, and they speak of vast halls full of books and things that have not happened yet.',
-    question: 'Shall the afflicted be kept quietly at the apothecary, watched over and left in peace?',
+    question: 'Shall the afflicted be kept quietly at the clinic, watched over and left in peace?',
     passText: 'They are cared for and left in peace until whatever this is lets them go.',
     failText: 'They are left to wander, and the whispering begins that something else is wearing their face.',
     days: [3, 4],

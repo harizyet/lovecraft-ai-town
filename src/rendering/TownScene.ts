@@ -73,7 +73,7 @@ const BUILDING_PALETTE_BY_TYPE: Record<BuildingType, 'warm' | 'stone' | 'plaza' 
   [BuildingType.SHOP]: 'warm',
   [BuildingType.CHURCH]: 'stone',
   [BuildingType.WORKSHOP]: 'stone',
-  [BuildingType.SMITHY]: 'stone',
+  [BuildingType.PIER]: 'warm',
   [BuildingType.CARPENTER_WORKSHOP]: 'stone',
   [BuildingType.GUARDHOUSE]: 'stone',
   [BuildingType.APOTHECARY]: 'stone',

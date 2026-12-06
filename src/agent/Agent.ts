@@ -27,18 +27,18 @@ import { FEMALE_FIRST_NAMES, Gender, inferGender, LAST_NAMES, MALE_FIRST_NAMES }
 export const JOBS: readonly Job[] = ALL_JOBS
 
 export const JOB_BUILDINGS: Record<Job, string[]> = {
-  Blacksmith: ['smithy'],
+  Fisherman: ['pier'],
   Carpenter: ['carpenter_workshop'],
   Merchant: ['market'],
-  'Town Guard': ['guardhouse', 'town_square'],
-  Healer: ['apothecary'],
-  Steward: ['manor'],
+  'Constable': ['guardhouse', 'town_square'],
+  Doctor: ['apothecary'],
+  Selectman: ['manor'],
   Innkeeper: ['tavern'],
   Farmer: ['farm'],
   Priest: ['church'],
 }
 
-const WEALTHY_JOBS = new Set(['Merchant', 'Steward', 'Innkeeper'])
+const WEALTHY_JOBS = new Set(['Merchant', 'Selectman', 'Innkeeper'])
 const MODEST_JOBS = new Set(['Farmer', 'Carpenter'])
 
 // Cult Scheme affordances (Phase 1): what a leader's vocation lets them
@@ -70,13 +70,13 @@ export const JOB_AFFORDANCES: Record<Job, JobSchemeAffordance> = {
   // Phase 2: the remaining 6 jobs, widened in place per the comment above --
   // no restructuring needed, the whole pipeline (validator, prompt builder,
   // execution) already reads this table generically.
-  Blacksmith: { buildingTypes: ['smithy'], allowedPrimitives: ['relic_exposure', 'conversion_influence'], baseJobPower: 14, maxRelicSeverity: 50, allowsForbiddenKnowledge: true },
+  Fisherman: { buildingTypes: ['pier'], allowedPrimitives: ['relic_exposure', 'conversion_influence'], baseJobPower: 14, maxRelicSeverity: 50, allowsForbiddenKnowledge: true },
   // No natural covert object for a guard to plant -- conversion_influence
   // only, but with elevated baseJobPower: villagers can't easily refuse a
   // guard's attention the way they could a stranger's.
-  'Town Guard': { buildingTypes: ['guardhouse', 'town_square'], allowedPrimitives: ['conversion_influence'], baseJobPower: 16, maxRelicSeverity: 0, allowsForbiddenKnowledge: false },
-  Healer: { buildingTypes: ['apothecary'], allowedPrimitives: ['relic_exposure', 'conversion_influence'], baseJobPower: 16, maxRelicSeverity: 45, allowsForbiddenKnowledge: true },
-  Steward: { buildingTypes: ['manor'], allowedPrimitives: ['relic_exposure', 'conversion_influence'], baseJobPower: 15, maxRelicSeverity: 40, allowsForbiddenKnowledge: true },
+  'Constable': { buildingTypes: ['guardhouse', 'town_square'], allowedPrimitives: ['conversion_influence'], baseJobPower: 16, maxRelicSeverity: 0, allowsForbiddenKnowledge: false },
+  Doctor: { buildingTypes: ['apothecary'], allowedPrimitives: ['relic_exposure', 'conversion_influence'], baseJobPower: 16, maxRelicSeverity: 45, allowsForbiddenKnowledge: true },
+  Selectman: { buildingTypes: ['manor'], allowedPrimitives: ['relic_exposure', 'conversion_influence'], baseJobPower: 15, maxRelicSeverity: 40, allowsForbiddenKnowledge: true },
   Innkeeper: { buildingTypes: ['tavern'], allowedPrimitives: ['relic_exposure', 'conversion_influence'], baseJobPower: 12, maxRelicSeverity: 30, allowsForbiddenKnowledge: false },
   // Highest tier of the six -- religious authority is the most natural fit
   // for both primitives, echoing the existing priest_corrupted/
@@ -698,6 +698,10 @@ export class Agent {
     state.beliefSystem.religiousStance ??= 'undecided'
     state.religiousStanceRevealed ??= true
     state.gender ??= inferGender(state.name)
+    // trades renamed to fit the 1920s New England village
+    const renamed: Record<string, string> = { Blacksmith: 'Fisherman', 'Town Guard': 'Constable', Healer: 'Doctor', Steward: 'Selectman' }
+    if (state.currentJob && renamed[state.currentJob]) state.currentJob = renamed[state.currentJob]
+    if (state.prophetFormerJob && renamed[state.prophetFormerJob]) state.prophetFormerJob = renamed[state.prophetFormerJob]
     state.cultConversionProgress ??= {}
     state.cultRequests ??= []
     state.cultAgendas ??= []

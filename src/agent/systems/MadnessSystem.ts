@@ -45,7 +45,7 @@ export const MADNESS_TABLE: MadnessEntry[] = [
 const SIGHT_RADIUS = 10 // tiles
 const CLOSED_BUILDINGS = new Set<BuildingType>([
   BuildingType.HOME, BuildingType.SHOP, BuildingType.RESTAURANT, BuildingType.TAVERN, BuildingType.MANOR,
-  BuildingType.CHURCH, BuildingType.SMITHY, BuildingType.WORKSHOP, BuildingType.GUARDHOUSE, BuildingType.APOTHECARY,
+  BuildingType.CHURCH, BuildingType.PIER, BuildingType.WORKSHOP, BuildingType.GUARDHOUSE, BuildingType.APOTHECARY,
 ])
 
 export class MadnessSystem {

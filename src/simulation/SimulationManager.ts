@@ -730,7 +730,7 @@ export class SimulationManager {
 
   start(): void {
     if (!this.restoreState()) {
-      this.world.generate(this.config.agentCount)
+      this.world.generate(this.config.agentCount + 4)
       this.initializeAgents(this.config.agentCount)
     }
 
@@ -1175,6 +1175,21 @@ export class SimulationManager {
 
       this.world.tiles = saved.world.tiles
       this.world.buildings = new Map(saved.world.buildings ?? [])
+      // the doctor's building is a clinic, whatever an older village called it
+      for (const b of this.world.buildings.values()) {
+        if (b.type === 'apothecary' as typeof b.type) {
+          if (['Herbalist’s Apothecary', 'House of Physic', 'Doctor’s Surgery', 'Whitcomb’s Drug Store'].includes(b.name)) b.name = 'Village Clinic'
+          b.description = 'The doctor’s clinic: a waiting room, a consulting room and a small dispensary of glass bottles and a brass scale.'
+        }
+      }
+      // an older village had a smithy where the fisherman's pier now stands
+      for (const b of this.world.buildings.values()) {
+        if ((b.type as string) === 'smithy') {
+          b.type = 'pier' as typeof b.type
+          b.name = b.name === 'The Village Smithy' || b.name === 'Ironfire Forge' ? 'Hallett’s Pier' : b.name
+          b.description = 'A weathered boathouse and wooden pier where the fisherman keeps his boat, mends nets and cleans the catch.'
+        }
+      }
       this.world.objects = new Map(saved.world.objects ?? [])
       this.world.relics = new Map(saved.world.relics ?? [])
       const repairedBuildings = this.world.repairBuildingOverlaps()
