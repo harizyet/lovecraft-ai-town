@@ -77,6 +77,7 @@ export class OutsiderSystem {
     outsider.state.position = this.deps.findTownEntrance()
     this.deps.getAgents().push(outsider)
     this.deps.simManager.addAgent(outsider.state)
+    this.deps.announceArrival(outsider, caller)
     this.deps.llmRequestStatuses.set(outsider.state.id, 'pending')
     if (kind === 'investigator') this.state.investigatorOutsiderSpawned = true
     else this.state.examinerOutsiderSpawned = true

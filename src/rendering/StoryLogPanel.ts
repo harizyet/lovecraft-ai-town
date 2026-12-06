@@ -55,6 +55,7 @@ export class StoryLogPanel {
   }
 
   public update(moments: StoryMoment[]): void {
+    moments = moments.filter((m) => (m.format ?? 'chronicle') === 'chronicle')
     this.lastMoments = moments
     // the entries carry pictures now: only redraw when something about them changed
     const sig = moments.map((m) => `${m.id}:${m.status}:${m.illustration?.status ?? ''}`).join('|')

@@ -31,6 +31,7 @@ import { ReligionSystem, createReligionState } from '@/agent/systems/ReligionSys
 import { CultSystem, createCultState } from '@/agent/systems/CultSystem'
 import { MadnessSystem } from './systems/MadnessSystem'
 import { NarrativeSystem, createNarrativeState } from './systems/NarrativeSystem'
+import { NewsDesk } from './systems/NewsDesk'
 import { OutsiderSystem, createOutsiderState } from '@/agent/systems/OutsiderSystem'
 import { SocialSystem, createSocialState } from '@/agent/systems/SocialSystem'
 import { ScheduleSystem, createScheduleState } from '@/agent/systems/ScheduleSystem'
@@ -50,6 +51,7 @@ export class AgentManager {
   private outsiderSystem!: OutsiderSystem
   private madnessSystem!: MadnessSystem
   private narrativeSystem!: NarrativeSystem
+  private newsDesk!: NewsDesk
   private socialSystem!: SocialSystem
   private scheduleSystem!: ScheduleSystem
   private decisionEngine!: DecisionEngine
@@ -103,6 +105,7 @@ export class AgentManager {
     const scheduleState = createScheduleState()
     const decisionEngineState = createDecisionEngineState()
     const deps: SystemDeps = {
+      announceArrival: (outsider, caller) => this.newsDesk.outsiderArrived(outsider, caller),
       getIllustrator: () => this.illustrator,
       getShotCandidates: () => this.buildShotCandidates(),
       getAgents: () => this.agents,
@@ -119,6 +122,8 @@ export class AgentManager {
           this.storySystem.queueFirstCultRecruitMoment(leader, cultId, cultName, recruit, sourceEventId),
         queueBelieverPoachedMoment: (recruiter, cultId, cultName, convert, formerCultName, sourceEventId) =>
           this.storySystem.queueBelieverPoachedMoment(recruiter, cultId, cultName, convert, formerCultName, sourceEventId),
+        queueArticle: (format, kind, title, facts, agentId, sourceEventId) =>
+          this.storySystem.queueArticle(format, kind, title, facts, agentId, sourceEventId),
         queueFirstDeityAbilityMoment: (ability, facts, agentId, sourceEventId) =>
           this.storySystem.queueFirstDeityAbilityMoment(ability, facts, agentId, sourceEventId),
       },
@@ -319,6 +324,7 @@ export class AgentManager {
     this.rumourSystem = new RumourSystem(deps, createRumourState())
     this.religionSystem = new ReligionSystem(deps, createReligionState())
     this.narrativeSystem = new NarrativeSystem(deps, createNarrativeState(), this.politicalSystem, this.rumourSystem)
+    this.newsDesk = new NewsDesk(deps, (kind) => this.narrativeSystem.publicFacts(kind))
     this.politicalSystem.connectNarrative(
       (session, passed) => this.narrativeSystem.resolveVote(session, passed),
       (camp) => this.narrativeSystem.getVoteBias(camp)
@@ -349,6 +355,7 @@ export class AgentManager {
         console.log(`[EVENT] ${event.description}`)
       }
       this.decisionEngine.handleDecisionEvent(event)
+      this.newsDesk?.onEvent(event)
       this.religionSystem.registerGodInvocation(event)
       this.cultSystem.fulfillPunishmentRequestsFromEvent(event)
       this.cultSystem.handleCultLeaderKilled(event)
@@ -671,6 +678,8 @@ export class AgentManager {
 
     this.madnessSystem.update()
     this.narrativeSystem.update()
+    this.newsDesk.checkRumours(this.getAbsoluteMinute())
+    this.newsDesk.dailyNotices(this.simManager.getDayNight().day, this.simManager.getDayNight().hour)
     this.religionSystem.repairInvalidPropheticSacrifices()
     this.cultSystem.enforceConversionImmunity()
     this.cultSystem.maintainCultRequestsAndAgendas()

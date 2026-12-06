@@ -75,6 +75,7 @@ export interface StoryDeps {
     sourceEventId: string
   ): void
   queueFirstDeityAbilityMoment(ability: string, facts: string, agentId: string, sourceEventId: string): void
+  queueArticle(format: 'news' | 'tabloid' | 'obituary' | 'notices', kind: StoryMomentKind, title: string, facts: string, agentId: string, sourceEventId: string): void
 }
 
 // What the picture editor may choose to photograph, and the means of taking the photograph.
@@ -91,6 +92,7 @@ export interface ShotCandidates {
 export interface SystemDeps {
   getAgents(): Agent[]
   // Null when the game is drawn without the 3D renderer: there is nothing to photograph with.
+  announceArrival(outsider: Agent, caller?: Agent): void
   getIllustrator(): ((shot: IllustrationShot) => Promise<string | null>) | null
   getShotCandidates(): ShotCandidates
   world: World

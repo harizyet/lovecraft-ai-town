@@ -1,6 +1,6 @@
 import { Agent } from '@/agent/Agent'
 import { ActionType, BuildingType, IllustrationShot, StoryMoment, StoryMomentKind } from '@/types'
-import { ShotDirection } from '@/ai/AIProvider'
+import { ArticleFormat, ShotDirection } from '@/ai/AIProvider'
 import { chronicleImages } from '@/rendering/ChronicleImages'
 import { ShotCandidates, SystemDeps } from './SystemDeps'
 
@@ -341,6 +341,90 @@ export class StorySystem {
       this.logStoryMomentEvent(moment, agentId, 'illustration_failed', `Story moment picture failed: ${moment.kind} (${moment.title}) -- ${reason}`)
     }
     chronicleImages.announce(moment.id)
+  }
+
+  // ---- the village paper --------------------------------------------------------------------
+  // Dramatic turns are told by the chronicle (the omniscient, Lovecraftian voice). What the village itself
+  // knows, and would print, goes in the newspaper: news reports, obituaries, a daily column of notices, and
+  // tabloid pieces for rumours that have gone round everyone. Each is written by the model in its house style,
+  // or from a plain template when the model is not available.
+
+  private articleChain: Promise<void> = Promise.resolve()
+  private pendingArticles = 0
+
+  public queueArticle(
+    format: ArticleFormat,
+    kind: StoryMomentKind,
+    title: string,
+    facts: string,
+    agentId: string,
+    sourceEventId: string
+  ): void {
+    // keep the desk from falling behind a slow model: when it is, the least important pieces are dropped
+    if (this.pendingArticles >= 6 && (format === 'tabloid' || format === 'notices')) return
+    if (this.pendingArticles >= 12) return
+    const minute = this.deps.getAbsoluteMinute()
+    const moment: StoryMoment = {
+      id: `story_${Date.now()}_${++this.state.storyMomentCounter}`,
+      kind,
+      title,
+      headline: '',
+      narrative: '',
+      status: 'pending',
+      createdAtMinute: minute,
+      sourceEventId,
+      format,
+      edition: this.deps.getCurrentDay(),
+    }
+    this.state.storyMoments.push(moment)
+    this.facts.set(moment.id, { facts, agentId })
+    this.pendingArticles++
+    this.articleChain = this.articleChain.then(() => this.writeArticle(moment, facts, agentId)).finally(() => { this.pendingArticles-- })
+  }
+
+  private async writeArticle(moment: StoryMoment, facts: string, agentId: string): Promise<void> {
+    const format = moment.format as ArticleFormat
+    let draft: { headline: string; deck: string; byline: string; paragraphs: string[]; pullQuote: string } | null = null
+    if (this.deps.aiProvider?.isAvailable()) {
+      try {
+        const prompt = `Today is day ${this.deps.getCurrentDay()} in the village.\nWhat is to be written: ${moment.title}\nThe facts you may use (use nothing else, and invent no events, names or numbers beyond them):\n${facts}`
+        draft = await this.deps.runLLMRequestWithRetry('gazette', 'gazette article', () => this.deps.aiProvider!.writeArticle(format, prompt), 2)
+      } catch (error) {
+        if (!this.deps.isAgentRefreshCancellation(error)) console.warn('[StorySystem] The newspaper could not get this piece from the model; using a plain version.', error)
+      }
+    }
+    if (!draft) draft = this.plainArticle(moment, facts)
+    moment.headline = draft.headline
+    moment.deck = draft.deck
+    moment.byline = draft.byline
+    moment.pullQuote = draft.pullQuote
+    moment.narrative = draft.paragraphs.join('\n\n')
+    moment.status = 'ready'
+    this.logStoryMomentEvent(moment, agentId, 'ready', `Gazette ${format}: "${moment.headline}"`)
+    chronicleImages.announce(moment.id)
+    if (format !== 'notices') await this.illustrate(moment, facts, agentId)
+  }
+
+  // The paper still comes out when the model does not: plain, factual and short.
+  private plainArticle(moment: StoryMoment, facts: string): { headline: string; deck: string; byline: string; paragraphs: string[]; pullQuote: string } {
+    const lines = facts.split('\n').map((l) => l.trim()).filter(Boolean)
+    const label: Record<ArticleFormat, string> = { news: 'From the Parish', tabloid: 'The Talk of the Town', obituary: 'Obituary', notices: 'Notices and Advertisements' }
+    const format = moment.format as ArticleFormat
+    return {
+      headline: format === 'obituary' ? moment.title : label[format] === moment.title ? label[format] : moment.title,
+      deck: label[format],
+      byline: format === 'tabloid' ? 'From Our Special Correspondent' : 'By Our Correspondent',
+      paragraphs: lines.length ? lines : [moment.title],
+      pullQuote: '',
+    }
+  }
+
+  public getChronicle(): StoryMoment[] {
+    return this.state.storyMoments.filter((m) => (m.format ?? 'chronicle') === 'chronicle')
+  }
+
+  public getArticles(): StoryMoment[] {
+    return this.state.storyMoments.filter((m) => (m.format ?? 'chronicle') !== 'chronicle')
   }
 
   // Take the picture for a story that has none (it failed, or the 3D view was not running when it was told).

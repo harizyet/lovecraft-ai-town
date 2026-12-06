@@ -248,6 +248,7 @@ export class DebugOverlay {
           <button id="debug-refresh-agents" style="padding:4px 12px;background:#1565c0;border:none;color:#fff;cursor:pointer;border-radius:3px;">Refresh Agents</button>
           <button id="debug-reset-village" style="padding:4px 12px;background:#b71c1c;border:none;color:#fff;cursor:pointer;border-radius:3px;">Reset Village State</button>
           <button id="debug-story-log" style="padding:4px 12px;background:#5a6b4f;border:none;color:#e8e4d0;cursor:pointer;border-radius:3px;">Village Chronicle</button>
+          <button id="debug-gazette" data-sfx="chronicle" style="padding:4px 12px;background:#8a7c5c;border:none;color:#1d170e;cursor:pointer;border-radius:3px;">Gazette</button>
           <button id="debug-options" data-sfx="open" style="padding:4px 12px;background:#6d5d32;border:none;color:#fff;cursor:pointer;border-radius:3px;">Options</button>
         </div>
         <div id="debug-refresh-agents-status" style="min-height:14px;margin-top:4px;color:#90caf9;font-size:10px;"></div>
@@ -281,6 +282,7 @@ export class DebugOverlay {
     const resetVillageBtn = panel.querySelector<HTMLButtonElement>('#debug-reset-village')
     const refreshAgentsBtn = panel.querySelector<HTMLButtonElement>('#debug-refresh-agents')
     const storyLogBtn = panel.querySelector<HTMLButtonElement>('#debug-story-log')
+    panel.querySelector<HTMLButtonElement>('#debug-gazette')?.addEventListener('click', () => window.dispatchEvent(new CustomEvent('debug-toggle-gazette')))
     storyLogBtn?.addEventListener('click', () => {
       window.dispatchEvent(new CustomEvent('debug-toggle-story-log'))
     })
