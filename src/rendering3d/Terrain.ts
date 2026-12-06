@@ -515,8 +515,12 @@ export class Terrain {
       const wz = z + w.dz
       return [wx, groundHeight(wx, wz) + y, wz, wx, wz]
     }
-    const quadInto = (surf: Surf, x0: number, z0: number, s: number, y: number, tex: boolean): void => {
-      const c = [corner(x0, z0, y), corner(x0, z0 + s, y), corner(x0 + s, z0, y), corner(x0 + s, z0 + s, y)]
+    const quadInto = (surf: Surf, x0: number, z0: number, s: number, y: number, tex: boolean, grow: { l?: number; r?: number; u?: number; d?: number } = {}): void => {
+      const xa = x0 - (grow.l ?? 0)
+      const xb = x0 + s + (grow.r ?? 0)
+      const za = z0 - (grow.u ?? 0)
+      const zb = z0 + s + (grow.d ?? 0)
+      const c = [corner(xa, za, y), corner(xa, zb, y), corner(xb, za, y), corner(xb, zb, y)]
       for (const i of [0, 1, 2, 2, 1, 3]) {
         surf.pos.push(c[i][0], c[i][1], c[i][2])
         if (tex) surf.uv.push(c[i][3] / TEX, c[i][4] / TEX)
@@ -538,8 +542,19 @@ export class Terrain {
         const surf = t === TileType.ROAD ? cobble : earth
         for (let sy = 0; sy < 2; sy++) {
           for (let sx = 0; sx < 2; sx++) {
-            if (!lift) vergeQuad(x - 0.25 + sx * 0.5, y - 0.25 + sy * 0.5, 1.0, 0.02)
-            quadInto(surf, x + sx * 0.5, y + sy * 0.5, 0.5, 0.045 + lift, true)
+            if (!lift) vergeQuad(x - 0.5 + sx * 0.5, y - 0.5 + sy * 0.5, 1.5, 0.02)
+            // a carriageway wide enough for a motor car: each tile of road spreads a little onto the
+            // verge on any side that has no road beside it (so neighbouring road tiles never overlap)
+            const WIDEN = 0.32
+            const grow = t === TileType.ROAD && !lift
+              ? {
+                  l: sx === 0 && type(x - 1, y) !== TileType.ROAD ? WIDEN : 0,
+                  r: sx === 1 && type(x + 1, y) !== TileType.ROAD ? WIDEN : 0,
+                  u: sy === 0 && type(x, y - 1) !== TileType.ROAD ? WIDEN : 0,
+                  d: sy === 1 && type(x, y + 1) !== TileType.ROAD ? WIDEN : 0,
+                }
+              : {}
+            quadInto(surf, x + sx * 0.5, y + sy * 0.5, 0.5, 0.045 + lift, true, grow)
             const j = hash2(x * 2 + sx, y * 2 + sy)
             const shade = 0.86 + j * 0.2 // a little patchiness from tile to tile
             for (let k = 0; k < 6; k++) surf.col.push(shade, shade, shade)
