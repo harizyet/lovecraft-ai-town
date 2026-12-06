@@ -11,6 +11,7 @@ import { groundHeight } from './util'
 import { EventVisuals, WorldEventKind } from './EventVisuals'
 import { developPlate } from '@/rendering/ChronicleImages'
 import { Wetness } from './Wetness'
+import { Vehicles } from './Vehicles'
 import { showRendererNotice } from '@/rendering/RendererNotice'
 import { Labels } from './Labels'
 import { glowTexture } from './util'
@@ -50,6 +51,7 @@ export class Renderer3D implements GameRenderer {
   private focus = new THREE.Vector3()
   private eventVis!: EventVisuals
   private wetness!: Wetness
+  private vehicles!: Vehicles
   private focusY = 0 // eased ground height under the camera target
   private seatedVersion = -1
   private tmp = new THREE.Vector3()
@@ -95,7 +97,8 @@ export class Renderer3D implements GameRenderer {
     this.agentsLayer = new AgentsLayer(world, this.lowPower)
     this.eventVis = new EventVisuals(this.scene, this.lowPower)
     this.wetness = new Wetness(this.scene, this.lowPower)
-    this.scene.add(this.buildingGroup, this.agentsLayer.group)
+    this.vehicles = new Vehicles(world, this.lowPower)
+    this.scene.add(this.buildingGroup, this.agentsLayer.group, this.vehicles.group)
     this.labels = new Labels(container)
 
     // relic placement preview (a red ghost tile)
@@ -235,6 +238,7 @@ export class Renderer3D implements GameRenderer {
       const { anchors, dead } = this.agentsLayer.update(snap.agents, dt, t, this.selectedId, snap.weather.condition, this.doorStates(), this.eventVis.look.kind ? { kind: this.eventVis.look.kind, level: this.eventVis.look.level } : null, this.atmosphere.darkness, this.focus)
       for (const a of anchors) a.view.root.userData.agentId = a.agent.id
       for (const b of this.buildings.values()) b.tick?.(t, this.atmosphere.darkness)
+      this.vehicles.update(dt, t, snap.agents, this.atmosphere.darkness, snap.weather.condition, true)
       this.syncRelics(t)
 
       const p = snap.simulation.relicPlacementPreview

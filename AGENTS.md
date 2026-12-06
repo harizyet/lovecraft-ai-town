@@ -74,7 +74,7 @@ ai-town/
 │   │   ├── [JobIcons.ts](src/utils/JobIcons.ts)                # Vocation icons map (25 lines)
 │   │   ├── [RumourRules.ts](src/utils/RumourRules.ts)             # Static rules for rumor updates (21 lines)
 │   │   └── [PolicyRules.ts](src/utils/PolicyRules.ts)             # Definitions of political policy options (100 lines)
-│   ├── rendering3d/                   # Three.js renderer: Renderer3D, Terrain, Buildings, Agents, Atmosphere, Wetness, PathTextures, EventVisuals, Labels, util (heightfield)
+│   ├── rendering3d/                   # Three.js renderer: Renderer3D, Terrain, Buildings, Agents, Atmosphere, Wetness, Vehicles, PathTextures, EventVisuals, Labels, util (heightfield)
 │   ├── audio/AudioManager.ts          # WebAudio: UI sounds, adaptive jazz score, ambience; singleton `audio`
 │   ├── mobile/                        # MobileLayout.ts + mobile.css: bottom-sheet panels on touch screens
 │   ├── agent/WorldConditions.ts       # Village-wide modifiers written by world events, read by Agent.updateNeeds
@@ -92,7 +92,7 @@ main.ts
         ├── World (tile grid, buildings, procedural generation)
         ├── Camera (position/zoom state, map-fit min-zoom, GUI-inset pan-bounds clamping)
         ├── Renderer (createRenderer: Three.js GameRenderer, or Phaser fallback with a notice)
-        │     ├── Renderer3D (Terrain, Buildings, Agents, Atmosphere, Wetness, EventVisuals, Labels)
+        │     ├── Renderer3D (Terrain, Buildings, Agents, Atmosphere, Wetness, Vehicles, EventVisuals, Labels)
         │     └── TownScene (Phaser 2D fallback)
         ├── AudioManager (fed a sample of village state each frame; drives music and stingers)
         ├── HUDPanel (DOM world-state readout)
@@ -513,3 +513,6 @@ npm run dev      # Start Vite dev server
 npm run build    # TypeScript compile + Vite production build
 npm run preview  # Serve production build
 ```
+
+### Road traffic (`rendering3d/Vehicles.ts`)
+Render-only. Spawns at the map-edge ends of road tiles (max 4, 2 on low-power), cart/tourer/lorry/coupé, moves tile to tile along `TileType.ROAD` (bends via `roadWarp`, right-hand lane offset, straight 72% at junctions), yields to living agents within ~1.5 tiles ahead and to vehicles ahead (gives up after 14 s), slows in rain, no spawns in storms or after dark. Own geometry per vehicle, disposed on despawn. Not in the simulation state or saves.
