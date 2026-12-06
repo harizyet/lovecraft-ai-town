@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TileType } from '@/types'
 import { World } from '@/world/World'
-import { cobbleTextures, dirtTextures, vergeTexture } from './PathTextures'
+import { asphaltTextures, dirtTextures, vergeTexture } from './PathTextures'
 import { hash2, valueNoise, mulberry, hashString, tileType, roadWarp, setWarpClearance, setHeightField, groundHeight, heightAtCorner, forestDensity, getStreams, BRIDGE_LIFT } from './util'
 
 // Ground, water, trees and the creeping-corruption layer. Palette is deliberately
@@ -199,7 +199,7 @@ export class Terrain {
   corruptionMesh: THREE.Mesh
   private normalMap: THREE.Texture
   private grain: THREE.Texture
-  private cobbleTex = cobbleTextures()
+  private cobbleTex = asphaltTextures()
   private dirtTex = dirtTextures()
   private vergeTex = vergeTexture()
   private corruptionGeo!: THREE.PlaneGeometry
@@ -547,6 +547,29 @@ export class Terrain {
         }
       }
     }
+    // the white-and-faded centre line down the middle of a straight stretch of road (not at junctions)
+    const linePos: number[] = []
+    const roadAt = (x: number, y: number): boolean => type(x, y) === TileType.ROAD
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        if (!roadAt(x, y)) continue
+        const l = roadAt(x - 1, y), r = roadAt(x + 1, y), u = roadAt(x, y - 1), d = roadAt(x, y + 1)
+        const horizontal = l && r && !u && !d
+        const vertical = u && d && !l && !r
+        if (!horizontal && !vertical) continue
+        const lift = this.world.tiles[y][x].bridge ? BRIDGE_LIFT : 0
+        const hw = 0.025
+        // a dash of half a tile, split in two so it follows the bend of the road
+        for (let k = 0; k < 2; k++) {
+          const a0 = 0.2 + k * 0.3
+          const pts = horizontal
+            ? [corner(x + a0, y + 0.5 - hw, 0.05 + lift), corner(x + a0, y + 0.5 + hw, 0.05 + lift), corner(x + a0 + 0.3, y + 0.5 - hw, 0.05 + lift), corner(x + a0 + 0.3, y + 0.5 + hw, 0.05 + lift)]
+            : [corner(x + 0.5 - hw, y + a0, 0.05 + lift), corner(x + 0.5 + hw, y + a0, 0.05 + lift), corner(x + 0.5 - hw, y + a0 + 0.3, 0.05 + lift), corner(x + 0.5 + hw, y + a0 + 0.3, 0.05 + lift)]
+          if (hash2(x * 3 + k, y * 5) < 0.12) continue // worn away in places
+          for (const i of [0, 1, 2, 2, 1, 3]) linePos.push(pts[i][0], pts[i][1], pts[i][2])
+        }
+      }
+    }
     const mkSurface = (surf: Surf, textures: { map: THREE.Texture; bump: THREE.Texture }, rough: number, bump: number): THREE.Mesh | null => {
       if (!surf.pos.length) return null
       const g = new THREE.BufferGeometry()
@@ -558,9 +581,17 @@ export class Terrain {
       m.receiveShadow = true
       return m
     }
-    const cobbleMesh = mkSurface(cobble, this.cobbleTex, 0.85, 2.2)
+    const cobbleMesh = mkSurface(cobble, this.cobbleTex, 0.7, 0.6)
     const earthMesh = mkSurface(earth, this.dirtTex, 0.95, 1.4)
     if (cobbleMesh) this.dynamic.add(cobbleMesh)
+    if (linePos.length) {
+      const lg = new THREE.BufferGeometry()
+      lg.setAttribute('position', new THREE.Float32BufferAttribute(linePos, 3))
+      lg.computeVertexNormals()
+      const lm = new THREE.Mesh(lg, new THREE.MeshStandardMaterial({ color: 0xcfc8a8, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))
+      lm.receiveShadow = true
+      this.dynamic.add(lm)
+    }
     if (earthMesh) this.dynamic.add(earthMesh)
     if (vergePos.length) {
       const g = new THREE.BufferGeometry()
