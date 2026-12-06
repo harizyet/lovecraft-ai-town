@@ -1579,9 +1579,26 @@ export class ReligionSystem {
       if (task.kind === 'sacrifice' && !target) continue
       let resolvedTarget = target?.state.name ?? task.target
       if (task.kind === 'summon') {
-        if (!agent.state.cult || !['leader', 'founder'].includes(agent.state.cult.role)) continue
+        // A command that cannot be carried out should say so, not vanish: otherwise the whisper appears to
+        // have done nothing at all.
+        const cannot = (why: string): void => {
+          const failed = this.deps.eventBus.emit({
+            type: 'prophetic_task_failed',
+            agentId: agent.state.id,
+            actionType: ActionType.IDLE,
+            outcome: 'failed',
+            description: `${agent.state.name} heard the command to begin the summoning ritual, but ${why}.`,
+            causationIds: [responseEvent.id],
+            worldStateDelta: { rumourId: revelation.id, task: task.kind },
+            observers: [agent.state.id],
+          })
+          agent.addRecentMemory(failed)
+        }
+        if (!agent.state.cult || !['leader', 'founder'].includes(agent.state.cult.role)) { cannot('only the leader of a cult can lead one'); continue }
         const location = this.deps.findEmptySummoningBuilding(task.target, undefined, agent.state.cult.id)
-        if (!location) continue
+        if (!location) { cannot('every possible ritual site is occupied'); continue }
+        const members = this.deps.getAgents().filter((candidate) => candidate.state.alive && candidate.state.cult?.id === agent.state.cult?.id).length
+        if (members < 3) cannot(`${agent.state.cult.name} has only ${members} living member${members === 1 ? '' : 's'} and a summoning needs three, so the rite will fail`)
         resolvedTarget = location.name
       }
       const resolvedTask = { ...task, target: resolvedTarget }
