@@ -693,6 +693,8 @@ export interface InventoryItem {
 export interface AgentState {
   id: string
   name: string
+  // 'male' | 'female'. Absent in older saves; see utils/Gender.
+  gender?: 'male' | 'female'
   position: Vector2
   targetPosition?: Vector2
   personality: PersonalityTraits

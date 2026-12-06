@@ -44,7 +44,10 @@ export class OutsiderSystem {
 
   createOutsider(kind: 'investigator' | 'examiner', caller?: Agent): Agent | undefined {
     if (kind === 'investigator' ? this.state.investigatorOutsiderSpawned : this.state.examinerOutsiderSpawned) return undefined
-    const baseName = kind === 'investigator' ? 'Inspector Aldric Vale' : 'Examiner Severin Grey'
+    const woman = Math.random() < 0.4
+    const baseName = kind === 'investigator'
+      ? (woman ? 'Inspector Marian Vale' : 'Inspector Aldric Vale')
+      : (woman ? 'Examiner Seraphine Grey' : 'Examiner Severin Grey')
     let name = baseName
     let suffix = 2
     while (this.deps.getAgents().some((agent) => agent.state.name === name)) name = `${baseName} ${suffix++}`
@@ -56,6 +59,7 @@ export class OutsiderSystem {
       this.deps.simManager,
       kind === 'investigator' ? 'Investigator' : 'Examiner'
     )
+    outsider.state.gender = woman ? 'female' : 'male'
     outsider.state.outsider = {
       kind,
       enteredAtMinute: this.deps.getAbsoluteMinute(),

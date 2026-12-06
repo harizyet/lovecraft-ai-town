@@ -21,57 +21,7 @@ import {
 import { World } from '@/world/World'
 import { SimulationManager } from '@/simulation/SimulationManager'
 import { AStarPathfinder } from '@/utils/AStarPathfinder'
-
-const FIRST_NAMES = [
-  'William',
-  'John',
-  'Richard',
-  'Robert',
-  'Henry',
-  'Thomas',
-  'Geoffrey',
-  'Walter',
-  'Hugh',
-  'Roger',
-  'Edmund',
-  'Gilbert',
-  'Simon',
-  'Nicholas',
-  'Martin',
-  'Stephen',
-  'Peter',
-  'Adam',
-  'Matthew',
-  'Philip',
-  'Roland',
-  'Oswin',
-  'Edwin',
-  'Godfrey',
-  'Alice',
-  'Matilda',
-  'Agnes',
-  'Margaret',
-  'Joan',
-  'Isabel',
-  'Eleanor',
-  'Edith',
-  'Emma',
-  'Beatrice',
-  'Cecily',
-  'Juliana',
-  'Maud',
-  'Anne',
-  'Katherine',
-  'Elizabeth',
-  'Rose',
-  'Marion',
-  'Aveline',
-  'Constance',
-  'Mabel',
-  'Sybil',
-  'Adela',
-  'Emmeline',
-]
+import { FEMALE_FIRST_NAMES, Gender, inferGender, MALE_FIRST_NAMES } from '@/utils/Gender'
 
 const LAST_NAMES = [
   // Occupational
@@ -262,6 +212,7 @@ export class Agent {
     this.state = {
       id,
       name,
+      gender: inferGender(name),
       position: spawnPos,
       personality,
       needs: {
@@ -724,7 +675,21 @@ export class Agent {
     const agents: Agent[] = []
     const usedNames = new Set<string>()
 
-    const availableNames = [...FIRST_NAMES]
+    // A village of women and men: somewhere between two in five and three in five are women.
+    const shuffle = <T>(items: T[]): T[] => {
+      const out = [...items]
+      for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        ;[out[i], out[j]] = [out[j], out[i]]
+      }
+      return out
+    }
+    const womenCount = count >= 4
+      ? Math.max(2, Math.min(count - 2, Math.round(count * (0.4 + Math.random() * 0.2))))
+      : Math.floor(count / 2)
+    const genderPlan: Gender[] = shuffle(Array.from({ length: count }, (_, i) => (i < womenCount ? 'female' : 'male') as Gender))
+    const maleNames = shuffle(MALE_FIRST_NAMES)
+    const femaleNames = shuffle(FEMALE_FIRST_NAMES)
     const availableLastNames = [...LAST_NAMES]
     const shuffledJobs = [...JOBS]
     for (let i = shuffledJobs.length - 1; i > 0; i--) {
@@ -737,7 +702,8 @@ export class Agent {
     )
 
     for (let i = 0; i < count; i++) {
-      const firstName = availableNames[i % availableNames.length]
+      const gender = genderPlan[i]
+      const firstName = gender === 'female' ? femaleNames.pop()! : maleNames.pop()!
       const lastName = availableLastNames[i % availableLastNames.length]
       const name = `${firstName} ${lastName}`
 
@@ -747,6 +713,7 @@ export class Agent {
       const id = `agent_${i}`
       const assignedJob = shuffledJobs[i % shuffledJobs.length]
       const agent = new Agent(id, name, world, simManager, assignedJob)
+      agent.state.gender = gender
       
       if (homes.length > 0) {
         const home = homes[i % homes.length]
@@ -809,6 +776,7 @@ export class Agent {
     const agent = new Agent(state.id, state.name, world, simManager, state.currentJob)
     state.beliefSystem.religiousStance ??= 'undecided'
     state.religiousStanceRevealed ??= true
+    state.gender ??= inferGender(state.name)
     state.cultConversionProgress ??= {}
     state.cultRequests ??= []
     state.cultAgendas ??= []

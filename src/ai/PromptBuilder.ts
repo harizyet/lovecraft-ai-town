@@ -1,5 +1,6 @@
 import { Agent, JobSchemeAffordance } from '@/agent/Agent'
 import { MADNESS_TABLE } from '@/agent/systems/MadnessSystem'
+import { pronounsOf } from '@/utils/Gender'
 import { AgentState, DailySchedule, DecisionTrigger, SimulationEvent, RelationshipType, StoryMomentKind, Job } from '@/types'
 
 interface LastActionInfo {
@@ -12,10 +13,10 @@ const KEY_MOMENT_LABELS: Record<StoryMomentKind, string> = {
   faction_plot: "a quiet, deniable stroke in the long cold war between the village's two political camps, the Gentry and the Commons -- a whisper, a favour called in, a ledger tampered with -- written as the careful, knowing account of something the plotters believe no one has noticed, in the tone of small-town political intrigue",
   cult_formed: 'the founding of a new cult',
   prophet_appointed: 'the birth of a new prophet',
-  priest_corrupted: "a village priest's secret and terrible corruption -- in the hushed, quietly dreadful style of a coastal town's ruin, à la H. P. Lovecraft's Innsmouth -- a devout man's private descent into something ancient and hungry, unsuspected by the congregation he still shepherds",
+  priest_corrupted: "a village priest's secret and terrible corruption -- in the hushed, quietly dreadful style of a coastal town's ruin, à la H. P. Lovecraft's Innsmouth -- a devout soul's private descent into something ancient and hungry, unsuspected by the congregation he still shepherds",
   cult_leader_corrupted: "a cult leader's secret and terrible corruption -- in the hushed, quietly dreadful style of a coastal town's ruin, à la H. P. Lovecraft's Innsmouth -- an ordinary villager, trusted in whatever mundane trade they still practice by day, privately descending into something ancient and hungry, unsuspected by the neighbours and even the very followers who kneel to them in secret",
-  church_corrupted: "the second half of that same priest's corruption: having already given himself over in secret, he now quietly refounds his own congregation under a new, hidden name that only its true believers will ever hear -- the church itself changing hands beneath its unknowing flock",
-  flock_corrupted: "not the priest's own fall, and not the church's secret rename, but the wider and quieter horror underneath both: every last soul who still called that congregation home has now, in the same unseen instant, had their devotion turned along with him -- write this from a God's-eye view of an entire ordinary flock kneeling in a pew, singing hymns to a name they still believe is Christ's, utterly unaware that what they now, individually and simultaneously, actually worship has already changed beneath them; the horror is in the scale and the innocence, not in any one convert's choice",
+  church_corrupted: "the second half of that same priest's corruption: having already given themselves over in secret, the priest now quietly refounds their own congregation under a new, hidden name that only its true believers will ever hear -- the church itself changing hands beneath its unknowing flock",
+  flock_corrupted: "not the priest's own fall, and not the church's secret rename, but the wider and quieter horror underneath both: every last soul who still called that congregation home has now, in the same unseen instant, had their devotion turned along with the priest's -- write this from a God's-eye view of an entire ordinary flock kneeling in a pew, singing hymns to a name they still believe is Christ's, utterly unaware that what they now, individually and simultaneously, actually worship has already changed beneath them; the horror is in the scale and the innocence, not in any one convert's choice",
   first_cultist_recruited: "a cult leader winning their very first convert -- the moment a single ordinary villager's will bends and they pledge themselves to something not entirely of this world, marking the instant a lone prophet's delusion or design becomes a true, growing congregation",
   believer_poached: "an act of apostasy, not a conversion -- a villager who already knelt at another altar, whose faith belonged to a name and a congregation, quietly renouncing it to follow a rival cult instead; write this as a betrayal witnessed by the faith left behind, dwelling on what the convert once believed and the specific, private reasoning that let them break it -- doubt, hunger, desire, fear, or a promise the old god never made -- rather than treating it as a stranger's first awakening",
   demon_created: 'the first ritual summoning of a bound entity',
@@ -104,9 +105,10 @@ ${this.formatBuildings(agent)}
 Known villagers:
 ${allAgents.filter((candidate) => candidate.state.alive).map((candidate) => {
   const relationship = state.relationships.find((entry) => entry.agentId === candidate.state.id)
-  return `- ${candidate.state.name}: ${candidate.state.currentJob ?? 'no job'}${relationship ? `; ${relationship.type} relationship ${Math.round(relationship.strength)}/100` : '; not personally known'}`
+  return `- ${candidate.state.name} (${pronounsOf(candidate.state).noun}): ${candidate.state.currentJob ?? 'no job'}${relationship ? `; ${relationship.type} relationship ${Math.round(relationship.strength)}/100` : '; not personally known'}`
 }).join('\n')}
 
+${this.identityLine(state)}
 Personality: aggression ${state.personality.aggression.toFixed(2)}, friendliness ${state.personality.friendliness.toFixed(2)}, curiosity ${state.personality.curiosity.toFixed(2)}, caution ${state.personality.caution.toFixed(2)}, ambition ${state.personality.ambition.toFixed(2)}, creativity ${state.personality.creativity.toFixed(2)}.
 Faith: ${state.beliefSystem.faith.toFixed(0)}/100. Current emotion: ${state.emotionalState}.
 ${state.memory.summary ? `Long-term memory: ${state.memory.summary}\n` : ''}${state.memory.recent.length ? `Recent memory:\n${this.formatMemory(state.memory.recent.slice(-15))}` : ''}`
@@ -126,6 +128,7 @@ Category: ${category}. How undeniable and direct it was (0-100): ${severity}.
 
 Privately consider whether you actually comprehend what this means. Some people lack the framework, curiosity, or vocabulary to parse a claim like this and it simply bounces off them as nonsense -- that is a legitimate, common outcome, not a failure of imagination on your part. If you do comprehend it, decide how you specifically would come to terms with it given who you are: fold it into a faith you already hold, become quietly fixated on finding more proof, conclude nothing matters, accept it with genuine peace, or have it break you.
 
+${this.identityLine(state)}
 Personality: aggression ${state.personality.aggression.toFixed(2)}, friendliness ${state.personality.friendliness.toFixed(2)}, curiosity ${state.personality.curiosity.toFixed(2)}, caution ${state.personality.caution.toFixed(2)}, ambition ${state.personality.ambition.toFixed(2)}, creativity ${state.personality.creativity.toFixed(2)}.
 Religious stance: ${state.beliefSystem.religiousStance}. Faith: ${state.beliefSystem.faith.toFixed(0)}/100.${state.beliefSystem.deities.length > 0 ? ` Deity beliefs: ${state.beliefSystem.deities.map((deity) => `${deity.name} (${deity.confidence.toFixed(0)}%)`).join(', ')}.` : ' You have no named deity belief yet.'}
 Current sanity: ${state.sanity.toFixed(0)}/100. Current emotion: ${state.emotionalState}.${state.cult && (state.cult.role === 'leader' || state.cult.role === 'founder') ? ` You already lead ${state.cult.name} and have built your identity around commanding the unknown -- this is unlikely to break someone who has already organized their life around hidden, terrible truths.` : ''}
@@ -157,6 +160,12 @@ Write up to ${remainingTurns} more turns continuing this conversation, alternati
     const relationship = state.relationships.find((entry) => entry.agentId === other.state.id)
     const recent = state.memory.recent.slice(-3)
     return `${state.name} (${state.currentJob ?? 'no job'}): personality - aggression ${state.personality.aggression.toFixed(1)}, friendliness ${state.personality.friendliness.toFixed(1)}, curiosity ${state.personality.curiosity.toFixed(1)}, caution ${state.personality.caution.toFixed(1)}. Emotional state: ${state.emotionalState}. Relationship to ${other.state.name}: ${relationship ? `${relationship.type} (${relationship.strength}/100)` : 'not personally known'}.${recent.length ? ` Recent memory: ${recent.map((e) => e.description).join('; ')}` : ''}${state.secretProphet ? ` ${state.name} is secretly the true leader of ${state.cult?.name ?? 'a hidden cult'} but must speak here as an ordinary ${state.currentJob ?? 'villager'} and never reveal this.` : ''}${agent.isInsane() ? `${this.madnessLine(state)} ${state.name} is insane${state.permanentInsanity ? ` (permanently, from ${state.permanentInsanity.reason})` : ' (from severe low sanity)'}: their lines should be unstable, panicked, obsessive, fearful, or erratic -- fractured thoughts, non sequiturs, paranoia, or raving -- never calm, coherent, ordinary small talk.` : this.formatExistentialPersona(state)}${this.formatDreamPersona(state)}${this.mythosLine(state)}`
+  }
+
+  // Who the villager is, so the model writes her as a woman and him as a man.
+  private identityLine(state: AgentState): string {
+    const p = pronounsOf(state)
+    return `You are a ${p.noun} (${p.subject}/${p.object}) living in a small 1920s New England hill village. Others refer to you as ${p.subject === 'she' ? 'she/her' : 'he/him'}.`
   }
 
   // What the Mythos world events have done to this villager, phrased for the model: a borrowed mind
@@ -245,6 +254,7 @@ Your current emotional state: ${state.emotionalState}
 ${this.mythosLine(state)}${agent.isInsane() ? `${this.madnessLine(state)}
 INSANITY: You are insane (severe low sanity or permanent insanity). Your thoughts are fractured, panicked, erratic, or obsessive. Your schedule must reflect this mental instability. You should NOT plan routine tasks like working, eating, or sleeping normally. Instead, schedule actions that reflect your madness, such as wandering, praying/preaching obsessively, ranting, talking to yourself, or idling in confusion. Self-destruction/suicide (attacking yourself) is a potential, though rare, outcome you might contemplate.` : `NIGHTTIME SLEEP: Nighttime is between 20:00 and 06:00. Unless you are insane, you MUST prioritize and schedule a continuous block of at least 5-6 hours (300-360 minutes) of sleep (action "sleep") at your home (${homeName}) during these hours (e.g. from 23:00 to 05:00, or 00:00 to 06:00). Do not plan secular work or active chores during late night hours.`}
 ${this.formatSanity(state)}
+${this.identityLine(state)}
 Your personality: aggression ${state.personality.aggression.toFixed(1)}, friendliness ${state.personality.friendliness.toFixed(1)}, curiosity ${state.personality.curiosity.toFixed(1)}, caution ${state.personality.caution.toFixed(1)}, ambition ${state.personality.ambition.toFixed(1)}, creativity ${state.personality.creativity.toFixed(1)}.
 Your religious stance: ${state.beliefSystem.religiousStance}. Faith: ${state.beliefSystem.faith.toFixed(0)}/100.${state.beliefSystem.deities.length > 0 ? ` Deity beliefs: ${state.beliefSystem.deities.map((deity) => `${deity.name} (${deity.confidence.toFixed(0)}%)`).join(', ')}.` : ' You have no named deity belief yet.'}
 ${state.beliefSystem.religiousStance === 'believer' ? 'You are a believer: include at least one explicit pray block in the remaining schedule. Choose a sensible time and place based on your faith, responsibilities, personality, and circumstances.' : 'Do not schedule prayer merely as routine; only lived experience should move a nonbeliever or undecided villager toward it.'}
@@ -387,6 +397,7 @@ ${buildings}
 
 ${behaviorWarning}---
 
+${this.identityLine(state)}
 Your personality:
 - Aggression: ${state.personality.aggression.toFixed(1)}
 - Friendliness: ${state.personality.friendliness.toFixed(1)}

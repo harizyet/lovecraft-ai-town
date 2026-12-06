@@ -1,6 +1,7 @@
 import { AgentState } from '@/types'
 import { hashString } from '@/rendering3d/util'
-import { COAT_COLORS, EMOTION_COLORS, HAIR, JOB_OUTFITS, Outfit, SKIN, civilianOutfit } from '@/rendering3d/Agents'
+import { COAT_COLORS, EMOTION_COLORS, HAIR, JOB_OUTFITS, Outfit, SKIN, adaptOutfit, civilianOutfit } from '@/rendering3d/Agents'
+import { genderOf } from '@/utils/Gender'
 
 // A small bust portrait of a villager, drawn as inline SVG from the same palette and
 // outfit table the 3D figures use, so the list and the map show the same person.
@@ -45,7 +46,8 @@ export function renderAvatar(agent: AgentState, size = 38): string {
   const h = hashString(agent.name)
   const kind = agent.outsider?.kind
   const job = agent.currentJob ?? (kind === 'investigator' ? 'Investigator' : kind === 'examiner' ? 'Examiner' : undefined)
-  const outfit: Outfit = (job && JOB_OUTFITS[job]) || civilianOutfit(h)
+  const female = genderOf(agent) === 'female'
+  const outfit: Outfit = adaptOutfit((job && JOB_OUTFITS[job]) || civilianOutfit(h), female, h)
   const coat = outfit.coat ?? COAT_COLORS[h % COAT_COLORS.length]
   const demon = !!agent.demon
   const skin = demon ? 0x9c2f2a : SKIN[(h >>> 3) % SKIN.length]
@@ -54,7 +56,7 @@ export function renderAvatar(agent: AgentState, size = 38): string {
   const dead = !agent.alive
   const hasHair = outfit.hat !== 'hood' && !demon
   const eyes = demon || outfit.glowEyes ? '#ffd600' : '#1a1410'
-  const fem = (h >>> 9) % 2 === 0 && outfit.hat !== 'constable' && !outfit.collar
+  const fem = female && outfit.hat !== 'constable'
   const body = `
     <path d="M4 40 Q5 28.5 20 27 Q35 28.5 36 40Z" fill="${hex(coat)}"/>
     ${outfit.apron ? `<path d="M14 29 L26 29 L28 40 L12 40Z" fill="${hex(outfit.apron)}"/>` : ''}

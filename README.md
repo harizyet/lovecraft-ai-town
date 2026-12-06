@@ -16,6 +16,7 @@ Inspired by the research paper [Generative Agents: Interactive Simulacra of Huma
 
 ### 🏰 World & Vocation System
 * **Procedural World Generation** — A 60x40 tile grid map with roads, rivers, lakes or marsh, forests, rocks and 8+ buildings featuring a two-tile clearance footprint and road-side collision alignment.
+* **Women and men** — A new village is a mix of women and men (between two in five and three in five are women), with first names to match. Gender shows in the 3D figures (skirts, bobs and buns, cloches and kerchiefs in place of caps and bowlers), the portraits, and in how the LLM is told who each villager is and refers to them; the outsiders who arrive (Investigator, Examiner) may be either. Older saves infer gender from the first name.
 * **Period Jobs & Workplaces** — Agents are assigned to vocations of a small New England village (e.g., Blacksmith at the smithy, Carpenter at the carpenter's workshop, Merchant at the market, Town Guard at the guardhouse, Healer at the apothecary, Steward at the manor, Innkeeper at the tavern, Farmer at the farm, Priest at the church).
 * **Inactivity Watchdog** — Tracks and resolves agent inactivity; if an agent is stuck or idle for 15 simulated minutes, it triggers an `idle_recovery` pathfinding action to find nearby agents for conversation or fall back to useful work.
 
