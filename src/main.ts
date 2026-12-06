@@ -3,6 +3,7 @@ import { SimulationConfig } from '@/types'
 import { SimulationManager } from '@/simulation/SimulationManager'
 import { initMobileLayout } from '@/mobile/MobileLayout'
 import { audio } from '@/audio/AudioManager'
+import { OptionsPanel } from '@/rendering/OptionsPanel'
 import './theme.css'
 import { runDiag } from './diag'
 import { AStarPathfinder, doorOf, isClosedBuilding } from '@/utils/AStarPathfinder'
@@ -37,6 +38,7 @@ if (new URLSearchParams(window.location.search).get('diag') === '1') {
   if (new URLSearchParams(window.location.search).get('capture') === '1') Object.assign(window, { __sim: simulation, __audio: audio, __nav: { doorOf, isClosedBuilding, AStarPathfinder } })
   initMobileLayout()
   audio.init()
+  new OptionsPanel()
 
   console.log('AI Town Simulation started')
   console.log(`Map: ${config.mapWidth}x${config.mapHeight} tiles`)

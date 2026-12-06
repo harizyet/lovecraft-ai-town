@@ -1,0 +1,108 @@
+import { audio } from '@/audio/AudioManager'
+
+// The options screen: a dialog over the map, opened from the Options button in the simulation
+// controls (or by dispatching `open-options`). Sound lives here rather than among the
+// simulation controls. Closes with its button, Escape, or a click outside the card.
+
+export function openOptions(): void {
+  window.dispatchEvent(new CustomEvent('open-options'))
+}
+
+export class OptionsPanel {
+  private backdrop: HTMLDivElement
+  private card: HTMLDivElement
+  private muteBtn: HTMLButtonElement
+  private music: HTMLInputElement
+  private sfx: HTMLInputElement
+  private musicValue: HTMLElement
+  private sfxValue: HTMLElement
+  private lastFocus: Element | null = null
+
+  constructor() {
+    this.backdrop = document.createElement('div')
+    this.backdrop.id = 'options-backdrop'
+    this.backdrop.style.cssText = `
+      position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+      background: rgba(8, 6, 4, 0.6); z-index: 2100; padding: 16px; box-sizing: border-box;
+    `
+    this.card = document.createElement('div')
+    this.card.id = 'options-panel'
+    this.card.setAttribute('role', 'dialog')
+    this.card.setAttribute('aria-modal', 'true')
+    this.card.setAttribute('aria-label', 'Options')
+    this.card.style.cssText = `
+      width: min(420px, 100%); max-height: calc(100dvh - 32px); overflow-y: auto;
+      padding: 18px 22px 16px; box-sizing: border-box; color: #fff;
+    `
+    this.card.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;font-size:22px;">Options</h3>
+        <button id="options-close" data-sfx="close" aria-label="Close options" style="border:0;background:transparent;color:inherit;font-size:22px;line-height:1;cursor:pointer;padding:4px 8px;">×</button>
+      </div>
+      <h4 style="margin:6px 0 10px;font-size:15px;">Sound</h4>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;">
+        <span>Sound</span>
+        <button id="options-mute" data-self-sound aria-pressed="false" style="padding:5px 16px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#6d5d32;color:#fff;min-width:84px;"></button>
+      </div>
+      <label style="display:grid;grid-template-columns:76px 1fr 40px;align-items:center;gap:10px;margin-bottom:10px;">
+        <span>Music</span>
+        <input id="options-music" data-self-sound type="range" min="0" max="100" step="1" aria-label="Music volume">
+        <span id="options-music-value" style="text-align:right;"></span>
+      </label>
+      <label style="display:grid;grid-template-columns:76px 1fr 40px;align-items:center;gap:10px;margin-bottom:6px;">
+        <span>Effects</span>
+        <input id="options-sfx" data-self-sound type="range" min="0" max="100" step="1" aria-label="Effects volume">
+        <span id="options-sfx-value" style="text-align:right;"></span>
+      </label>
+      <p style="margin:12px 0 0;font-size:12px;opacity:0.7;">Press M at any time to mute or unmute. Your choices are remembered.</p>
+    `
+    this.backdrop.appendChild(this.card)
+    document.body.appendChild(this.backdrop)
+
+    this.muteBtn = this.card.querySelector('#options-mute') as HTMLButtonElement
+    this.music = this.card.querySelector('#options-music') as HTMLInputElement
+    this.sfx = this.card.querySelector('#options-sfx') as HTMLInputElement
+    this.musicValue = this.card.querySelector('#options-music-value') as HTMLElement
+    this.sfxValue = this.card.querySelector('#options-sfx-value') as HTMLElement
+
+    this.muteBtn.addEventListener('click', () => audio.setMuted(!audio.muted))
+    this.music.addEventListener('input', () => audio.setMusicVolume(Number(this.music.value) / 100))
+    this.sfx.addEventListener('input', () => audio.setSfxVolume(Number(this.sfx.value) / 100))
+    this.sfx.addEventListener('change', () => audio.play('click'))
+    this.card.querySelector('#options-close')?.addEventListener('click', () => this.close())
+    this.backdrop.addEventListener('pointerdown', (e) => { if (e.target === this.backdrop) this.close() })
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && this.isOpen()) { e.stopPropagation(); this.close() } }, true)
+    window.addEventListener('open-options', () => this.open())
+    audio.onChange(() => this.sync())
+    this.sync()
+  }
+
+  public isOpen(): boolean {
+    return this.backdrop.style.display !== 'none'
+  }
+
+  public open(): void {
+    if (this.isOpen()) return
+    this.lastFocus = document.activeElement
+    this.sync()
+    this.backdrop.style.display = 'flex'
+    ;(this.card.querySelector('#options-close') as HTMLButtonElement).focus()
+  }
+
+  public close(): void {
+    this.backdrop.style.display = 'none'
+    if (this.lastFocus instanceof HTMLElement) this.lastFocus.blur()
+    this.lastFocus = null
+  }
+
+  private sync(): void {
+    this.muteBtn.textContent = audio.muted ? 'Off' : 'On'
+    this.muteBtn.setAttribute('aria-pressed', String(audio.muted))
+    this.muteBtn.style.background = audio.muted ? '#555' : '#6d5d32'
+    this.music.value = String(Math.round(audio.musicVolume * 100))
+    this.sfx.value = String(Math.round(audio.sfxVolume * 100))
+    this.musicValue.textContent = `${this.music.value}%`
+    this.sfxValue.textContent = `${this.sfx.value}%`
+    this.music.style.opacity = this.sfx.style.opacity = audio.muted ? '0.5' : '1'
+  }
+}
