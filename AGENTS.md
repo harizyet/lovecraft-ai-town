@@ -3,13 +3,14 @@
 ## Overview
 A simulated 1920s New England village (3D, with a 2D fallback) where LLM-powered AI agents live, interact, make decisions, and cause real-world consequences. Agents have unrestricted freedom — they can help, harm, steal, kill, build, or destroy. All actions are logged with full causation chains.
 
-**Status**: All planned features and major extensions fully implemented, plus the Three.js 3D renderer, adaptive audio, the narrative director, madness, door-aware pathfinding and a mobile layout. Two runtime dependencies: Three.js and Phaser.
+**Status**: All planned features and major extensions fully implemented, plus the Three.js 3D renderer, adaptive audio, the narrative director, madness, door-aware pathfinding and a mobile layout. Two runtime dependencies in the front end (Three.js and Phaser); an optional Python save service in `server/`.
 
 ## Tech Stack
 - **TypeScript 6.0 + Vite 8** — ES modules, fast dev iteration
 - **Three.js 0.180** — the primary 3D renderer (`src/rendering3d`), all geometry and textures procedural
 - **Phaser 3** — the 2D fallback renderer (baked tile texture, pooled labels, Kenney "Tiny Town" tileset, CC0)
 - **WebAudio** — synthesised UI sounds, adaptive score and ambience (`src/audio`), no audio files
+- **FastAPI + SQLite save service** (`server/`, Python; optional) — named saves, chronicle storage and export
 - **OpenAI-Compatible API** — Remote/Local LLM via HTTP, with guided-JSON structured output (see `main.ts`; override with `?llm=URL`)
 - **A\* pathfinding** — 8-way, door-aware, string-pulled (`utils/AStarPathfinder.ts`)
 
@@ -80,9 +81,12 @@ ai-town/
 │   ├── agent/WorldConditions.ts       # Village-wide modifiers written by world events, read by Agent.updateNeeds
 │   ├── agent/systems/NarrativeSystem.ts, MythosEvents.ts, MadnessSystem.ts   # World events / faction plots; the Mythos events; the d10 madness table
 │   ├── rendering/RendererNotice.ts, avatar.ts               # "why 2D" notice; procedural portraits
+│   ├── persistence/BackendClient.ts   # Browser side of the save service: every call resolves null on failure, never throws
+│   ├── rendering/SavesPanel.ts        # Options → Save / Load dialogs and the village-ending banner
 │   ├── diag.ts                        # ?diag=1 WebGL diagnostics page
 │   ├── theme.css                      # The 1920s UI theme
 │   └── [main.ts](src/main.ts)                        # Main launcher and config setup
+server/                            # FastAPI + SQLite save service (app/main.py routes, app/db.py, tests/, run.sh, README.md)
 ```
 
 ### Dependency Graph
@@ -537,3 +541,5 @@ There is a single tarmac road through the village (horizontal 65% / vertical 35%
 - `server/` is a FastAPI + SQLite service (see `server/README.md`). `src/persistence/BackendClient.ts` is the browser side. **Nothing autosaves**: Options → Save (`SavesPanel`, default name is a timestamp) writes a `manual` save; Options → Load lists all saves, stores the choice in `sessionStorage` (`LOAD_KEY`) and reloads, and `main.ts` boots from it once. Otherwise the page boots from browser storage as it always did.
 - `AgentManager.createSnapshot` also holds the story (`StorySystem.exportState`: chronicle, village paper, narrate-once flags), the narrative director (`NarrativeSystem.exportState`), the news desk, and the cult-scheme gate. Entries still `pending` at save time are written again after a load (`StorySystem.resumeUnfinished`); chronicle pictures are stored on the service per run.
 - End state: `AgentManager.getEnding()` reads `village_remains` / `cult_leader_sole_survivor` / `village_empty`. `SimulationManager.checkEnding` pauses and shows a banner asking for a save; it saves nothing itself. `cults_extinguished` is a milestone, not an end.
+- **Deployed** (an Alpine LXC container, Alpine): nginx serves `/var/www/ai-town`, proxies `/v1/` to the local vLLM host vLLM and `/api/` (256 MB body limit) to `127.0.0.1:8765`. The service is the OpenRC unit `village-server` (user `village`; code `/opt/village-server`, venv `.venv` inside it; DB `/var/lib/village/village.db`; log `/var/log/village-server.log`). Update the front end by replacing `/var/www/ai-town`; update the service by unpacking `server/app` into `/opt/village-server` and `rc-service village-server restart`. Back up the `.db` file to back up all saves. Before a change, keep the previous `dist` tarball and `/etc/nginx/http.d/default.conf`.
+- Save tests: `server/.venv/bin/python -m pytest server` (API round trips, gzip bodies, retention, chronicle, end state, list-all). Front-end flow was verified with headless Chromium against `vite` plus the service (save, then load replaces a later state; no saves appear without asking).

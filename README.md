@@ -102,6 +102,12 @@ Inspired by the research paper [Generative Agents: Interactive Simulacra of Huma
 * **Ambience** — Wind, rain and storms, night crickets and daytime birdsong.
 * **Controls** — The **Options** button in the Simulation Controls panel (the Controls tab on mobile) opens an options screen with a **3D / 2D view switch** (the page reloads and your village is kept; the choice is remembered) and a Sound on/off switch with Music and Effects volume sliders; `M` mutes. Close it with ×, Esc or a click outside. Settings are remembered. Audio starts on the first click, tap or key press, as browsers require.
 
+### 💾 Saves & the Village's End
+* **Named saves** — **Options → Save…** writes the whole village (world, every villager, every system, the event log and the story so far) to the save service under a name; the name is pre-filled with a date and time stamp. **Options → Load…** lists every save and starts the village from the one you pick. **Nothing is ever saved automatically**, so two open pages cannot overwrite each other's saves.
+* **The story is part of the save** — The chronicle, the village paper, the narrative director's world events and plots, the news desk's record and the chronicle pictures all travel with a save, and entries still being written when you save are written again after you load. Between visits the page also keeps the village in browser storage, as it always did.
+* **A village that can end** — The run ends when every living villager is a cultist (*The Village That Remains*), when one cult leader is the last soul alive, or when no one is left. The village pauses and a banner asks you to save the ending. *The Last Cult Falls* is a milestone, not an end.
+* **Chronicle export** — `GET /api/runs/{id}/chronicle.md` returns every entry a village has written as Markdown. See [`server/README.md`](server/README.md).
+
 ### 🖥️ Interface & Debugging
 * **Rumour & Belief Tracker** — A collapsible left-side HUD displaying active/archived claims, reach, source credibility, individual agent stances, and a live timeline of private thoughts.
 * **Visual Role Badges** — Agent overlays and lists display unique icons for Prophets (`✦`), Investigators (`🔎`), Examiners (`⚖`), and Entities (`☠`).
@@ -109,7 +115,7 @@ Inspired by the research paper [Generative Agents: Interactive Simulacra of Huma
 * **1920s UI theme** — A period gazette look shared by every panel, with less text, procedural portrait avatars next to each villager (generated from their traits, not drawn by hand), and labelled, stacked HP and Sanity bars. A crisis line in the HUD shows any world event in progress.
 * **Mobile layout** — On phones, foldables and other touch screens the panels become bottom sheets chosen from a nav bar, and the map keeps the whole screen (pinch to zoom, drag to pan).
 * **A queue that cannot wedge** — If every villager is waiting on the model and nothing has come back for 90 seconds (a hung request, or a model that has stopped answering), a watchdog cancels the stuck requests, resets the scheduler, has most waiting villagers do something sensible by habit (eat if hungry, sleep, rest, or work), and restarts the model's queue a couple of requests at a time. The **Unstick** button (Options, under Troubleshooting) does the same on demand.
-* **Simulation controls** — Speed adjustment, pause/resume (Space), an Options screen (sound), and F1 Debug console.
+* **Simulation controls** — Speed adjustment, pause/resume (Space), an Options screen (view, sound, Save and Load), and F1 Debug console.
 * **Log export** — Expose and download all simulated events with causation chains as JSON/CSV.
 * **2D fallback renderer** — The original Phaser renderer (tileset art, particle rain, soft shadows) is still available with `?renderer=2d` and is used automatically when WebGL cannot be created.
 
@@ -122,6 +128,7 @@ Inspired by the research paper [Generative Agents: Interactive Simulacra of Huma
 * **Phaser 3** — The fallback 2D renderer, with a baked tile texture, pooled labels, particle rain and the Kenney "Tiny Town" tileset (CC0, `public/tiles/`).
 * **WebAudio** — Synthesised UI sounds, a generative score and ambience (`src/audio`); no audio assets.
 * **OpenAI-Compatible API Interface** — Built to interact with local LLMs (vLLM, LM Studio, Ollama), including guided-JSON structured output.
+* **FastAPI + SQLite save service** — `server/`, the only part that is not TypeScript. Optional: without it the game still runs from browser storage, it just cannot save or load by name.
 * **Custom A\* Pathfinding** — 8-way, door-aware, with exact path smoothing.
 * **Two runtime dependencies** — Three.js and Phaser; everything else is hand-rolled.
 
@@ -143,11 +150,24 @@ Open the local Vite URL (e.g., `http://localhost:5173`). By default the app call
 
 Production: `npm run build` produces `dist/`. Serve it from any static host and proxy `/v1/` to your LLM server on the same origin (no CORS, and the LLM is never exposed directly).
 
+### Save service
+
+Needed only for Options → Save / Load.
+
+```bash
+npm run server        # = bash server/run.sh; creates server/.venv on first run, listens on :8765
+```
+
+`npm run dev` and `vite preview` proxy `/api` to `127.0.0.1:8765` (override with `VILLAGE_API=http://host:port`). Behind any other web server, proxy `/api/` to the service with a large body limit (`client_max_body_size 256m` in nginx; saves are gzip'd JSON). Or point the page at it directly with `?api=http://HOST:8765`. Settings (`VILLAGE_DB`, `VILLAGE_PORT`, `VILLAGE_STATIC_DIR`, `VILLAGE_CORS`) and the full API are in [`server/README.md`](server/README.md). The service has no authentication: keep it on a trusted network.
+
+**Deployed setup (LXC the container, `the container`, Alpine):** nginx serves `/var/www/ai-town` and proxies `/v1/` to the local vLLM host vLLM and `/api/` to the save service on `127.0.0.1:8765`. The service is the OpenRC unit `village-server` (user `village`, code in `/opt/village-server`, venv `/opt/village-server/.venv`, database `/var/lib/village/village.db`, log `/var/log/village-server.log`). To update: copy the new `dist/` into `/var/www/ai-town`; for server changes, unpack `server/app` into `/opt/village-server` and `rc-service village-server restart`. Back up the database file to back up every save.
+
 ### URL parameters
 
 | Parameter | Effect |
 |-----------|--------|
 | `?llm=URL` | LLM endpoint (default: the page's own origin) |
+| `?api=URL` | Save service base URL (default: the page's own origin, `/api`) |
 | `?renderer=2d` / `3d` | Force the Phaser 2D or the Three.js 3D renderer (overrides the choice saved from the Options screen) |
 | `?biome=river\|lake\|river_lake\|marsh` | Force the world's water biome |
 | `?hour=N` | Start at hour N (0–23) of the day |
@@ -194,6 +214,8 @@ Modify config parameters in [src/main.ts](./src/main.ts):
 ---
 
 ## 📐 Architecture & Structure
+
+`server/` (FastAPI + SQLite save service: `app/main.py` routes, `app/db.py` storage, `tests/`) sits beside `src/`; see [`server/README.md`](server/README.md).
 
 ```
 ai-town/
@@ -243,13 +265,15 @@ ai-town/
 │   │   ├── RendererNotice.ts          # "Showing 2D because..." notice
 │   │   ├── TownScene.ts, Camera.ts, WeatherEffects.ts   # Phaser 2D scene & camera
 │   │   ├── HUDPanel.ts                # World-state readout and crisis line
-│   │   ├── OptionsPanel.ts            # Options screen (3D/2D view, sound on/off, music and effects volume)
+│   │   ├── OptionsPanel.ts            # Options screen (3D/2D view, Save and Load buttons, sound on/off, music and effects volume)
+│   │   ├── SavesPanel.ts              # Save (named, timestamp default) and Load (pick from all saves) dialogs; the village-ending banner
 │   │   ├── DebugOverlay.ts            # Agent cards, controls, whispers & JSON/CSV log export
 │   │   ├── avatar.ts                  # Procedural villager portraits
 │   │   ├── ConversationPanel.ts, CourtPanel.ts, PolicyPanel.ts
 │   │   ├── StoryNarrationPanel.ts, StoryLogPanel.ts, GazettePanel.ts, RelicInfoPanel.ts
 │   │   ├── ChronicleImages.ts         # Chronicle picture store and the photographic "developing" step
 │   │   └── LLMErrorPanel.ts, DeityChatPanel.ts
+│   ├── persistence/BackendClient.ts   # Browser side of the save service (never throws; no service means no saving)
 │   ├── audio/AudioManager.ts          # Synthesised UI sounds, adaptive jazz score, ambience
 │   ├── mobile/                        # Bottom-sheet layout for touch screens
 │   │   ├── MobileLayout.ts
