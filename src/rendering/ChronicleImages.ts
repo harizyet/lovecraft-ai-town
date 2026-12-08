@@ -10,6 +10,9 @@ export const chronicleImages = {
   get(id: string): string | undefined {
     return images.get(id)
   },
+  entries(): IterableIterator<[string, string]> {
+    return images.entries()
+  },
   put(id: string, dataUrl: string): void {
     images.set(id, dataUrl)
   },

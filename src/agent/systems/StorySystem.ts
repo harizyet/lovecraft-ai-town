@@ -48,6 +48,67 @@ export class StorySystem {
     return this.state.storyMoments
   }
 
+  // Saves: everything the chronicle and the village paper have written so far, plus the "narrate once"
+  // flags, so a reloaded village carries its story with it and does not narrate the same beat again.
+  public exportState(): Record<string, unknown> {
+    const s = this.state
+    return {
+      storyMoments: s.storyMoments,
+      storyMomentCounter: s.storyMomentCounter,
+      firstCultRecruitNarratedCultIds: Array.from(s.firstCultRecruitNarratedCultIds),
+      firstBelieverPoachedNarratedCultIds: Array.from(s.firstBelieverPoachedNarratedCultIds),
+      firstDeityAbilityNarratedKinds: Array.from(s.firstDeityAbilityNarratedKinds),
+      onlyCultistsSurviveNarrated: s.onlyCultistsSurviveNarrated,
+      cultLeaderSoleSurvivorNarrated: s.cultLeaderSoleSurvivorNarrated,
+      cultsHaveExistedInGame: s.cultsHaveExistedInGame,
+      cultsExtinguishedNarrated: s.cultsExtinguishedNarrated,
+      // what an unfinished entry still needs in order to be written after a reload
+      facts: Array.from(this.facts.entries()).filter(([id]) => s.storyMoments.some((m) => m.id === id && m.status === 'pending')),
+    }
+  }
+
+  public importState(saved: any): void {
+    if (!saved) return
+    const s = this.state
+    s.storyMoments = Array.isArray(saved.storyMoments) ? saved.storyMoments : []
+    s.storyMomentCounter = saved.storyMomentCounter ?? s.storyMoments.length
+    s.firstCultRecruitNarratedCultIds = new Set(saved.firstCultRecruitNarratedCultIds ?? [])
+    s.firstBelieverPoachedNarratedCultIds = new Set(saved.firstBelieverPoachedNarratedCultIds ?? [])
+    s.firstDeityAbilityNarratedKinds = new Set(saved.firstDeityAbilityNarratedKinds ?? [])
+    s.onlyCultistsSurviveNarrated = saved.onlyCultistsSurviveNarrated ?? false
+    s.cultLeaderSoleSurvivorNarrated = saved.cultLeaderSoleSurvivorNarrated ?? false
+    s.cultsHaveExistedInGame = saved.cultsHaveExistedInGame ?? false
+    s.cultsExtinguishedNarrated = saved.cultsExtinguishedNarrated ?? false
+    this.facts = new Map(saved.facts ?? [])
+  }
+
+  // Entries that were still being written when the village was saved lost their request with the page:
+  // write them again (in order), and let a picture that was mid-exposure be retried by hand.
+  public resumeUnfinished(): void {
+    for (const moment of this.state.storyMoments) {
+      if (moment.illustration?.status === 'pending' && moment.status === 'ready') {
+        moment.illustration = { status: 'failed', caption: moment.illustration.caption, reason: 'interrupted by a reload' }
+      }
+      if (moment.status !== 'pending') continue
+      const saved = this.facts.get(moment.id)
+      const facts = saved?.facts ?? moment.title
+      const agentId = saved?.agentId ?? 'world'
+      if (moment.format && moment.format !== 'chronicle') {
+        this.pendingArticles++
+        this.articleChain = this.articleChain.then(() => this.writeArticle(moment, facts, agentId)).finally(() => { this.pendingArticles-- })
+      } else {
+        this.state.storyMomentNarrationChain = this.state.storyMomentNarrationChain.then(
+          () => this.generateStoryMomentNarration(moment, facts, agentId)
+        )
+      }
+    }
+  }
+
+  // True while any chronicle entry or article is still waiting to be written.
+  public hasPendingEntries(): boolean {
+    return this.state.storyMoments.some((m) => m.status === 'pending')
+  }
+
   // Queues an LLM narration for a key story moment (a cult forming, a
   // prophet's birth, a demon's first ritual). Best-effort: if the LLM is
   // busy or unavailable, the moment simply never becomes 'ready' and the

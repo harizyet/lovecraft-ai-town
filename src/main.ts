@@ -6,6 +6,8 @@ import { audio } from '@/audio/AudioManager'
 import { OptionsPanel } from '@/rendering/OptionsPanel'
 import './theme.css'
 import { runDiag } from './diag'
+import { backend } from '@/persistence/BackendClient'
+import { SavesPanel } from '@/rendering/SavesPanel'
 import { AStarPathfinder, doorOf, isClosedBuilding } from '@/utils/AStarPathfinder'
 
 // The browser calls the LLM directly, so the endpoint must be one the browser can
@@ -33,8 +35,22 @@ const config: SimulationConfig = {
 if (new URLSearchParams(window.location.search).get('diag') === '1') {
   runDiag()
 } else {
+  void boot()
+}
+
+async function boot(): Promise<void> {
+  // The village lives on the save service (server/) when it is reachable, and in browser storage when not.
+  let saved: Record<string, unknown> | null = null
+  if (await backend.connect()) {
+    const resumed = await backend.resume()
+    saved = (resumed?.save?.state as Record<string, unknown> | undefined) ?? null
+    console.log(`[Saves] run ${resumed?.run.id ?? '?'}${saved ? ` resumed at day ${resumed?.save?.meta.day}` : ' (no saves yet)'}`)
+  } else {
+    console.warn('[Saves] No save service reachable; the village is kept in browser storage only.')
+  }
   const simulation = new SimulationManager(config)
-  simulation.start()
+  simulation.start(saved)
+  new SavesPanel()
   if (new URLSearchParams(window.location.search).get('capture') === '1') Object.assign(window, { __sim: simulation, __audio: audio, __nav: { doorOf, isClosedBuilding, AStarPathfinder } })
   initMobileLayout()
   audio.init()

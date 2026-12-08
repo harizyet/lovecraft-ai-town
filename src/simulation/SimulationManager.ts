@@ -26,10 +26,17 @@ import { GazettePanel } from '@/rendering/GazettePanel'
 import { RelicInfoPanel } from '@/rendering/RelicInfoPanel'
 import { LLMErrorPanel } from '@/rendering/LLMErrorPanel'
 import { EventBus } from '@/interaction/EventBus'
+import { backend, SaveEnvelope, SaveKind } from '@/persistence/BackendClient'
+import { chronicleImages } from '@/rendering/ChronicleImages'
+
+export interface VillageEnding { kind: string; title: string; day: number }
 
 export class SimulationManager {
   private static readonly STORAGE_KEY = 'ai-town:village-state:v1'
   private static readonly SAVE_INTERVAL_MS = 3000
+  // How often the village is written to the save service (wall-clock). `?autosave=SECONDS` overrides it.
+  private static readonly BACKEND_SAVE_INTERVAL_MS =
+    Math.max(5, Number(new URLSearchParams(window.location.search).get('autosave')) || 20) * 1000
   // Screen-space width/height of the fixed panels hugging each edge -- see
   // Camera.setHorizontalPanInset/setVerticalPanInset. Left: HUDPanel, 405px
   // including its own padding. Right: DebugOverlay's Agent States list, a
@@ -76,6 +83,11 @@ export class SimulationManager {
   private simTime: number
   private debugUpdateTimer: number
   private persistenceTimer: number
+  private backendTimer = 0
+  private endingTimer = 0
+  private ending: VillageEnding | null = null
+  private endingSaving = false
+  private preloaded: SaveEnvelope['state'] | null = null
   private resettingState: boolean
 
   private dayNight: DayNightCycle
@@ -164,7 +176,12 @@ export class SimulationManager {
     this.setupDebugControls()
     this.updateMinZoom()
     window.addEventListener('resize', () => this.updateMinZoom())
-    window.addEventListener('pagehide', () => this.saveState())
+    window.addEventListener('pagehide', () => {
+      this.saveState()
+      if (this.resettingState) return
+      const envelope = this.buildEnvelope()
+      if (envelope) backend.beacon(envelope)
+    })
   }
 
   private updateMinZoom(): void {
@@ -435,7 +452,26 @@ export class SimulationManager {
       localStorage.removeItem(SimulationManager.STORAGE_KEY)
       localStorage.removeItem(CourtPanel.ACK_STORAGE_KEY)
       localStorage.removeItem(PolicyPanel.ACK_STORAGE_KEY)
-      window.location.reload()
+      localStorage.removeItem(StoryNarrationPanel.ACK_STORAGE_KEY)
+      // the old run stays on the save service (and can be resumed from its saves); a new village gets a new run
+      const fresh = backend.available ? backend.newRun('Village') : Promise.resolve(null)
+      void fresh.then((run) => {
+        if (run) backend.setRun(run.id)
+        window.location.reload()
+      })
+    })
+
+    // The saves dialog asks for these.
+    window.addEventListener('village-save-now', (event) => {
+      const label = (event as CustomEvent<{ label?: string }>).detail?.label ?? ''
+      void this.saveToBackend('manual', label, true).then((info) => {
+        window.dispatchEvent(new CustomEvent('village-save-result', { detail: { ok: !!info, info } }))
+      })
+    })
+    window.addEventListener('village-reload-from-save', () => {
+      // the page is about to load a different save: do not let its closing write the current one over it
+      this.resettingState = true
+      this.stop()
     })
 
     window.addEventListener('debug-refresh-agents', () => {
@@ -728,7 +764,11 @@ export class SimulationManager {
     this.agentManager.initialize(count)
   }
 
-  start(): void {
+  /**
+   * `saved` is the village the save service handed back (null: use browser storage, or start afresh).
+   */
+  start(saved?: SaveEnvelope['state'] | null): void {
+    this.preloaded = saved ?? null
     if (!this.restoreState()) {
       this.world.generate(this.config.agentCount + 4)
       this.initializeAgents(this.config.agentCount)
@@ -744,6 +784,11 @@ export class SimulationManager {
     this.running = true
     this.lastTick = performance.now()
     this.gameLoop()
+    if (this.ending) this.announceEnding(false)
+    // pictures the run took in earlier sessions
+    if (backend.available) {
+      void backend.downloadImages((id, url) => { chronicleImages.put(id, url); chronicleImages.announce(id) })
+    }
   }
 
   stop(): void {
@@ -778,6 +823,16 @@ export class SimulationManager {
       if (this.persistenceTimer >= SimulationManager.SAVE_INTERVAL_MS) {
         this.persistenceTimer = 0
         this.saveState()
+      }
+      this.backendTimer += delta
+      if (this.backendTimer >= SimulationManager.BACKEND_SAVE_INTERVAL_MS) {
+        this.backendTimer = 0
+        void this.saveToBackend('auto')
+      }
+      this.endingTimer += delta
+      if (this.endingTimer >= 1000) {
+        this.endingTimer = 0
+        this.checkEnding()
       }
 
       this.updateSelectedAgentFollow()
@@ -1132,10 +1187,10 @@ export class SimulationManager {
     return this.eventBus
   }
 
-  private saveState(): void {
-    if (!this.agentManager || this.resettingState) return
-    try {
-      localStorage.setItem(SimulationManager.STORAGE_KEY, JSON.stringify({
+  // The whole village as one JSON-able object: the world, every villager and system, the event log and the
+  // story so far (chronicle, village paper, world events).
+  private buildState(): Record<string, unknown> {
+    return {
         version: 1,
         mapWidth: this.config.mapWidth,
         mapHeight: this.config.mapHeight,
@@ -1145,7 +1200,7 @@ export class SimulationManager {
           objects: Array.from(this.world.objects.entries()),
           relics: Array.from(this.world.relics.entries()),
         },
-        agents: this.agentManager.createSnapshot(),
+        agents: this.agentManager?.createSnapshot() ?? {},
         events: this.events,
         eventBusEvents: this.eventBus.toJSON(),
         eventCounter: this.eventCounter,
@@ -1156,17 +1211,87 @@ export class SimulationManager {
         paused: this.paused,
         speedMultiplier: this.speedMultiplier,
         selectedAgentId: this.selectedAgentId,
-      }))
+        ending: this.ending,
+    }
+  }
+
+  private buildEnvelope(): SaveEnvelope | null {
+    if (!this.agentManager) return null
+    const { living, dead } = this.agentManager.getPopulation()
+    return {
+      meta: {
+        day: this.dayNight.day,
+        simMinutes: this.dayNight.day * 1440 + this.dayNight.hour * 60 + this.dayNight.minute,
+        living,
+        dead,
+        ...(this.ending ? { ending: this.ending } : {}),
+      },
+      state: this.buildState(),
+    }
+  }
+
+  // Browser storage: the fallback when no save service is reachable. A long village outgrows its quota
+  // (about 5 MB), so once the service is up this stays off and the service holds the village.
+  private saveState(): void {
+    if (!this.agentManager || this.resettingState || backend.available) return
+    try {
+      localStorage.setItem(SimulationManager.STORAGE_KEY, JSON.stringify(this.buildState()))
     } catch (error) {
       console.warn('[Simulation] Could not persist village state:', error)
     }
   }
 
+  private async saveToBackend(kind: SaveKind, label = '', force = false): Promise<unknown> {
+    if (!backend.available || this.resettingState) return null
+    const envelope = this.buildEnvelope()
+    if (!envelope) return null
+    for (const [id, url] of chronicleImages.entries()) void backend.uploadImage(id, url)
+    const info = await backend.save(envelope, kind, label, force)
+    if (info) { try { localStorage.removeItem(SimulationManager.STORAGE_KEY) } catch { /* private mode */ } }
+    if (!info && kind !== 'auto') console.warn('[Simulation] The save service did not take the village.')
+    return info
+  }
+
+  // The run ends when the village does (see AgentManager.getEnding). The village is stopped where it stands,
+  // the closing chronicle entry is given time to be written, and the final state is saved as the ending.
+  private checkEnding(): void {
+    if (this.ending || !this.agentManager) return
+    const ending = this.agentManager.getEnding()
+    if (!ending) return
+    this.ending = { ...ending, day: this.dayNight.day }
+    this.paused = true
+    console.log(`[Simulation] The village has reached its end: ${ending.title} (day ${this.dayNight.day})`)
+    this.announceEnding(true)
+  }
+
+  private announceEnding(save: boolean): void {
+    if (!this.ending) return
+    window.dispatchEvent(new CustomEvent('village-ending', { detail: this.ending }))
+    if (!save || this.endingSaving) return
+    this.endingSaving = true
+    const started = performance.now()
+    const finish = async (): Promise<void> => {
+      // wait for the ending's own narration (up to two minutes), then write it all down
+      if (this.agentManager?.hasPendingStory() && performance.now() - started < 120000) {
+        setTimeout(() => void finish(), 1000)
+        return
+      }
+      await this.saveToBackend('ending', this.ending!.title, true)
+      this.saveState()
+      this.endingSaving = false
+      window.dispatchEvent(new CustomEvent('village-ending', { detail: { ...this.ending, saved: true } }))
+    }
+    void finish()
+  }
+
   private restoreState(): boolean {
     try {
-      const raw = localStorage.getItem(SimulationManager.STORAGE_KEY)
-      if (!raw) return false
-      const saved = JSON.parse(raw)
+      let saved = this.preloaded as any
+      if (!saved) {
+        const raw = localStorage.getItem(SimulationManager.STORAGE_KEY)
+        if (!raw) return false
+        saved = JSON.parse(raw)
+      }
       if (
         saved.version !== 1 ||
         saved.mapWidth !== this.config.mapWidth ||
@@ -1208,7 +1333,8 @@ export class SimulationManager {
       this.initializeAgents(0)
       this.agentManager!.restoreSnapshot(saved.agents)
       this.selectedAgentId = saved.selectedAgentId
-      console.log('[Simulation] Restored village state from browser storage')
+      this.ending = saved.ending ?? null
+      console.log(`[Simulation] Restored village state from ${this.preloaded ? 'the save service' : 'browser storage'}`)
       return true
     } catch (error) {
       console.warn('[Simulation] Saved village state was invalid; starting fresh:', error)

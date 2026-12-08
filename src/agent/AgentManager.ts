@@ -484,7 +484,37 @@ export class AgentManager {
       environmentBlightedTileKeys: Array.from(this.environmentSystem.state.blightedTileKeys),
       environmentEldritchBlightEverNarrated: this.environmentSystem.state.eldritchBlightEverNarrated,
       relicCounter: this.relicSystem.state.relicCounter,
+      lastCultSchemeProposalDay: this.cultSystem.state.lastCultSchemeProposalDay,
+      // the story so far: chronicle, village paper, world events and plots, and what the paper has reported
+      story: this.storySystem.exportState(),
+      narrative: this.narrativeSystem.exportState(),
+      newsDesk: this.newsDesk.exportState(),
     }
+  }
+
+  // How many villagers are alive, and how many are not, for save labels and the "ended" check.
+  public getPopulation(): { living: number; dead: number } {
+    const people = this.agents.filter((a) => !a.state.demon)
+    const living = people.filter((a) => a.state.alive).length
+    return { living, dead: people.length - living }
+  }
+
+  // The village's end state, once reached (null while it lives on). Read from the same one-shot beats the
+  // chronicle narrates, so the run ends exactly when the story says so:
+  //   village_remains            every living villager belongs to a cult
+  //   cult_leader_sole_survivor  one cult leader is the last soul alive
+  //   village_empty              no one is left alive at all
+  // The Last Cult Falls (`cults_extinguished`) is a milestone, not an end: the village goes on without them.
+  public getEnding(): { kind: string; title: string } | null {
+    const s = this.storySystem.state
+    if (s.cultLeaderSoleSurvivorNarrated) return { kind: 'cult_leader_sole_survivor', title: 'Alone With The Faith' }
+    if (s.onlyCultistsSurviveNarrated) return { kind: 'village_remains', title: 'The Village That Remains' }
+    if (this.agents.length > 0 && !this.agents.some((a) => a.state.alive)) return { kind: 'village_empty', title: 'The Village Is Empty' }
+    return null
+  }
+
+  public hasPendingStory(): boolean {
+    return this.storySystem.hasPendingEntries()
   }
 
   public restoreSnapshot(snapshot: any): void {
@@ -572,6 +602,13 @@ export class AgentManager {
     this.decisionEngine.state.llmRequestInFlight = false
     this.decisionEngine.state.sharedLLMRequests = 0
     this.cultSystem.coordinateScheduledSummons()
+    // saves written before the story was part of them simply start the chronicle afresh
+    this.cultSystem.state.lastCultSchemeProposalDay = snapshot.lastCultSchemeProposalDay ?? {}
+    this.storySystem.importState(snapshot.story)
+    this.narrativeSystem.importState(snapshot.narrative)
+    this.newsDesk.importState(snapshot.newsDesk)
+    // entries unfinished at save time are written again once the model provider is up
+    setTimeout(() => this.storySystem.resumeUnfinished(), 1500)
   }
 
   // One line for the HUD about the world event in force, if any.

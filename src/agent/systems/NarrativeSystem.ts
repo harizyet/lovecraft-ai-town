@@ -321,6 +321,22 @@ export class NarrativeSystem {
 
   // ---- public surface -------------------------------------------------------------------
 
+  // Saves: the director's whole record (every world event, plot and pact so far) and the peak population
+  // its dread measure is read against.
+  public exportState(): Record<string, unknown> {
+    return { ...this.state, generating: false, peakLiving: this.peakLiving }
+  }
+
+  public importState(saved: any): void {
+    if (!saved) return
+    const fresh = createNarrativeState()
+    for (const key of Object.keys(fresh) as (keyof NarrativeState)[]) {
+      if (saved[key] !== undefined) (this.state as any)[key] = saved[key]
+    }
+    this.state.generating = false
+    this.peakLiving = saved.peakLiving ?? this.peakLiving
+  }
+
   public getActiveEvents(): NarrativeEvent[] {
     return this.state.events.filter((e) => e.status !== 'resolved')
   }

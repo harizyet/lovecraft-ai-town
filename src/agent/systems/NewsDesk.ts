@@ -26,6 +26,28 @@ export class NewsDesk {
   private killings = new Map<string, { killerId: string; sacrifice: boolean; eventId: string }>()
   private pendingDeaths: { event: SimulationEvent; minute: number }[] = []
 
+  // Saves: what the desk has already reported, so a reloaded village is not told its own news twice.
+  public exportState(): Record<string, unknown> {
+    return {
+      obituaried: Array.from(this.obituaried),
+      tabloidRumours: Array.from(this.tabloidRumours),
+      lastNoticesDay: this.lastNoticesDay,
+      lastTabloidDay: this.lastTabloidDay,
+      mobs: Array.from(this.mobs.entries()),
+      killings: Array.from(this.killings.entries()),
+    }
+  }
+
+  public importState(saved: any): void {
+    if (!saved) return
+    this.obituaried = new Set(saved.obituaried ?? [])
+    this.tabloidRumours = new Set(saved.tabloidRumours ?? [])
+    this.lastNoticesDay = saved.lastNoticesDay ?? 0
+    this.lastTabloidDay = saved.lastTabloidDay ?? 0
+    this.mobs = new Map(saved.mobs ?? [])
+    this.killings = new Map(saved.killings ?? [])
+  }
+
   constructor(private deps: SystemDeps, private getNarrativeFacts: (kind: string) => string | null) {}
 
   public onEvent(event: SimulationEvent): void {

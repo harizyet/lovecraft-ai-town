@@ -65,6 +65,10 @@ export class OptionsPanel {
         <span id="options-sfx-value" style="text-align:right;"></span>
       </label>
       <p style="margin:12px 0 0;font-size:12px;opacity:0.7;">Press M at any time to mute or unmute. Your choices are remembered.</p>
+      <h4 style="margin:18px 0 10px;font-size:15px;">Saves</h4>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button id="options-saves" title="Save the village, roll back to an earlier save, or download the chronicle" style="padding:5px 14px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#6d5d32;color:#fff;">Saves…</button>
+      </div>
       <h4 style="margin:18px 0 10px;font-size:15px;">Troubleshooting</h4>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button id="options-unstick" title="Break a stuck queue: cancel waiting requests and have waiting villagers carry on by habit" style="padding:5px 14px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#6b4a1d;color:#fff;">Unstick</button>
@@ -94,6 +98,7 @@ export class OptionsPanel {
     this.sfx.addEventListener('input', () => audio.setSfxVolume(Number(this.sfx.value) / 100))
     this.sfx.addEventListener('change', () => audio.play('click'))
     const status = this.card.querySelector('#options-debug-status') as HTMLElement
+    this.card.querySelector('#options-saves')?.addEventListener('click', () => { this.close(); window.dispatchEvent(new CustomEvent('open-saves')) })
     this.card.querySelector('#options-unstick')?.addEventListener('click', () => {
       status.textContent = ''
       window.dispatchEvent(new CustomEvent('debug-unstick'))
