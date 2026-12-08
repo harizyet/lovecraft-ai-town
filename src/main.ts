@@ -6,7 +6,7 @@ import { audio } from '@/audio/AudioManager'
 import { OptionsPanel } from '@/rendering/OptionsPanel'
 import './theme.css'
 import { runDiag } from './diag'
-import { backend } from '@/persistence/BackendClient'
+import { backend, LOAD_KEY } from '@/persistence/BackendClient'
 import { SavesPanel } from '@/rendering/SavesPanel'
 import { AStarPathfinder, doorOf, isClosedBuilding } from '@/utils/AStarPathfinder'
 
@@ -39,14 +39,23 @@ if (new URLSearchParams(window.location.search).get('diag') === '1') {
 }
 
 async function boot(): Promise<void> {
-  // The village lives on the save service (server/) when it is reachable, and in browser storage when not.
+  // The village comes from browser storage, as always, unless a save was just chosen from Options → Load.
   let saved: Record<string, unknown> | null = null
-  if (await backend.connect()) {
-    const resumed = await backend.resume()
-    saved = (resumed?.save?.state as Record<string, unknown> | undefined) ?? null
-    console.log(`[Saves] run ${resumed?.run.id ?? '?'}${saved ? ` resumed at day ${resumed?.save?.meta.day}` : ' (no saves yet)'}`)
-  } else {
-    console.warn('[Saves] No save service reachable; the village is kept in browser storage only.')
+  let pending: { id: string; run: string } | null = null
+  try {
+    pending = JSON.parse(sessionStorage.getItem(LOAD_KEY) ?? 'null')
+    sessionStorage.removeItem(LOAD_KEY)
+  } catch { /* private mode */ }
+  const online = await backend.connect()
+  if (pending && online) {
+    const envelope = await backend.loadSave(pending.id)
+    if (envelope) {
+      saved = envelope.state as Record<string, unknown>
+      backend.setRun(pending.run)
+      console.log(`[Saves] loaded save ${pending.id} (day ${envelope.meta.day})`)
+    } else {
+      console.warn('[Saves] The chosen save could not be loaded; starting from browser storage.')
+    }
   }
   const simulation = new SimulationManager(config)
   simulation.start(saved)

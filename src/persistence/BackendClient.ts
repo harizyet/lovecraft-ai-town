@@ -4,6 +4,8 @@
 
 export type SaveKind = 'auto' | 'manual' | 'ending'
 
+export interface SaveListing extends SaveInfo { run_name: string }
+
 export interface RunInfo {
   id: string
   name: string
@@ -48,6 +50,8 @@ export interface SaveEnvelope<T = unknown> {
   state: T
 }
 
+// Options → Load stores the chosen save here (sessionStorage) and reloads; the next boot starts from it, once.
+export const LOAD_KEY = 'ai-town:load-save'
 const RUN_KEY = 'ai-town:backend-run:v1'
 
 function baseUrl(): string {
@@ -92,22 +96,15 @@ export class BackendClient {
     return this.available
   }
 
-  /**
-   * Choose the run to resume: the one this browser last used if it still exists, else the most recently
-   * written one, else (when `create`) a fresh one. Returns the run and its latest save, if any.
-   */
-  async resume(create = true): Promise<{ run: RunInfo; save: SaveEnvelope | null } | null> {
-    if (!this.available) return null
-    let run: RunInfo | null = null
+  /** The village (run) saves go into: the one this browser last used, else a new one. */
+  private async ensureRun(): Promise<string | null> {
+    if (this.runId) return this.runId
     let remembered: string | null = null
     try { remembered = localStorage.getItem(RUN_KEY) } catch { /* private mode */ }
-    if (remembered) run = await this.call<RunInfo>(`/runs/${remembered}`)
-    run ??= await this.call<RunInfo>('/runs/current')
-    if (!run && create) run = await this.newRun('Village')
-    if (!run) return null
-    this.setRun(run.id)
-    const save = run.save_count > 0 ? await this.call<SaveEnvelope>(`/runs/${run.id}/latest`) : null
-    return { run, save }
+    if (remembered && (await this.call<RunInfo>(`/runs/${remembered}`))) { this.setRun(remembered); return remembered }
+    const run = await this.newRun('Village')
+    if (run) this.setRun(run.id)
+    return run?.id ?? null
   }
 
   setRun(id: string): void {
@@ -122,15 +119,12 @@ export class BackendClient {
     })
   }
 
-  async run(): Promise<RunInfo | null> {
-    return this.runId ? this.call<RunInfo>(`/runs/${this.runId}`) : null
-  }
-
-  /** Uploads one snapshot. Overlapping calls are dropped (the next interval carries newer state anyway). */
-  async save(envelope: SaveEnvelope, kind: SaveKind = 'auto', label = '', force = false): Promise<SaveInfo | null> {
-    if (!this.available || !this.runId || (this.saving && !force)) return null
+  /** Writes one named snapshot (only ever on request). */
+  async save(envelope: SaveEnvelope, kind: SaveKind, label: string): Promise<SaveInfo | null> {
+    if (!this.available || this.saving) return null
     this.saving = true
     try {
+      if (!(await this.ensureRun())) return null
       const { body, headers } = await gzip(JSON.stringify(envelope))
       const q = `?kind=${kind}${label ? `&label=${encodeURIComponent(label)}` : ''}`
       return await this.call<SaveInfo>(`/runs/${this.runId}/saves${q}`, { method: 'POST', headers, body })
@@ -139,23 +133,10 @@ export class BackendClient {
     }
   }
 
-  /** Last-chance save while the page is closing: keepalive requests outlive the page (64 KiB cap). */
-  beacon(envelope: SaveEnvelope): void {
-    if (!this.available || !this.runId) return
-    // Too large for keepalive in practice; the periodic autosave is the real safety net. Try anyway.
-    try {
-      void fetch(`${this.base}/api/runs/${this.runId}/saves?kind=auto`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(envelope), keepalive: true,
-      }).catch(() => undefined)
-    } catch { /* ignore */ }
-  }
-
-  listSaves(): Promise<SaveInfo[] | null> {
-    return this.runId ? this.call<SaveInfo[]>(`/runs/${this.runId}/saves`) : Promise.resolve(null)
-  }
+  /** Every save of every village, newest first. */
+  listAllSaves(): Promise<SaveListing[] | null> { return this.call<SaveListing[]>('/saves') }
 
   loadSave(id: string): Promise<SaveEnvelope | null> { return this.call<SaveEnvelope>(`/saves/${id}`) }
-  restore(id: string): Promise<SaveInfo | null> { return this.call<SaveInfo>(`/saves/${id}/restore`, { method: 'POST' }) }
   deleteSave(id: string): Promise<boolean | null> { return this.call<boolean>(`/saves/${id}`, { method: 'DELETE' }) }
 
   chronicleUrl(): string | null { return this.runId ? `${this.base}/api/runs/${this.runId}/chronicle.md` : null }

@@ -67,7 +67,8 @@ export class OptionsPanel {
       <p style="margin:12px 0 0;font-size:12px;opacity:0.7;">Press M at any time to mute or unmute. Your choices are remembered.</p>
       <h4 style="margin:18px 0 10px;font-size:15px;">Saves</h4>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button id="options-saves" title="Save the village, roll back to an earlier save, or download the chronicle" style="padding:5px 14px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#6d5d32;color:#fff;">Saves…</button>
+        <button id="options-save" title="Save the village under a name" style="padding:5px 14px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#6d5d32;color:#fff;">Save…</button>
+        <button id="options-load" title="Choose a saved village to load" style="padding:5px 14px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#3c4a58;color:#fff;">Load…</button>
       </div>
       <h4 style="margin:18px 0 10px;font-size:15px;">Troubleshooting</h4>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -98,7 +99,9 @@ export class OptionsPanel {
     this.sfx.addEventListener('input', () => audio.setSfxVolume(Number(this.sfx.value) / 100))
     this.sfx.addEventListener('change', () => audio.play('click'))
     const status = this.card.querySelector('#options-debug-status') as HTMLElement
-    this.card.querySelector('#options-saves')?.addEventListener('click', () => { this.close(); window.dispatchEvent(new CustomEvent('open-saves')) })
+    for (const mode of ['save', 'load'] as const) {
+      this.card.querySelector(`#options-${mode}`)?.addEventListener('click', () => { this.close(); window.dispatchEvent(new CustomEvent('open-saves', { detail: { mode } })) })
+    }
     this.card.querySelector('#options-unstick')?.addEventListener('click', () => {
       status.textContent = ''
       window.dispatchEvent(new CustomEvent('debug-unstick'))

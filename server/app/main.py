@@ -120,6 +120,10 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             kind = "daily"
         return store.add_save(run_id, raw, kind=kind, label=label[:120], meta=meta, moments=moments)
 
+    @app.get("/api/saves")
+    def list_all_saves() -> list[dict[str, Any]]:
+        return store.list_all_saves()
+
     @app.get("/api/runs/{run_id}/saves")
     def list_saves(run_id: str) -> list[dict[str, Any]]:
         need_run(run_id)

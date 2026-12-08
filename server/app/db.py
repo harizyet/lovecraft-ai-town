@@ -210,6 +210,16 @@ class Store:
             ).fetchall()
             return [dict(r) for r in rows]
 
+    def list_all_saves(self) -> list[dict[str, Any]]:
+        """Every save of every run, newest first, with its village's name."""
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT s.id, s.run_id, r.name AS run_name, s.kind, s.label, s.created_at, s.day, s.sim_minutes, "
+                "s.living, s.dead, s.chronicle_count, s.raw_size, LENGTH(s.blob) AS stored_size "
+                "FROM saves s JOIN runs r ON r.id = s.run_id ORDER BY s.created_at DESC"
+            ).fetchall()
+            return [dict(r) for r in rows]
+
     def get_save_meta(self, save_id: str) -> dict[str, Any] | None:
         with self._conn() as c:
             row = c.execute(f"SELECT {SAVE_COLUMNS} FROM saves WHERE id=?", (save_id,)).fetchone()

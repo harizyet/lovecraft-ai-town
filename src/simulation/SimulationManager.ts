@@ -34,9 +34,6 @@ export interface VillageEnding { kind: string; title: string; day: number }
 export class SimulationManager {
   private static readonly STORAGE_KEY = 'ai-town:village-state:v1'
   private static readonly SAVE_INTERVAL_MS = 3000
-  // How often the village is written to the save service (wall-clock). `?autosave=SECONDS` overrides it.
-  private static readonly BACKEND_SAVE_INTERVAL_MS =
-    Math.max(5, Number(new URLSearchParams(window.location.search).get('autosave')) || 20) * 1000
   // Screen-space width/height of the fixed panels hugging each edge -- see
   // Camera.setHorizontalPanInset/setVerticalPanInset. Left: HUDPanel, 405px
   // including its own padding. Right: DebugOverlay's Agent States list, a
@@ -83,10 +80,8 @@ export class SimulationManager {
   private simTime: number
   private debugUpdateTimer: number
   private persistenceTimer: number
-  private backendTimer = 0
   private endingTimer = 0
   private ending: VillageEnding | null = null
-  private endingSaving = false
   private preloaded: SaveEnvelope['state'] | null = null
   private resettingState: boolean
 
@@ -178,9 +173,6 @@ export class SimulationManager {
     window.addEventListener('resize', () => this.updateMinZoom())
     window.addEventListener('pagehide', () => {
       this.saveState()
-      if (this.resettingState) return
-      const envelope = this.buildEnvelope()
-      if (envelope) backend.beacon(envelope)
     })
   }
 
@@ -464,7 +456,7 @@ export class SimulationManager {
     // The saves dialog asks for these.
     window.addEventListener('village-save-now', (event) => {
       const label = (event as CustomEvent<{ label?: string }>).detail?.label ?? ''
-      void this.saveToBackend('manual', label, true).then((info) => {
+      void this.saveToBackend('manual', label).then((info) => {
         window.dispatchEvent(new CustomEvent('village-save-result', { detail: { ok: !!info, info } }))
       })
     })
@@ -784,9 +776,9 @@ export class SimulationManager {
     this.running = true
     this.lastTick = performance.now()
     this.gameLoop()
-    if (this.ending) this.announceEnding(false)
+    if (this.ending) this.announceEnding()
     // pictures the run took in earlier sessions
-    if (backend.available) {
+    if (backend.available && backend.currentRunId && this.preloaded) {
       void backend.downloadImages((id, url) => { chronicleImages.put(id, url); chronicleImages.announce(id) })
     }
   }
@@ -823,11 +815,6 @@ export class SimulationManager {
       if (this.persistenceTimer >= SimulationManager.SAVE_INTERVAL_MS) {
         this.persistenceTimer = 0
         this.saveState()
-      }
-      this.backendTimer += delta
-      if (this.backendTimer >= SimulationManager.BACKEND_SAVE_INTERVAL_MS) {
-        this.backendTimer = 0
-        void this.saveToBackend('auto')
       }
       this.endingTimer += delta
       if (this.endingTimer >= 1000) {
@@ -1230,10 +1217,10 @@ export class SimulationManager {
     }
   }
 
-  // Browser storage: the fallback when no save service is reachable. A long village outgrows its quota
-  // (about 5 MB), so once the service is up this stays off and the service holds the village.
+  // Browser storage keeps the village between page loads (as it always has). Named saves on the save
+  // service are separate and written only when asked (Options → Save).
   private saveState(): void {
-    if (!this.agentManager || this.resettingState || backend.available) return
+    if (!this.agentManager || this.resettingState) return
     try {
       localStorage.setItem(SimulationManager.STORAGE_KEY, JSON.stringify(this.buildState()))
     } catch (error) {
@@ -1241,19 +1228,18 @@ export class SimulationManager {
     }
   }
 
-  private async saveToBackend(kind: SaveKind, label = '', force = false): Promise<unknown> {
+  private async saveToBackend(kind: SaveKind, label: string): Promise<unknown> {
     if (!backend.available || this.resettingState) return null
     const envelope = this.buildEnvelope()
     if (!envelope) return null
     for (const [id, url] of chronicleImages.entries()) void backend.uploadImage(id, url)
-    const info = await backend.save(envelope, kind, label, force)
-    if (info) { try { localStorage.removeItem(SimulationManager.STORAGE_KEY) } catch { /* private mode */ } }
-    if (!info && kind !== 'auto') console.warn('[Simulation] The save service did not take the village.')
+    const info = await backend.save(envelope, kind, label)
+    if (!info) console.warn('[Simulation] The save service did not take the village.')
     return info
   }
 
-  // The run ends when the village does (see AgentManager.getEnding). The village is stopped where it stands,
-  // the closing chronicle entry is given time to be written, and the final state is saved as the ending.
+  // The village's end (see AgentManager.getEnding): stop where it stands and say so. Nothing is saved
+  // automatically; the banner asks for a save.
   private checkEnding(): void {
     if (this.ending || !this.agentManager) return
     const ending = this.agentManager.getEnding()
@@ -1261,27 +1247,11 @@ export class SimulationManager {
     this.ending = { ...ending, day: this.dayNight.day }
     this.paused = true
     console.log(`[Simulation] The village has reached its end: ${ending.title} (day ${this.dayNight.day})`)
-    this.announceEnding(true)
+    this.announceEnding()
   }
 
-  private announceEnding(save: boolean): void {
-    if (!this.ending) return
-    window.dispatchEvent(new CustomEvent('village-ending', { detail: this.ending }))
-    if (!save || this.endingSaving) return
-    this.endingSaving = true
-    const started = performance.now()
-    const finish = async (): Promise<void> => {
-      // wait for the ending's own narration (up to two minutes), then write it all down
-      if (this.agentManager?.hasPendingStory() && performance.now() - started < 120000) {
-        setTimeout(() => void finish(), 1000)
-        return
-      }
-      await this.saveToBackend('ending', this.ending!.title, true)
-      this.saveState()
-      this.endingSaving = false
-      window.dispatchEvent(new CustomEvent('village-ending', { detail: { ...this.ending, saved: true } }))
-    }
-    void finish()
+  private announceEnding(): void {
+    if (this.ending) window.dispatchEvent(new CustomEvent('village-ending', { detail: this.ending }))
   }
 
   private restoreState(): boolean {

@@ -113,3 +113,12 @@ def test_images_and_delete(client):
     assert client.get(f"/api/saves/{sid}").status_code == 404
     assert client.delete(f"/api/runs/{rid}").status_code == 204
     assert client.get(f"/api/runs/{rid}").status_code == 404
+
+
+def test_list_all_saves_across_runs(client):
+    a = client.post("/api/runs", json={"name": "A"}).json()["id"]
+    b = client.post("/api/runs", json={"name": "B"}).json()["id"]
+    client.post(f"/api/runs/{a}/saves?kind=manual&label=one", json=body(1))
+    client.post(f"/api/runs/{b}/saves?kind=manual&label=two", json=body(2))
+    got = client.get("/api/saves").json()
+    assert [(g["label"], g["run_name"], g["run_id"]) for g in got] == [("two", "B", b), ("one", "A", a)]
