@@ -1,3 +1,4 @@
+import { factionBeliefShift, factionSpin } from '@/utils/RumourBias'
 import { Agent } from '@/agent/Agent'
 import {
   ActionType,
@@ -409,7 +410,10 @@ If a claim is marked REQUIRED FIRST SHARE, weave its meaning naturally into your
     if (this.state.rumourMutationKeys.has(mutationKey)) return parent
 
     const multiplier = Math.max(0, this.deps.simManager.getConfig().rumourPropagationMultiplier)
-    const chance = Math.min(0.3, (0.04 + agent.state.personality.creativity * 0.08) * multiplier)
+    // Loyalties give a villager a reason to bend a story: camp against camp, a cult shielding itself, the
+    // church and the anti-cult groups sounding the alarm.
+    const spin = factionSpin(agent.state, this.findAccusedAgent(parent)?.state, parent.text)
+    const chance = Math.min(spin ? 0.5 : 0.3, (0.04 + agent.state.personality.creativity * 0.08) * multiplier + (spin ? 0.18 : 0))
     if (Math.random() > chance) return parent
     this.state.rumourMutationKeys.add(mutationKey)
 
@@ -425,10 +429,10 @@ If a claim is marked REQUIRED FIRST SHARE, weave its meaning naturally into your
       'Some people think there may be an innocent explanation.',
       'The story now says the original account may have exaggerated what happened.',
     ]
-    const escalated = Math.random() < 0.5
+    const escalated = spin ? spin.mode === 'escalate' : Math.random() < 0.5
     const variants = escalated ? escalations : softenings
     const base = parent.text.replace(/[.!?]+$/, '')
-    const addition = variants[Math.floor(Math.random() * variants.length)]
+    const addition = spin ? spin.addition : variants[Math.floor(Math.random() * variants.length)]
     const mutated = this.createRumour(
       `${base}. ${addition}`,
       'mutated',
@@ -444,9 +448,12 @@ If a claim is marked REQUIRED FIRST SHARE, weave its meaning naturally into your
           }
         : {
             kind: 'mutation',
-            description: `${agent.state.name} ${escalated ? 'made a story sound worse' : 'made a story sound less severe'} during a rumour-driven interaction`,
+            description: spin
+              ? `${agent.state.name} ${escalated ? 'made a story sound worse' : 'made a story sound less severe'}, driven by ${spin.motive}`
+              : `${agent.state.name} ${escalated ? 'made a story sound worse' : 'made a story sound less severe'} during a rumour-driven interaction`,
           }
     )
+    if (spin) mutated.spin = { byAgentId: agent.state.id, motive: spin.motive, mode: spin.mode }
     this.registerAgentCreatedRumour(mutated, agent, 'mutated', parent)
     return mutated
   }
@@ -1326,6 +1333,7 @@ If a claim is marked REQUIRED FIRST SHARE, weave its meaning naturally into your
       belief.seeded = true
     }
     this.applyRumourProvenanceBelief(rumour, recipient, belief, forceSeedBelief && !atheistRejectsWhisper)
+    if (!directExperience && !forceSeedBelief) this.applyFactionBias(rumour, recipient, source, belief)
     this.applyGriefForKnownDeath(recipient, rumour, [deliveryEvent.id])
     this.applyKnownRumourCorroboration(recipient, rumour)
     this.applyTargetedRumourReaction(rumour, recipient, belief)
@@ -1338,12 +1346,30 @@ If a claim is marked REQUIRED FIRST SHARE, weave its meaning naturally into your
       description: directExperience
         ? `You personally experienced this recorded attack and formed a fully confident belief that it happened: "${rumour.text}".
 Your private reaction: ${thoughtEvent.description}`
-        : `You heard an unverified rumour from ${sourceContext}: "${rumour.text}". It is said to come from ${provenanceContext}. Current credibility is ${(rumour.credibility * 100).toFixed(0)}%.
+        : `You heard an unverified rumour from ${sourceContext}: "${rumour.text}". It is said to come from ${provenanceContext}. Current credibility is ${(rumour.credibility * 100).toFixed(0)}%.${belief.biasNote ? `\nYour loyalties colour how you take it: ${belief.biasNote}.` : ''}
 Your private reaction: ${thoughtEvent.description}`,
       eventId: deliveryEvent.id,
       rumourId: rumour.id,
       causationIds: [deliveryEvent.id, thoughtEvent.id],
     })
+  }
+
+  // Loyalty leans on belief: a rival camp's scandal is easy to credit, a friend's or a fellow cultist's is not,
+  // and talk of cults lands differently on a cultist, a churchgoer and a member of an anti-cult group.
+  private applyFactionBias(
+    rumour: Rumour,
+    recipient: Agent,
+    source: Agent | undefined,
+    belief: Rumour['beliefs'][number]
+  ): void {
+    if (belief.extreme || belief.seeded) return
+    const subject = this.findAccusedAgent(rumour)
+    if (subject?.state.id === recipient.state.id) return
+    const { delta, note } = factionBeliefShift(recipient.state, source?.state, subject?.state, rumour.text)
+    if (delta === 0) return
+    belief.confidence = Math.max(0, Math.min(1, (belief.confidence ?? rumour.credibility) + delta))
+    belief.biasNote = note
+    this.synchronizeBeliefStance(belief, rumour)
   }
 
   public maybeReactToReportedNonbelief(believer: Agent, rumour: Rumour): void {
