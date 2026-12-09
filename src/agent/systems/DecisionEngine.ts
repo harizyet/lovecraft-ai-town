@@ -94,7 +94,7 @@ export function createDecisionEngineState(): DecisionEngineState {
     sharedLLMRequests: 0,
     autopilotDecisions: 0,
     // vLLM batches concurrent sequences, so a few requests in flight cost far less than
-    // the same requests one after another (measured on the local vLLM host: 7.7 schedules/min at 3 in
+    // the same requests one after another (measured on a local vLLM box: 7.7 schedules/min at 3 in
     // flight, 18/min at 8). Browsers allow 6 connections per host over HTTP/1.1, so 6 is the
     // useful ceiling; the rest of vLLM's slots stay free for other clients. ?llmConcurrency=1 = serial.
     maxSharedLLMRequests: Math.max(1, Math.min(8, Number(new URLSearchParams(window.location.search).get('llmConcurrency')) || 6)),

@@ -131,7 +131,7 @@ const NARRATIVE_SCHEMA = {
 
 // Blocks are positional tuples ["HH:MM", durationMinutes, action, target, emotionalState]:
 // repeating six JSON keys and a reasoning sentence per block made a schedule ~680 output
-// tokens; the tuple form is ~410 for a full day (~12s on the local vLLM host).
+// tokens; the tuple form is ~410 for a full day (~12s on a local vLLM box).
 // The start MUST be an "HH:MM" string. With a bare minute number the 9B model lost track of
 // what the first value meant: 4 of 10 plans began before the requested time (e.g. 01:00 when
 // asked from 06:00) and others left hours-long gaps. Copying the "HH:MM" the prompt gives

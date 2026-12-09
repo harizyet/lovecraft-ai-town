@@ -11,7 +11,7 @@ import { SavesPanel } from '@/rendering/SavesPanel'
 import { AStarPathfinder, doorOf, isClosedBuilding } from '@/utils/AStarPathfinder'
 
 // The browser calls the LLM directly, so the endpoint must be one the browser can
-// reach. The LXC deployment serves this app and proxies /v1/ to the local vLLM host's
+// reach. A typical deployment serves this app and proxies /v1/ to a local
 // vLLM from the same origin (no CORS, vLLM never exposed to the LAN). `?llm=URL`
 // overrides it, e.g. for `npm run dev`.
 const llmEndpoint = new URLSearchParams(window.location.search).get('llm') || window.location.origin
@@ -23,7 +23,7 @@ const config: SimulationConfig = {
   tileSize: 32,
   agentCount: 10,
   llmEndpoint,
-  llmModel: 'local-model', // the model name the local vLLM host's vLLM serves
+  llmModel: 'local-model', // the model name the local vLLM serves
   conversationChanceMultiplier: 2,
   rumourPropagationMultiplier: 2,
   inventedRumourProbability: 0.01,
