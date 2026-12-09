@@ -211,7 +211,7 @@ references to the other eleven systems.
 ```
 Map:        60 x 40 tiles, 32px per tile
 Agents:     10
-LLM:        the page's origin (or ?llm=URL), model "local-model"
+LLM:        the page's origin (or ?llm=URL), model from the server's /v1/models (or ?model=NAME)
 Memory:     25-event buffer, compacted at each day boundary
 Tick rate:  16ms (~60 FPS)
 ```

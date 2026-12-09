@@ -23,7 +23,7 @@ const config: SimulationConfig = {
   tileSize: 32,
   agentCount: 10,
   llmEndpoint,
-  llmModel: 'local-model', // the model name the local vLLM serves
+  llmModel: new URLSearchParams(window.location.search).get('model') || '', // empty: ask the server which model it serves (see resolveModel)
   conversationChanceMultiplier: 2,
   rumourPropagationMultiplier: 2,
   inventedRumourProbability: 0.01,
@@ -38,7 +38,23 @@ if (new URLSearchParams(window.location.search).get('diag') === '1') {
   void boot()
 }
 
+// With no `?model=`, use whichever model the OpenAI-compatible server reports at /v1/models.
+async function resolveModel(): Promise<void> {
+  if (config.llmModel) return
+  try {
+    const res = await fetch(`${config.llmEndpoint.replace(/\/+$/, '')}/v1/models`)
+    const id = (await res.json())?.data?.[0]?.id
+    if (typeof id === 'string' && id) {
+      config.llmModel = id
+      return
+    }
+  } catch { /* fall through */ }
+  config.llmModel = 'default'
+  console.warn('[LLM] Could not read the model name from /v1/models; using "default". Pass ?model=NAME to set it.')
+}
+
 async function boot(): Promise<void> {
+  await resolveModel()
   // The village comes from browser storage, as always, unless a save was just chosen from Options → Load.
   let saved: Record<string, unknown> | null = null
   let pending: { id: string; run: string } | null = null

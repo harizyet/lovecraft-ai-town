@@ -167,6 +167,7 @@ npm run server        # = bash server/run.sh; creates server/.venv on first run,
 | Parameter | Effect |
 |-----------|--------|
 | `?llm=URL` | LLM endpoint (default: the page's own origin) |
+| `?model=NAME` | LLM model name (default: the first model the server lists at `/v1/models`) |
 | `?api=URL` | Save service base URL (default: the page's own origin, `/api`) |
 | `?renderer=2d` / `3d` | Force the Phaser 2D or the Three.js 3D renderer (overrides the choice saved from the Options screen) |
 | `?biome=river\|lake\|river_lake\|marsh` | Force the world's water biome |
@@ -186,7 +187,7 @@ Modify config parameters in [src/main.ts](./src/main.ts):
 | Setting | Default / Value | Description |
 |---------|-----------------|-------------|
 | `llmEndpoint` | the page's origin (or `?llm=`) | LLM server base URL (OpenAI-compatible `/v1`) |
-| `llmModel` | `'local-model'` | LLM model identifier as served |
+| `llmModel` | the server's first model (from `/v1/models`), or `?model=NAME` | LLM model identifier as served |
 | `agentCount` | `10` | Number of living agents initialized |
 | `mapWidth` / `mapHeight` | `60` / `40` | Grid tile dimensions |
 | `tileSize` | `32` | Grid size in pixels (2D renderer) |
