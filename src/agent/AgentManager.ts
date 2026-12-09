@@ -1,3 +1,4 @@
+import { MS_PER_GAME_HOUR } from './WorldConditions'
 import { Agent } from '@/agent/Agent'
 import { World } from '@/world/World'
 import { SimulationManager } from '@/simulation/SimulationManager'
@@ -795,6 +796,12 @@ export class AgentManager {
         active.sleepStartedAt !== undefined &&
         (agent.state.path.length === 0 || agent.state.pathIndex >= agent.state.path.length)
       if (sleepingAtDestination) agent.sleep(deltaMs)
+      else if (active?.stormDash && this.simManager.getWeather().condition === 'storm' && this.scheduleSystem.isAgentOutdoors(agent)) {
+        // running home through the storm: a small chance each outdoor hour of a fall or a chill, never fatal
+        if (Math.random() < (deltaMs / MS_PER_GAME_HOUR) * 0.35) {
+          agent.state.health = Math.max(1, agent.state.health - (3 + Math.random() * 5))
+        }
+      } else if (active?.stormSleep && this.simManager.getWeather().condition === 'storm') agent.sleep(deltaMs, 0.45)
     }
     for (const agent of this.agents) {
       const partnerId = agent.getConversationPartnerId()

@@ -40,6 +40,11 @@ export type ActiveBlockEntry = {
   // Sheltering from a storm: the block holds until the storm has passed, instead of ending the moment the
   // villager reaches the shelter (which sent them straight back out into it).
   stormShelter?: boolean
+  // The hold was meant to be a night's sleep: they doze where they are, badly, until the storm lets them go home.
+  stormSleep?: boolean
+  // A bold villager running home through the storm to sleep: the storm shelter rule leaves them alone, and the
+  // weather costs them a little health on the way (see AgentManager).
+  stormDash?: boolean
   investigationInterviewStarted?: boolean
   investigationIntervieweeId?: string
   sleepStartedAt?: number

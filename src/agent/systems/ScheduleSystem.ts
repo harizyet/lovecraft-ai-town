@@ -149,6 +149,67 @@ export class ScheduleSystem {
     fallback = false,
     propheticTask?: PropheticTask
   ): void {
+    // A villager holed up from a storm stays put: a fresh plan (go home and sleep, go to work, a decision that
+    // arrived late) would walk them out into it, where enforceWeatherSafety sends them straight back in, and
+    // they swap between afraid and tired at the door until the storm passes. Drop the plan; the hold stays.
+    const held = this.state.activeBlocks.get(agent.state.id)
+    // The bold would rather run home through it than doze at work: low caution, sound in body and mind.
+    const stormNow = this.deps.simManager.getWeather().condition === 'storm'
+    const dashing =
+      stormNow &&
+      action.action === 'sleep' &&
+      !agent.isInsane() &&
+      agent.state.personality.caution < 0.3 &&
+      agent.state.health >= 50 &&
+      agent.state.sanity >= 40 &&
+      this.deps.findBuildingOfType(agent, 'home') !== null &&
+      Math.random() < 0.75
+    if (
+      !dashing &&
+      held?.stormShelter &&
+      action.action !== 'attack' &&
+      !agent.isInsane() &&
+      agent.state.madness?.kind !== 'homicidal' &&
+      this.deps.simManager.getWeather().condition === 'storm' &&
+      !this.isAgentOutdoors(agent)
+    ) {
+      return
+    }
+    // Caught at work (or anywhere else indoors) when the plan says "go home to sleep" or "go to X" in the middle
+    // of a storm: leaving would be undone at once by enforceWeatherSafety, so they would step out, be turned
+    // back at the door, and repeat. Hold them where they are instead, and let the plan resume after the storm.
+    if (
+      !dashing &&
+      !held &&
+      action.action !== 'attack' &&
+      action.action !== 'flee' &&
+      !agent.isInsane() &&
+      agent.state.madness?.kind !== 'homicidal' &&
+      this.deps.simManager.getWeather().condition === 'storm' &&
+      !this.isAgentOutdoors(agent)
+    ) {
+      const here = this.deps.world.getBuildingAt(Math.round(agent.state.position.x), Math.round(agent.state.position.y))
+      const targetsElsewhere = action.target
+        ? Array.from(this.deps.world.buildings.values()).some((b) => b.name === action.target && b.id !== here?.id)
+        : false
+      if (action.action === 'sleep' || targetsElsewhere) {
+        this.state.activeBlocks.delete(agent.state.id)
+        this.startBlock(agent, {
+          action: 'idle',
+          target: null,
+          reasoning: `Waiting out the storm at ${here?.name ?? 'shelter'} before going on`,
+          dialogue: '',
+          emotionalState: 'afraid',
+          durationMinutes: 30,
+        })
+        const hold = this.state.activeBlocks.get(agent.state.id)
+        if (hold) {
+          hold.stormShelter = true
+          if (action.action === 'sleep') hold.stormSleep = true
+        }
+        return
+      }
+    }
     const victim = agent.state.madness?.kind === 'homicidal' ? this.deps.madnessAttackTarget(agent) : null
     if (victim) {
       action.action = 'attack'
@@ -303,6 +364,7 @@ export class ScheduleSystem {
       rumourId: action.action === 'investigate' ? rumourId : undefined,
       fallback,
       propheticTask,
+      stormDash: dashing || undefined,
     })
     if (action.action === 'summon') this.deps.gatherCultForSummoning(agent, action)
   }
@@ -395,6 +457,18 @@ export class ScheduleSystem {
       // back in, and so on without end.
       if (active.stormShelter && this.deps.simManager.getWeather().condition === 'storm') {
         active.endsAt = Math.max(active.endsAt, now + 10)
+        continue
+      }
+      // The storm has passed: a night's sleep that was only dozed in place carries on at home.
+      if (active.stormSleep && agent.state.needs.energy < 90) {
+        this.startBlock(agent, {
+          action: 'sleep',
+          target: null,
+          reasoning: 'The storm has passed: going home to sleep properly',
+          dialogue: '',
+          emotionalState: 'tired',
+          durationMinutes: 120,
+        })
         continue
       }
       if (now < active.endsAt && !movementFinished) continue
@@ -668,6 +742,7 @@ export class ScheduleSystem {
       const agent = this.deps.getAgents().find((candidate) => candidate.state.id === agentId)
       if (!agent?.state.alive || agent.state.demon) continue
       if (!this.isAgentOutdoors(agent)) continue
+      if (active.stormDash) continue
       const shelter = this.findNearestIndoorShelter(agent)
       if (!shelter || active.action.target === shelter.name) continue
       this.startBlock(agent, {

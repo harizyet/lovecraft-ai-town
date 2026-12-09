@@ -476,14 +476,19 @@ export class Agent {
     this.state.emotionalState = EmotionalState.NEUTRAL
   }
 
-  public sleep(deltaMs: number): void {
+  // `quality` below 1 is sleep away from home (a storm keeping them at work): energy comes back slower, the
+  // body does not mend, and the broken rest wears on the mind.
+  public sleep(deltaMs: number, quality = 1): void {
     if (!this.state.alive) return
     const recoveryRate = 0.0002
     this.state.needs.energy = Math.min(
       100,
-      this.state.needs.energy + deltaMs * recoveryRate
+      this.state.needs.energy + deltaMs * recoveryRate * quality
     )
-    this.heal(deltaMs * 0.000005)
+    if (quality >= 1) this.heal(deltaMs * 0.000005)
+    else if (!this.state.permanentInsanity) {
+      this.state.sanity = Math.max(Math.min(this.state.sanity, 25), this.state.sanity - (deltaMs / MS_PER_GAME_HOUR) * 0.8)
+    }
     this.state.emotionalState = this.state.needs.energy >= 90
       ? EmotionalState.NEUTRAL
       : EmotionalState.TIRED
