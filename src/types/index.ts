@@ -342,6 +342,8 @@ export interface RumourBelief {
   seeded?: boolean
   authored?: boolean
   perceivedSource?: string
+  // how their camp, cult or church leaned on this belief when they first heard it (see utils/RumourBias.ts)
+  biasNote?: string
   selfTargeted?: boolean
   selfBeliefConsensusChecked?: boolean
   selfBeliefFromConsensus?: boolean
@@ -564,6 +566,8 @@ export interface Rumour {
   groundTruth?: boolean
   courtEligible?: boolean
   parentRumourId?: string
+  // set when a villager bent the story to suit their loyalties rather than by chance
+  spin?: { byAgentId: string; motive: string; mode: 'escalate' | 'soften' }
   provenance: RumourProvenance
   sourceAgentId?: string
   sourceEventId?: string
