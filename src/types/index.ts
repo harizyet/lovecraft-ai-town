@@ -442,6 +442,22 @@ export interface ResolutionCourtSession {
 
 export type PoliticalCampId = 'gentry' | 'commons'
 
+// Who the villagers are, for the social life of a 1920s New England town (see utils/Society.ts).
+export type Ancestry = 'yankee' | 'irish' | 'french_canadian' | 'italian' | 'black' | 'jewish' | 'native'
+export type Orientation = 'straight' | 'same_sex' | 'both'
+// What the villager holds to, 0..1: how much they disapprove of adultery and same-sex couples (propriety),
+// and how much they distrust people of a different background (prejudice).
+export interface SocialAttitudes {
+  propriety: number
+  prejudice: number
+}
+// What a romance rumour is about.
+export interface RomanceFlags {
+  adultery: boolean
+  sameSex: boolean
+  crossAncestry: boolean
+}
+
 export interface PoliticalCamp {
   id: PoliticalCampId
   name: string
@@ -568,6 +584,8 @@ export interface Rumour {
   parentRumourId?: string
   // set when a villager bent the story to suit their loyalties rather than by chance
   spin?: { byAgentId: string; motive: string; mode: 'escalate' | 'soften' }
+  // set on gossip about a couple, so loyalties and morals can judge it
+  romance?: { aId: string; bId: string } & RomanceFlags
   provenance: RumourProvenance
   sourceAgentId?: string
   sourceEventId?: string
@@ -750,6 +768,12 @@ export interface AgentState {
   reputation: number
   wealth: number
   politicalCamp?: PoliticalCamp
+  ancestry?: Ancestry
+  orientation?: Orientation // private: only ever shown in the debug overlay
+  attitudes?: SocialAttitudes
+  marriedTo?: string
+  // a courtship (public) or a secret attachment; an affair is a secret lover while married to someone else
+  lover?: { partnerId: string; sinceMinute: number; secret: boolean; exposed?: boolean }
   beliefSystem: AgentBeliefSystem
   religiousStanceRevealed?: boolean
   cult?: {

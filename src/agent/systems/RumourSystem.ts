@@ -1,4 +1,5 @@
 import { factionBeliefShift, factionSpin } from '@/utils/RumourBias'
+import { condemnation, exposureOf, scandalsAbout } from '@/utils/Society'
 import { Agent } from '@/agent/Agent'
 import {
   ActionType,
@@ -412,7 +413,7 @@ If a claim is marked REQUIRED FIRST SHARE, weave its meaning naturally into your
     const multiplier = Math.max(0, this.deps.simManager.getConfig().rumourPropagationMultiplier)
     // Loyalties give a villager a reason to bend a story: camp against camp, a cult shielding itself, the
     // church and the anti-cult groups sounding the alarm.
-    const spin = factionSpin(agent.state, this.findAccusedAgent(parent)?.state, parent.text)
+    const spin = factionSpin(agent.state, this.findAccusedAgent(parent)?.state, parent.text, parent.romance)
     const chance = Math.min(spin ? 0.5 : 0.3, (0.04 + agent.state.personality.creativity * 0.08) * multiplier + (spin ? 0.18 : 0))
     if (Math.random() > chance) return parent
     this.state.rumourMutationKeys.add(mutationKey)
@@ -454,6 +455,7 @@ If a claim is marked REQUIRED FIRST SHARE, weave its meaning naturally into your
           }
     )
     if (spin) mutated.spin = { byAgentId: agent.state.id, motive: spin.motive, mode: spin.mode }
+    if (parent.romance) mutated.romance = parent.romance
     this.registerAgentCreatedRumour(mutated, agent, 'mutated', parent)
     return mutated
   }
@@ -1333,7 +1335,13 @@ If a claim is marked REQUIRED FIRST SHARE, weave its meaning naturally into your
       belief.seeded = true
     }
     this.applyRumourProvenanceBelief(rumour, recipient, belief, forceSeedBelief && !atheistRejectsWhisper)
-    if (!directExperience && !forceSeedBelief) this.applyFactionBias(rumour, recipient, source, belief)
+    if (!directExperience && !forceSeedBelief) {
+      this.applyFactionBias(rumour, recipient, source, belief)
+      if (rumour.romance) {
+        this.deps.judgeRomanceRumour(rumour, recipient, belief)
+        this.synchronizeBeliefStance(belief, rumour)
+      }
+    }
     this.applyGriefForKnownDeath(recipient, rumour, [deliveryEvent.id])
     this.applyKnownRumourCorroboration(recipient, rumour)
     this.applyTargetedRumourReaction(rumour, recipient, belief)
@@ -1365,7 +1373,19 @@ Your private reaction: ${thoughtEvent.description}`,
     if (belief.extreme || belief.seeded) return
     const subject = this.findAccusedAgent(rumour)
     if (subject?.state.id === recipient.state.id) return
-    const { delta, note } = factionBeliefShift(recipient.state, source?.state, subject?.state, rumour.text)
+    const exposure = exposureOf(subject?.state.ancestry, this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon).map((a) => a.state))
+    let { delta, note } = factionBeliefShift(recipient.state, source?.state, subject?.state, rumour.text, exposure)
+    // a villager already thought ill of over talk about their private life is easier to believe ill of
+    if (subject && !rumour.romance) {
+      let stain = 0
+      for (const flags of scandalsAbout(this.deps.rumours.values(), subject.state.id, recipient.state.id)) {
+        stain = Math.max(stain, condemnation(recipient.state, flags, exposure).level)
+      }
+      if (stain > 0.45) {
+        delta += stain * 0.1
+        note = [note, 'you already think poorly of them over the talk about their private life'].filter(Boolean).join('; ')
+      }
+    }
     if (delta === 0) return
     belief.confidence = Math.max(0, Math.min(1, (belief.confidence ?? rumour.credibility) + delta))
     belief.biasNote = note

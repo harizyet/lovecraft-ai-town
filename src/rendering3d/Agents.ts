@@ -13,6 +13,16 @@ import { genderOf } from '@/utils/Gender'
 
 export const COAT_COLORS = [0x6b3a3a, 0x3a5a5a, 0x3a4f6b, 0x4f5f43, 0x8a7440, 0x6b4a5a, 0x3f4f7a, 0x4a3a6b]
 export const SKIN = [0xe0b894, 0xd1a07a, 0xb98760, 0x8d5f3f, 0xf0cfb0]
+// A villager's skin tone follows their ancestry; within it, the name's hash picks the shade.
+const SKIN_BY_ANCESTRY: Record<string, number[]> = {
+  black: [0x8d5f3f, 0x6e4630, 0x5a3825, 0x7a5236],
+  native: [0xb98760, 0xa5744f, 0xc08f66],
+  italian: [0xd1a07a, 0xc99a7a, 0xe0b894],
+}
+export function skinFor(ancestry: string | undefined, h: number): number {
+  const palette = (ancestry && SKIN_BY_ANCESTRY[ancestry]) || SKIN
+  return palette[h % palette.length]
+}
 export const HAIR = [0x1d1612, 0x3a2a1c, 0x5a4026, 0x8a6a3a, 0x7a7a78, 0x2a1d14]
 
 export const EMOTION_COLORS: Record<EmotionalState, number> = {
@@ -182,7 +192,7 @@ export class AgentView {
     let coatColor = outfit.coat ?? COAT_COLORS[h % COAT_COLORS.length]
     // salt-stained and damp: the coat takes on the sea's colour as the change goes on
     if (agent.transformation) coatColor = new THREE.Color(coatColor).lerp(new THREE.Color(0x4d8a7a), 0.18 * agent.transformation.stage).getHex()
-    const skin = mat(SKIN[(h >>> 3) % SKIN.length])
+    const skin = mat(skinFor(agent.ancestry, h >>> 3))
     // the tide's change: the skin goes cold and green-grey, a little more at each stage
     if (agent.transformation) skin.color.lerp(new THREE.Color(0x5f9a86), 0.35 + agent.transformation.stage * 0.2)
     // women wear a skirt to mid-calf over dark stockings; men wear trousers
@@ -938,7 +948,7 @@ export class AgentsLayer {
       corpse.rotation.y = (h % 7) * 0.5
       corpse.position.y = 0.16
       corpse.castShadow = true
-      const head = sphere(0.1, mat(SKIN[h % SKIN.length]), 0.38, 0.14, 0, 1)
+      const head = sphere(0.1, mat(skinFor(agent.ancestry, h)), 0.38, 0.14, 0, 1)
       head.rotation.y = corpse.rotation.y
       const blood = new THREE.Mesh(this.bloodGeo, this.bloodMat)
       blood.rotation.x = -Math.PI / 2

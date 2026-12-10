@@ -69,6 +69,7 @@ export class NewsDesk {
       case 'death': this.pendingDeaths.push({ event, minute: this.deps.getAbsoluteMinute() }); break
       case 'cult_mob': this.mobFormed(event); break
       case 'attack': if (event.outcome === 'death' && event.targetId) this.killings.set(event.targetId, { killerId: event.agentId, sacrifice: Boolean((event.worldStateDelta as { cultSacrifice?: boolean } | undefined)?.cultSacrifice), eventId: event.id }); break
+      case 'wedding': this.note(event.description.replace(/agent_\d+/g, (id) => this.agent(id)?.state.name ?? 'someone')); break
       case 'court_resolution': this.verdict(event); break
       case 'policy_resolution': this.council(event); break
       case 'world_event': if (event.outcome?.endsWith('_ended')) this.eventEnded(event); break

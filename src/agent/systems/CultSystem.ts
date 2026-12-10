@@ -19,6 +19,7 @@ import {
   isJob,
 } from '@/types'
 import { isCultRelatedRumour } from '@/utils/RumourRules'
+import { conversionLean, exposureOf, scandalsAbout } from '@/utils/Society'
 import { PropheticTask } from '@/ai/AIProvider'
 import { SystemDeps } from './SystemDeps'
 import { RawSchemeProposal, validateSchemeProposal } from './SchemeValidator'
@@ -1078,10 +1079,11 @@ export class CultSystem {
     const blessingMultiplier = this.getConversionBlessingMultiplier(prophet, target)
     const politicalResistance = this.deps.hasOpposingPoliticalCamps(prophet, target)
     const isChristian = target.state.cult?.id.startsWith('cult_christian_')
+    const lean = this.conversionLeanFor(target, prophet)
     const chance = Math.max(0.1, Math.min(0.9, blessingMultiplier * (
       0.2 + prophet.state.personality.friendliness * 0.2 + prophet.state.beliefSystem.faith / 250 +
       target.state.personality.curiosity * 0.2 + relationship / 500 - target.state.personality.caution * 0.2 +
-      sharedDeityConfidence / 250 - (politicalResistance ? 0.15 : 0) - (isChristian ? 0.2 : 0)
+      sharedDeityConfidence / 250 - (politicalResistance ? 0.15 : 0) - (isChristian ? 0.2 : 0) + lean
     )))
     const joined = Math.random() < chance
     const formerCult = target.state.cult
@@ -2015,10 +2017,11 @@ export class CultSystem {
       const sharedDeityConfidence = this.getSharedDeityConversionConfidence(preacher, listener)
       const blessingMultiplier = this.getConversionBlessingMultiplier(preacher, listener)
       const politicalResistance = this.deps.hasOpposingPoliticalCamps(preacher, listener)
+      const lean = this.conversionLeanFor(listener, preacher)
       const baseInfluence = Math.max(5, Math.round(blessingMultiplier * influenceScale * (
         12 + preacher.state.personality.friendliness * 8 + preacher.state.beliefSystem.faith / 10 +
         listener.state.personality.curiosity * 8 - listener.state.personality.caution * 8 +
-        sharedDeityConfidence / 5 - (politicalResistance ? 7 : 0)
+        sharedDeityConfidence / 5 - (politicalResistance ? 7 : 0) + lean * 40
       )))
       const isChristian = formerCult?.id.startsWith('cult_christian_')
       const influence = isChristian ? Math.max(1, Math.round(baseInfluence * 0.5)) : baseInfluence
@@ -2569,6 +2572,18 @@ export class CultSystem {
       description: 'A witnessed moment of suspicious behavior',
     })
     this.deps.registerAgentCreatedRumour(rumour, witness, 'invented')
+  }
+
+  // How the town's treatment of the target, and their own morals and prejudices, tilt their chance of joining
+  // (see Society.conversionLean): the shunned and those with a life to hide are more open; moralists and those
+  // who distrust the preacher's kind are less.
+  private conversionLeanFor(target: Agent, preacher: Agent): number {
+    const living = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon).map((a) => a.state)
+    return conversionLean(target.state, preacher.state, {
+      targetScandals: scandalsAbout(this.deps.rumours.values(), target.state.id).length,
+      preacherScandals: scandalsAbout(this.deps.rumours.values(), preacher.state.id, target.state.id),
+      exposure: exposureOf(preacher.state.ancestry, living),
+    })
   }
 
   private computeSchemeIntensity(leader: Agent, scheme: CultScheme): number {

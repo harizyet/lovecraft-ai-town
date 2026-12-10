@@ -28,6 +28,7 @@ import { StorySystem, createStoryState } from '@/agent/systems/StorySystem'
 import { PoliticalSystem, createPoliticalState } from '@/agent/systems/PoliticalSystem'
 import { JusticeSystem, createCourtState } from '@/agent/systems/JusticeSystem'
 import { RumourSystem, createRumourState } from '@/agent/systems/RumourSystem'
+import { RomanceSystem } from '@/agent/systems/RomanceSystem'
 import { ReligionSystem, createReligionState } from '@/agent/systems/ReligionSystem'
 import { CultSystem, createCultState } from '@/agent/systems/CultSystem'
 import { MadnessSystem } from './systems/MadnessSystem'
@@ -53,6 +54,7 @@ export class AgentManager {
   private madnessSystem!: MadnessSystem
   private narrativeSystem!: NarrativeSystem
   private newsDesk!: NewsDesk
+  private romanceSystem!: RomanceSystem
   private socialSystem!: SocialSystem
   private scheduleSystem!: ScheduleSystem
   private decisionEngine!: DecisionEngine
@@ -180,6 +182,7 @@ export class AgentManager {
       deliverRumour: (rumour, recipient, sourceAgentId, causationIds, forceSeedBelief, directExperience) =>
         this.rumourSystem.deliverRumour(rumour, recipient, sourceAgentId, causationIds, forceSeedBelief, directExperience),
       getInvestigationAuthority: (agent, rumour) => this.rumourSystem.getInvestigationAuthority(agent, rumour),
+      judgeRomanceRumour: (rumour, hearer, belief) => this.romanceSystem.judge(rumour, hearer, belief),
       createRumour: (text, origin, sourceAgentId, sourceEventId, credibility, parentRumourId, provenance) =>
         this.rumourSystem.createRumour(text, origin, sourceAgentId, sourceEventId, credibility, parentRumourId, provenance),
       registerAgentCreatedRumour: (rumour, agent, kind, parent) =>
@@ -327,6 +330,7 @@ export class AgentManager {
     this.justiceSystem = new JusticeSystem(deps, createCourtState())
     this.politicalSystem = new PoliticalSystem(deps, createPoliticalState())
     this.rumourSystem = new RumourSystem(deps, createRumourState())
+    this.romanceSystem = new RomanceSystem(deps)
     this.religionSystem = new ReligionSystem(deps, createReligionState())
     this.narrativeSystem = new NarrativeSystem(deps, createNarrativeState(), this.politicalSystem, this.rumourSystem)
     this.newsDesk = new NewsDesk(deps, (kind) => this.narrativeSystem.publicFacts(kind))
@@ -824,6 +828,7 @@ export class AgentManager {
     this.madnessSystem.update()
     this.narrativeSystem.update()
     this.newsDesk.checkRumours(this.getAbsoluteMinute())
+    this.romanceSystem.advance(this.getAbsoluteMinute())
     this.newsDesk.dailyNotices(this.simManager.getDayNight().day, this.simManager.getDayNight().hour)
     this.newsDesk.eveningDigest(this.simManager.getDayNight().day, this.simManager.getDayNight().hour)
     this.religionSystem.repairInvalidPropheticSacrifices()

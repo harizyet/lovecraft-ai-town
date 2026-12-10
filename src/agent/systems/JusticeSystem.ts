@@ -1,6 +1,7 @@
 import { Agent } from '@/agent/Agent'
 import { ActionType, BuildingType, CourtVote, Rumour, SimulationEvent } from '@/types'
 import { isCourtEligibleRumour, isCultRelatedRumour } from '@/utils/RumourRules'
+import { courtLean, effectiveStance, exposureOf, scandalsAbout } from '@/utils/Society'
 import { SystemDeps } from './SystemDeps'
 
 export interface CourtState {
@@ -441,7 +442,11 @@ export class JusticeSystem {
               ? ` ${accused.state.name} is a ${accused.state.beliefSystem.religiousStance}; your cult loyalty may make you favor execution when you believe the court's accusations justify punishment.`
               : ''}`
       : ''
-    const prompt = `Accused: ${accused.state.name}\nRelated accusations:\n${combinedClaims}\nYour beliefs about each claim:\n${beliefSummary}\nYour relationship with the accused: ${voter.state.relationships.find((relationship) => relationship.agentId === accused.state.id)?.type ?? 'none'}${cultContext}\nStatements already made:\n${priorStatements || 'None yet.'}\nConsider the related claims together. Your vote must be consistent with your stated beliefs: a fixed or confident believer should not absolve merely because a claim remains unverified, while a denier should not punish the accused for that claim. Reserve execution for exceptionally grave and credible danger. Give your own concise public statement, then vote.`
+    const leaning = this.leanFor(voter, accused)
+    const leanContext = leaning.notes.length
+      ? `\nYour private leanings (they colour your judgment, whether or not you admit it): ${leaning.notes.join('; ')}. Do not voice them as insults; let them show in how readily you credit the accusations.`
+      : ''
+    const prompt = `Accused: ${accused.state.name}\nRelated accusations:\n${combinedClaims}\nYour beliefs about each claim:\n${beliefSummary}\nYour relationship with the accused: ${voter.state.relationships.find((relationship) => relationship.agentId === accused.state.id)?.type ?? 'none'}${cultContext}${leanContext}\nStatements already made:\n${priorStatements || 'None yet.'}\nConsider the related claims together. Your vote must be consistent with your stated beliefs: a fixed or confident believer should not absolve merely because a claim remains unverified, while a denier should not punish the accused for that claim. Reserve execution for exceptionally grave and credible danger. Give your own concise public statement, then vote.`
     if (!this.deps.aiProvider?.isAvailable()) {
       this.recordCourtVote(
         court,
@@ -467,7 +472,7 @@ export class JusticeSystem {
         result = this.buildFallbackCourtVote(voter, accused, courtRumours)
       }
       result = this.deps.applyCultCourtInfluence(voter, accused, court, result)
-      result = this.enforceBeliefConsistentCourtVote(voter, courtRumours, result)
+      result = this.enforceBeliefConsistentCourtVote(voter, accused, courtRumours, result)
       const reasoning = result.reasoning.trim() || 'the available evidence and my beliefs support this outcome'
       const originalStatement = this.isWeakCourtStatement(result.statement)
         ? ''
@@ -497,6 +502,16 @@ export class JusticeSystem {
     return cleaned.length < 20 || /nothing (further|more) to (add|say)|no comment|decline to (comment|answer)/i.test(cleaned)
   }
 
+  // How this juror's prejudices and morals tilt them against or for the accused (see Society.courtLean).
+  private leanFor(voter: Agent, accused: Agent): { lean: number; notes: string[] } {
+    const living = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon).map((a) => a.state)
+    return courtLean(voter.state, accused.state, {
+      regard: voter.state.relationships.find((r) => r.agentId === accused.state.id)?.strength ?? 0,
+      scandals: scandalsAbout(this.deps.rumours.values(), accused.state.id, voter.state.id),
+      exposure: exposureOf(accused.state.ancestry, living),
+    })
+  }
+
   // Cult members follow their bloc's directed vote regardless of personal
   // belief (see applyCultCourtInfluence), so this only constrains voters
   // outside any cult: an undecided or disbelieving voter should not be able
@@ -504,12 +519,14 @@ export class JusticeSystem {
   // high-confidence belief in a grave claim rather than a nominal LLM choice.
   private enforceBeliefConsistentCourtVote(
     voter: Agent,
+    accused: Agent,
     claims: Rumour[],
     vote: Omit<CourtVote, 'agentId'>
   ): Omit<CourtVote, 'agentId'> {
     if (voter.state.cult || vote.choice === 'absolve') return vote
+    const lean = this.leanFor(voter, accused).lean
     const beliefs = claims.map((claim) => claim.beliefs.find((belief) => belief.agentId === voter.state.id))
-    const believedClaims = claims.filter((_claim, index) => beliefs[index]?.stance === 'believer')
+    const believedClaims = claims.filter((_claim, index) => effectiveStance(beliefs[index], lean) === 'believer')
     if (believedClaims.length === 0) {
       return {
         ...vote,
@@ -520,7 +537,7 @@ export class JusticeSystem {
     }
     if (vote.choice === 'execute') {
       const strongestConfidence = Math.max(0, ...beliefs.map((belief) =>
-        belief?.stance === 'believer' ? belief.confidence ?? (belief.extreme || belief.seeded ? 1 : 0.8) : 0
+        effectiveStance(belief, lean) === 'believer' ? Math.min(1, (belief?.confidence ?? (belief?.extreme || belief?.seeded ? 1 : 0.8)) + (belief?.extreme || belief?.seeded ? 0 : lean)) : 0
       ))
       const graveClaim = believedClaims.some((claim) => isCourtEligibleRumour(claim))
       if (!graveClaim || strongestConfidence < 0.85) {
@@ -544,14 +561,15 @@ export class JusticeSystem {
   }
 
   private buildFallbackCourtVote(voter: Agent, accused: Agent, claims: Rumour[]): Omit<CourtVote, 'agentId'> {
+    const lean = this.leanFor(voter, accused).lean
     const beliefs = claims.map((claim) => claim.beliefs.find((belief) => belief.agentId === voter.state.id))
-    const believedClaims = claims.filter((_claim, index) => beliefs[index]?.stance === 'believer')
+    const believedClaims = claims.filter((_claim, index) => effectiveStance(beliefs[index], lean) === 'believer')
     const verifiedBelief = claims.some((claim, index) =>
-      claim.status === 'verified' && beliefs[index]?.stance === 'believer'
+      claim.status === 'verified' && effectiveStance(beliefs[index], lean) === 'believer'
     )
     const strongestConfidence = Math.max(0, ...beliefs.map((belief) =>
-      belief?.stance === 'believer'
-        ? belief.confidence ?? (belief.extreme || belief.seeded ? 1 : 0.8)
+      effectiveStance(belief, lean) === 'believer'
+        ? Math.min(1, (belief?.confidence ?? (belief?.extreme || belief?.seeded ? 1 : 0.8)) + (belief?.extreme || belief?.seeded ? 0 : lean))
         : 0
     ))
     const graveClaim = believedClaims.some((claim) => isCourtEligibleRumour(claim))
