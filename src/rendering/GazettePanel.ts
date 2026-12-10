@@ -7,7 +7,7 @@ import { CHRONICLE_ILLUSTRATION_EVENT, chronicleImages } from './ChronicleImages
 
 const esc = (v: string): string => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;')
 
-const KICKER: Record<string, string> = { news: 'Local News', tabloid: 'Unconfirmed', obituary: 'Deaths', notices: 'Notices' }
+const KICKER: Record<string, string> = { news: 'Local News', digest: 'The Day\'s Talk', tabloid: 'Unconfirmed', obituary: 'Deaths', notices: 'Notices' }
 
 export class GazettePanel {
   private container: HTMLDivElement
@@ -88,7 +88,7 @@ export class GazettePanel {
 
   // front-page order: news first, then tabloid, obituaries, notices last
   private weight(m: StoryMoment): number {
-    return ({ news: 0, tabloid: 1, obituary: 2, notices: 3 } as Record<string, number>)[m.format ?? 'news'] ?? 4
+    return ({ news: 0, digest: 1, tabloid: 2, obituary: 3, notices: 4 } as Record<string, number>)[m.format ?? 'news'] ?? 4
   }
 
   private renderArticle(m: StoryMoment, lead: boolean): string {

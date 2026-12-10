@@ -463,13 +463,13 @@ export class StorySystem {
     moment.status = 'ready'
     this.logStoryMomentEvent(moment, agentId, 'ready', `Gazette ${format}: "${moment.headline}"`)
     chronicleImages.announce(moment.id)
-    if (format !== 'notices') await this.illustrate(moment, facts, agentId)
+    if (format !== 'notices' && format !== 'digest') await this.illustrate(moment, facts, agentId)
   }
 
   // The paper still comes out when the model does not: plain, factual and short.
   private plainArticle(moment: StoryMoment, facts: string): { headline: string; deck: string; byline: string; paragraphs: string[]; pullQuote: string } {
     const lines = facts.split('\n').map((l) => l.trim()).filter(Boolean)
-    const label: Record<ArticleFormat, string> = { news: 'From the Parish', tabloid: 'The Talk of the Town', obituary: 'Obituary', notices: 'Notices and Advertisements' }
+    const label: Record<ArticleFormat, string> = { news: 'From the Parish', tabloid: 'The Talk of the Town', obituary: 'Obituary', notices: 'Notices and Advertisements', digest: 'The Day\'s Talk' }
     const format = moment.format as ArticleFormat
     return {
       headline: format === 'obituary' ? moment.title : label[format] === moment.title ? label[format] : moment.title,

@@ -20,6 +20,12 @@ export class NewsDesk {
   private lastNoticesDay = 0
   private lastTabloidDay = 0
   private lastRumourCheck = -1
+  private lastDigestDay = 0
+  // What the village heard of, by day, for the evening column; and how widely each rumour had spread when the
+  // last column was written, so the next one can say what has moved since.
+  private dayItems: { day: number; text: string }[] = []
+  private reachAtDigest = new Map<string, number>()
+  private seenRumours = new Map<string, number>()
   // What the desk has seen of killings, so that a death is reported as what it was (a murder, or a mob's work)
   // and not by the bare id the combat code leaves on the death record.
   private mobs = new Map<string, { cultName: string; members: string[]; at: number }>()
@@ -33,6 +39,10 @@ export class NewsDesk {
       tabloidRumours: Array.from(this.tabloidRumours),
       lastNoticesDay: this.lastNoticesDay,
       lastTabloidDay: this.lastTabloidDay,
+      lastDigestDay: this.lastDigestDay,
+      dayItems: this.dayItems,
+      reachAtDigest: Array.from(this.reachAtDigest.entries()),
+      seenRumours: Array.from(this.seenRumours.entries()),
       mobs: Array.from(this.mobs.entries()),
       killings: Array.from(this.killings.entries()),
     }
@@ -44,6 +54,10 @@ export class NewsDesk {
     this.tabloidRumours = new Set(saved.tabloidRumours ?? [])
     this.lastNoticesDay = saved.lastNoticesDay ?? 0
     this.lastTabloidDay = saved.lastTabloidDay ?? 0
+    this.lastDigestDay = saved.lastDigestDay ?? 0
+    this.dayItems = saved.dayItems ?? []
+    this.reachAtDigest = new Map(saved.reachAtDigest ?? [])
+    this.seenRumours = new Map(saved.seenRumours ?? [])
     this.mobs = new Map(saved.mobs ?? [])
     this.killings = new Map(saved.killings ?? [])
   }
@@ -62,6 +76,11 @@ export class NewsDesk {
     }
   }
 
+  private note(text: string): void {
+    this.dayItems.push({ day: this.deps.getCurrentDay(), text })
+    if (this.dayItems.length > 60) this.dayItems.splice(0, this.dayItems.length - 60)
+  }
+
   private agent(id: string | undefined): Agent | undefined {
     return id ? this.deps.getAgents().find((a) => a.state.id === id) : undefined
   }
@@ -78,6 +97,7 @@ export class NewsDesk {
     const target = this.agent(event.targetId)
     const members = (d.memberIds ?? []).map((id) => this.agent(id)).filter((a): a is Agent => Boolean(a))
     if (!target || members.length === 0) return
+    this.note(`It is whispered that a company of villagers has set out together against ${target.state.name}.`)
     this.mobs.set(target.state.id, { cultName: d.cultName ?? 'their cult', members: members.map((m) => m.state.id), at: this.deps.getAbsoluteMinute() })
     this.deps.story.queueStoryMoment(
       'cult_mob',
@@ -122,6 +142,7 @@ export class NewsDesk {
         ? `was set upon and killed by a mob, which had gone looking for ${deceased.state.gender === 'female' ? 'her' : 'him'}: ${killer.state.name}${others.length ? ` with ${others.join(' and ')}` : ''}, all followers of ${mob!.cultName}, for ${deceased.state.name} would take up no religion`
         : `was killed by ${killer.state.name}, ${(killer.state.currentJob ?? 'villager').toLowerCase()} of the village`
     } else cause = event.description.replace(/agent_\d+/g, (id) => this.agent(id)?.state.name ?? 'someone').replace(/^.*? has (been killed by|died, killed by)/, 'was killed by')
+    this.note(`${deceased.state.name}, the village's ${(deceased.state.currentJob ?? 'villager').toLowerCase()}, is dead. As the village has it, ${deceased.state.name} ${cause}.`)
     this.deps.story.queueArticle(
       'obituary',
       'news_obituary',
@@ -157,6 +178,7 @@ export class NewsDesk {
     const accused = this.agent(event.agentId)
     const rumourId = (event.worldStateDelta as { rumourId?: string } | undefined)?.rumourId
     const rumour = rumourId ? this.deps.rumours.get(rumourId) : undefined
+    this.note(`The village court sat on ${accused?.state.name ?? 'a villager'} (${event.outcome}): ${event.description.replace(/agent_\d+/g, (id) => this.agent(id)?.state.name ?? 'someone')}`)
     this.deps.story.queueArticle(
       'news',
       'news_verdict',
@@ -169,6 +191,7 @@ export class NewsDesk {
 
   private council(event: SimulationEvent): void {
     const ballot = (event.worldStateDelta as { ballot?: string } | undefined)?.ballot
+    this.note(`The assembly met and decided (${event.outcome}): ${event.description}`)
     this.deps.story.queueArticle(
       'news',
       'news_council',
@@ -184,10 +207,12 @@ export class NewsDesk {
     const kind = event.outcome!.replace(/_ended$/, '')
     const facts = this.getNarrativeFacts(kind)
     if (!facts) return
+    this.note(`A trouble that had troubled the village has passed: ${kind}.`)
     this.deps.story.queueArticle('news', 'news_event', 'A trouble has passed', facts, 'narrative', event.id)
   }
 
   public outsiderArrived(outsider: Agent, caller?: Agent): void {
+    this.note(`${outsider.state.name} has arrived in the village from outside${caller ? `, and ${caller.state.name} is said to have sent for ${outsider.state.gender === 'female' ? 'her' : 'him'}` : ''}.`)
     const role = outsider.state.outsider?.kind === 'examiner' ? "a diocesan Examiner, sent by the bishop's office" : 'a police Inspector, come from the county'
     this.deps.story.queueArticle(
       'news',
@@ -206,6 +231,8 @@ export class NewsDesk {
     this.lastRumourCheck = m
     this.flushDeaths()
     const day = this.deps.getCurrentDay()
+    for (const r of this.deps.rumours.values()) if (!this.seenRumours.has(r.id)) this.seenRumours.set(r.id, day)
+    if (this.seenRumours.size > 200) for (const id of Array.from(this.seenRumours.keys()).slice(0, 50)) this.seenRumours.delete(id)
     if (day === this.lastTabloidDay) return // at most one a day
     const living = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon).length
     if (living < 4) return
@@ -226,6 +253,35 @@ export class NewsDesk {
       )
       return
     }
+  }
+
+  /**
+   * Late each evening: a roundup of the day's talk. It is written from the village's side of the fence, so
+   * every item is something that was reported or heard, never the hidden truth behind it.
+   */
+  public eveningDigest(day: number, hour: number): void {
+    if (hour < 22 || day === this.lastDigestDay) return
+    this.lastDigestDay = day
+    const living = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon && !a.state.outsider).length
+    const items = this.dayItems.filter((i) => i.day === day).map((i) => i.text)
+    // rumours that came up today, or that spread to at least two more villagers
+    const live = Array.from(this.deps.rumours.values()).filter((r) => !r.archived)
+    const candidates = live.filter((r) => (this.seenRumours.get(r.id) ?? 0) === day || r.heardBy.length - (this.reachAtDigest.get(r.id) ?? 0) >= 2)
+    // a story that has been retold appears in both tellings, the later one marked as such
+    const stirring = candidates
+      .sort((a, b) => b.heardBy.length - a.heardBy.length)
+      .slice(0, 5)
+    const rumourLines = stirring.map((r) => {
+      const believers = r.beliefs.filter((b) => b.stance === 'believer').length
+      const deniers = r.beliefs.filter((b) => b.stance === 'denier').length
+      const told = r.origin === 'mutated' ? ' This is a later telling, altered from the first.' : ''
+      return `Rumour: "${r.text}" Said to have reached ${r.heardBy.length} of the ${living} villagers; ${believers} are said to believe it and ${deniers} to doubt it. Nobody has proved it (${r.status}).${told}`
+    })
+    for (const r of live) this.reachAtDigest.set(r.id, r.heardBy.length)
+    this.dayItems = this.dayItems.filter((i) => i.day >= day - 1)
+    if (items.length === 0 && rumourLines.length === 0) return
+    const facts = [...items.slice(0, 6).map((t) => `Reported: ${t}`), ...rumourLines].join('\n')
+    this.deps.story.queueArticle('digest', 'news_digest', `The Day's Talk: day ${day}`, `${facts}\nDay ${day}.`, 'narrative', '')
   }
 
   /** Each morning from the second day: the column of notices and advertisements. */
