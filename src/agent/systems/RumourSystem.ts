@@ -1,5 +1,5 @@
 import { factionBeliefShift, factionSpin } from '@/utils/RumourBias'
-import { exposureOf } from '@/utils/Society'
+import { condemnation, exposureOf, scandalsAbout } from '@/utils/Society'
 import { Agent } from '@/agent/Agent'
 import {
   ActionType,
@@ -1374,7 +1374,18 @@ Your private reaction: ${thoughtEvent.description}`,
     const subject = this.findAccusedAgent(rumour)
     if (subject?.state.id === recipient.state.id) return
     const exposure = exposureOf(subject?.state.ancestry, this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon).map((a) => a.state))
-    const { delta, note } = factionBeliefShift(recipient.state, source?.state, subject?.state, rumour.text, exposure)
+    let { delta, note } = factionBeliefShift(recipient.state, source?.state, subject?.state, rumour.text, exposure)
+    // a villager already thought ill of over talk about their private life is easier to believe ill of
+    if (subject && !rumour.romance) {
+      let stain = 0
+      for (const flags of scandalsAbout(this.deps.rumours.values(), subject.state.id, recipient.state.id)) {
+        stain = Math.max(stain, condemnation(recipient.state, flags, exposure).level)
+      }
+      if (stain > 0.45) {
+        delta += stain * 0.1
+        note = [note, 'you already think poorly of them over the talk about their private life'].filter(Boolean).join('; ')
+      }
+    }
     if (delta === 0) return
     belief.confidence = Math.max(0, Math.min(1, (belief.confidence ?? rumour.credibility) + delta))
     belief.biasNote = note
