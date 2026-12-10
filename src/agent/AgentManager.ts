@@ -825,6 +825,7 @@ export class AgentManager {
     this.narrativeSystem.update()
     this.newsDesk.checkRumours(this.getAbsoluteMinute())
     this.newsDesk.dailyNotices(this.simManager.getDayNight().day, this.simManager.getDayNight().hour)
+    this.newsDesk.eveningDigest(this.simManager.getDayNight().day, this.simManager.getDayNight().hour)
     this.religionSystem.repairInvalidPropheticSacrifices()
     this.cultSystem.enforceConversionImmunity()
     this.cultSystem.maintainCultRequestsAndAgendas()

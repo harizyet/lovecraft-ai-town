@@ -71,7 +71,7 @@ export interface ShotDirection {
 }
 
 // An article for the village paper.
-export type ArticleFormat = 'news' | 'tabloid' | 'obituary' | 'notices'
+export type ArticleFormat = 'news' | 'tabloid' | 'obituary' | 'notices' | 'digest'
 export interface ArticleDraft {
   headline: string
   deck: string
@@ -97,6 +97,7 @@ const ARTICLE_STYLES: Record<ArticleFormat, string> = {
   news: 'You write for the village newspaper, a sober small-town weekly of the 1920s in the hill country of New England. Write a straight news report: a plain declarative headline, a one-line deck, the most important fact first, then the detail, with quotations attributed to named villagers, and an even, civic tone. Report only what the village can publicly know and never speculate about causes beyond what is stated; where something is unexplained, say so soberly and move on.',
   tabloid: 'You write for the sensational end of the village press, a penny sheet of the 1920s. Write a tabloid piece: a screaming headline, a breathless deck, hyperbole, unnamed "sources close to the matter", "it is whispered" and "your correspondent can reveal", and a knowing wink at the reader. The story is a rumour that has gone round the whole village, so present it as talk of the town, not as fact: mark what is unconfirmed, and never state the rumour as proven.',
   obituary: 'You write the obituaries for the village newspaper of the 1920s. Write a dignified notice of a death: a plain headline, a one-line deck, a short life in a few paragraphs from the facts given (trade, family and friends, character), and the customary euphemisms. Where the death was violent or strange, state the bare facts and no more.',
+  digest: 'You write the evening column of the village newspaper of the 1920s, a roundup of the day\'s talk. Write a headline for the column, a one-line deck, then one short paragraph for each item you are given (at most six), most grave first. Everything here is what the village has HEARD, not what is proven: write it from the villagers\' side of the fence, in the language of report and hearsay ("it is said", "word has it", "so far as can be learned", "none can yet say"), and never state an unproven claim as fact. Deaths and killings are reported with what the village believes of them and no more; where a rumour has been told two ways, give both versions. Name only people and places in the facts. Close the last paragraph with a single dry line about the day.',
   notices: 'You compile the notices and advertisements column of the village newspaper of the 1920s. Write four to six short, separate items in period voice, each as one paragraph beginning with its label in capitals (CHURCH NOTICE, FOR SALE, LOST, WANTED, FROM THE MARKET, TOWN NOTICE...), using only the villagers and places given. Keep them mundane and specific; one may carry a faint unease. The headline is the column title.',
 }
 

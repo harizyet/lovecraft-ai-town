@@ -593,7 +593,7 @@ export interface Rumour {
 }
 
 export type StoryMomentKind = 'cult_formed' | 'prophet_appointed' | 'demon_created' | 'priest_corrupted' | 'cult_leader_corrupted' | 'church_corrupted' | 'flock_corrupted' | 'first_cultist_recruited' | 'believer_poached' | 'deity_ability_first_used' | 'land_corrupted' | 'eldritch_blight' | 'forbidden_relic_created' | 'deity_relic_created' | 'alderman_named' | 'investigator_called' | 'examiner_called' | 'investigator_killed' | 'examiner_killed' | 'only_cultists_survive' | 'cult_leader_sole_survivor' | 'cults_extinguished' | 'cult_scheme_relic_planted' | 'cult_scheme_influence_spread' | 'world_event' | 'faction_plot'
-  | 'murder' | 'mob_killing' | 'cult_mob' | 'news_killing' | 'news_council' | 'news_verdict' | 'news_event' | 'news_arrival' | 'news_obituary' | 'news_tabloid' | 'news_notices'
+  | 'murder' | 'mob_killing' | 'cult_mob' | 'news_killing' | 'news_council' | 'news_verdict' | 'news_event' | 'news_arrival' | 'news_obituary' | 'news_tabloid' | 'news_notices' | 'news_digest'
 
 export interface StoryMoment {
   id: string
@@ -611,7 +611,7 @@ export interface StoryMoment {
   sourceEventId: string
   // The village paper: most entries are chronicle prose (the omniscient Lovecraftian narrator); the rest are
   // newspaper articles written in a house style from what the village publicly knows.
-  format?: 'chronicle' | 'news' | 'tabloid' | 'obituary' | 'notices'
+  format?: 'chronicle' | 'news' | 'tabloid' | 'obituary' | 'notices' | 'digest'
   deck?: string
   byline?: string
   pullQuote?: string

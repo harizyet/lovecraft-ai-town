@@ -80,7 +80,7 @@ export interface StoryDeps {
     sourceEventId: string
   ): void
   queueFirstDeityAbilityMoment(ability: string, facts: string, agentId: string, sourceEventId: string): void
-  queueArticle(format: 'news' | 'tabloid' | 'obituary' | 'notices', kind: StoryMomentKind, title: string, facts: string, agentId: string, sourceEventId: string): void
+  queueArticle(format: 'news' | 'tabloid' | 'obituary' | 'notices' | 'digest', kind: StoryMomentKind, title: string, facts: string, agentId: string, sourceEventId: string): void
 }
 
 // What the picture editor may choose to photograph, and the means of taking the photograph.

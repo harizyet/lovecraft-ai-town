@@ -20,6 +20,7 @@ const KEY_MOMENT_LABELS: Record<StoryMomentKind, string> = {
   news_obituary: 'a villager\'s death, as an obituary',
   news_tabloid: 'a rumour that has gone round the whole village, as a tabloid piece',
   news_notices: 'the day\'s notices and advertisements',
+  news_digest: 'the evening roundup of the day\'s rumours, deaths and talk, as the village heard it',
   world_event: "a calamity, uncanny visitation or turn of fortune that befalls the whole village -- a famine, drought, sickness, bitter winter, ill omen, unlooked-for plenty, a dream shared by everyone, a charming stranger who sets neighbour against neighbour, a place where space and time slip, a colour that falls from the sky and blights the land, a mind swapped for another, or the sea's bargain and its price -- written as the community's slow, anxious reckoning with it, as a chronicler of a small New England hill town in the 1920s would record it: weather, stores, faces at the church door, and the assembly called to decide what must be done",
   faction_plot: "a quiet, deniable stroke in the long cold war between the village's two political camps, the Gentry and the Commons -- a whisper, a favour called in, a ledger tampered with -- written as the careful, knowing account of something the plotters believe no one has noticed, in the tone of small-town political intrigue",
   cult_formed: 'the founding of a new cult',
