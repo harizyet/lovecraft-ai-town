@@ -194,6 +194,8 @@ export interface SystemDeps {
     parentRumourId?: string,
     provenance?: RumourProvenance
   ): Rumour
+  // Romance subsystem (RomanceSystem.ts): a hearer's morals and loyalties colour gossip about a couple
+  judgeRomanceRumour(rumour: Rumour, hearer: Agent, belief: Rumour['beliefs'][number]): void
   registerAgentCreatedRumour(rumour: Rumour, agent: Agent, kind: 'invented' | 'mutated', parent?: Rumour): void
   applyRumourProvenanceBelief(
     rumour: Rumour,

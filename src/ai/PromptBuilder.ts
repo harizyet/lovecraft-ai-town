@@ -180,6 +180,25 @@ Write up to ${remainingTurns} more turns continuing this conversation, alternati
     return `You are a ${p.noun} (${p.subject}/${p.object}) living in a small 1920s New England hill village. Others refer to you as ${p.subject === 'she' ? 'she/her' : 'he/him'}.`
   }
 
+  // The private side of a villager's life, for the model: who they are married to or secretly love, and the
+  // attitudes they hold. Shown only to the villager themselves; what the village knows is only what it has seen.
+  private lifeLine(state: AgentState, agent: Agent): string {
+    const parts: string[] = []
+    const spouse = agent.nameOf(state.marriedTo)
+    if (spouse) parts.push(`You are married to ${spouse}.`)
+    const lover = agent.nameOf(state.lover?.partnerId)
+    if (lover) {
+      parts.push(state.lover!.secret
+        ? `You are secretly attached to ${lover}${state.marriedTo ? ', which is unfaithful to your marriage' : ''}, and you fear what the village would say if it were known; be discreet.`
+        : `You are walking out with ${lover}, openly.`)
+    }
+    const a = state.attitudes
+    if (a && a.propriety > 0.75) parts.push('You hold strict views on propriety and are quick to disapprove of scandal.')
+    else if (a && a.propriety < 0.25) parts.push('You are easy-going about other people\'s private lives.')
+    if (a && a.prejudice > 0.75) parts.push('You are suspicious of people unlike yourself and slow to trust them (show this in whom you trust and what you assume, never in insults or slurs).')
+    return parts.length ? `${parts.join(' ')}\n` : ''
+  }
+
   // What the Mythos world events have done to this villager, phrased for the model: a borrowed mind
   // (the Wrong Mind) or the slow change of the Tide's Bargain.
   private mythosLine(state: AgentState): string {
@@ -263,7 +282,7 @@ Your hunger: ${state.needs.hunger.toFixed(0)}/100 (0 is full, 100 is starving)
 Your energy: ${state.needs.energy.toFixed(0)}/100
 Your social need: ${state.needs.social.toFixed(0)}/100
 Your current emotional state: ${state.emotionalState}
-${this.mythosLine(state)}${agent.isInsane() ? `${this.madnessLine(state)}
+${this.mythosLine(state)}${this.lifeLine(state, agent)}${agent.isInsane() ? `${this.madnessLine(state)}
 INSANITY: You are insane (severe low sanity or permanent insanity). Your thoughts are fractured, panicked, erratic, or obsessive. Your schedule must reflect this mental instability. You should NOT plan routine tasks like working, eating, or sleeping normally. Instead, schedule actions that reflect your madness, such as wandering, praying/preaching obsessively, ranting, talking to yourself, or idling in confusion. Self-destruction/suicide (attacking yourself) is a potential, though rare, outcome you might contemplate.` : `NIGHTTIME SLEEP: Nighttime is between 20:00 and 06:00. Unless you are insane, you MUST prioritize and schedule a continuous block of at least 5-6 hours (300-360 minutes) of sleep (action "sleep") at your home (${homeName}) during these hours (e.g. from 23:00 to 05:00, or 00:00 to 06:00). Do not plan secular work or active chores during late night hours.`}
 ${this.formatSanity(state)}
 ${this.identityLine(state)}
@@ -437,7 +456,7 @@ Your spiritual beliefs:
 - Faith: ${state.beliefSystem.faith.toFixed(0)}/100
 - Deities: ${state.beliefSystem.deities.length > 0 ? state.beliefSystem.deities.map((deity) => `${deity.name} (${deity.confidence.toFixed(0)}% confidence, ${deity.revelationCount} attributed messages)`).join('; ') : 'none'}
 - Treat claimed divine origins according to your own faith and rumour stance. Do not assume divine attribution proves the factual claim.
-${this.mythosLine(state)}${agent.isInsane() ? `${this.madnessLine(state)}
+${this.mythosLine(state)}${this.lifeLine(state, agent)}${agent.isInsane() ? `${this.madnessLine(state)}
 - INSANITY: You are insane (severe low sanity or permanent insanity). Respond in an unstable, panicked, obsessive, fearful, or erratic manner. Your mind rejects normal needs, so you cannot successfully rest, sleep, or eat. You may wander, rant/talk to others, or perform chaotic actions. Self-destruction/suicide (attacking yourself) is a potential, though rare, outcome you might contemplate.` : this.formatExistentialSchedule(state)}
 ${this.formatSanity(state)}
 ${state.wealth >= 10 ? `- Bribery: with at least 10 wealth, you may use bribe with the exact name of any other living villager to offer them coin in exchange for a personal favor. They may refuse. This does not buy a vote outright, but a villager who accepts your gift may feel obliged to support you later, including in a village assembly vote.` : ''}

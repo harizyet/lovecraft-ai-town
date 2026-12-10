@@ -1,3 +1,4 @@
+import { rollAncestry, rollOrientation, rollAttitudes } from '@/utils/Society'
 import { worldConditions, MS_PER_GAME_HOUR } from './WorldConditions'
 import {
   AgentState,
@@ -106,6 +107,12 @@ export class Agent {
   private world: World
   private pathfinder: AStarPathfinder
   private simManager: SimulationManager
+
+  // A villager's name from their id (used to put names to spouses and sweethearts in prompts).
+  public nameOf(id: string | undefined): string | undefined {
+    return id ? this.simManager.getAgent(id)?.name : undefined
+  }
+
   private moveSpeed: number
   private proximityRadius: number
   public conversations: Map<string, ConversationState>
@@ -128,12 +135,16 @@ export class Agent {
     const personality = this.generatePersonality()
     const job = assignedJob ?? pickRandom(JOBS)
     const spawnPos = this.findSpawnPosition()
+    const ancestry = rollAncestry()
     const religiousStance: AgentBeliefSystem['religiousStance'] = 'undecided'
 
     this.state = {
       id,
       name,
       gender: inferGender(name),
+      ancestry,
+      orientation: rollOrientation(),
+      attitudes: rollAttitudes(ancestry),
       position: spawnPos,
       personality,
       needs: {
@@ -703,6 +714,9 @@ export class Agent {
     state.beliefSystem.religiousStance ??= 'undecided'
     state.religiousStanceRevealed ??= true
     state.gender ??= inferGender(state.name)
+    state.ancestry ??= rollAncestry()
+    state.orientation ??= rollOrientation()
+    state.attitudes ??= rollAttitudes(state.ancestry)
     // trades renamed to fit the 1920s New England village
     const renamed: Record<string, string> = { Blacksmith: 'Fisherman', 'Town Guard': 'Constable', Healer: 'Doctor', Steward: 'Selectman' }
     if (state.currentJob && renamed[state.currentJob]) state.currentJob = renamed[state.currentJob]

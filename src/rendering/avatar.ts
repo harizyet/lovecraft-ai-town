@@ -1,6 +1,6 @@
 import { AgentState } from '@/types'
 import { hashString } from '@/rendering3d/util'
-import { COAT_COLORS, EMOTION_COLORS, HAIR, JOB_OUTFITS, Outfit, SKIN, adaptOutfit, civilianOutfit } from '@/rendering3d/Agents'
+import { COAT_COLORS, EMOTION_COLORS, HAIR, JOB_OUTFITS, Outfit, adaptOutfit, civilianOutfit, skinFor } from '@/rendering3d/Agents'
 import { genderOf } from '@/utils/Gender'
 
 // A small bust portrait of a villager, drawn as inline SVG from the same palette and
@@ -50,7 +50,7 @@ export function renderAvatar(agent: AgentState, size = 38): string {
   const outfit: Outfit = adaptOutfit((job && JOB_OUTFITS[job]) || civilianOutfit(h), female, h)
   const coat = outfit.coat ?? COAT_COLORS[h % COAT_COLORS.length]
   const demon = !!agent.demon
-  const skin = demon ? 0x9c2f2a : SKIN[(h >>> 3) % SKIN.length]
+  const skin = demon ? 0x9c2f2a : skinFor(agent.ancestry, h >>> 3)
   const hair = HAIR[(h >>> 5) % HAIR.length]
   const ring = hex(EMOTION_COLORS[agent.emotionalState] ?? 0x999999)
   const dead = !agent.alive
