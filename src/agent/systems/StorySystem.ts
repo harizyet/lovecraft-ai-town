@@ -14,6 +14,8 @@ export interface StoryState {
   cultLeaderSoleSurvivorNarrated: boolean
   cultsHaveExistedInGame: boolean
   cultsExtinguishedNarrated: boolean
+  // the cults last seen with someone living in them, so that the end of each one can be told
+  livingCults: Map<string, { name: string; memberIds: string[] }>
   pendingStoryMomentNarrations: number
   storyMomentNarrationChain: Promise<void>
 }
@@ -29,6 +31,7 @@ export function createStoryState(): StoryState {
     cultLeaderSoleSurvivorNarrated: false,
     cultsHaveExistedInGame: false,
     cultsExtinguishedNarrated: false,
+    livingCults: new Map(),
     pendingStoryMomentNarrations: 0,
     storyMomentNarrationChain: Promise.resolve(),
   }
@@ -62,6 +65,7 @@ export class StorySystem {
       cultLeaderSoleSurvivorNarrated: s.cultLeaderSoleSurvivorNarrated,
       cultsHaveExistedInGame: s.cultsHaveExistedInGame,
       cultsExtinguishedNarrated: s.cultsExtinguishedNarrated,
+      livingCults: Array.from(s.livingCults.entries()),
       // what an unfinished entry still needs in order to be written after a reload
       facts: Array.from(this.facts.entries()).filter(([id]) => s.storyMoments.some((m) => m.id === id && m.status === 'pending')),
     }
@@ -79,6 +83,7 @@ export class StorySystem {
     s.cultLeaderSoleSurvivorNarrated = saved.cultLeaderSoleSurvivorNarrated ?? false
     s.cultsHaveExistedInGame = saved.cultsHaveExistedInGame ?? false
     s.cultsExtinguishedNarrated = saved.cultsExtinguishedNarrated ?? false
+    s.livingCults = new Map(saved.livingCults ?? [])
     this.facts = new Map(saved.facts ?? [])
   }
 
@@ -110,9 +115,8 @@ export class StorySystem {
   }
 
   // Queues an LLM narration for a key story moment (a cult forming, a
-  // prophet's birth, a demon's first ritual). Best-effort: if the LLM is
-  // busy or unavailable, the moment simply never becomes 'ready' and the
-  // narration panel never shows it, without blocking the triggering event.
+  // prophet's birth, a demon's first ritual), without blocking the triggering
+  // event. If the model cannot write it, the bare facts go in instead.
   private facts = new Map<string, { facts: string; agentId: string }>()
 
   public queueStoryMoment(kind: StoryMomentKind, title: string, facts: string, agentId: string, sourceEventId: string): void {
@@ -264,6 +268,46 @@ export class StorySystem {
     )
   }
 
+  // Tells the end of each cult as it happens. Like the checks around it, this compares the village as it
+  // stands now rather than hooking every way a member can die, be driven out or walk away.
+  public checkFallenCults(agents: Agent[]): void {
+    const living = new Map<string, { name: string; memberIds: string[] }>()
+    for (const agent of agents) {
+      const cult = agent.state.cult
+      if (!agent.state.alive || !cult) continue
+      // starting from everyone seen in it before, so that those lost earlier are still accounted for
+      const entry = living.get(cult.id) ?? { name: cult.name, memberIds: [...(this.state.livingCults.get(cult.id)?.memberIds ?? [])] }
+      entry.name = cult.name
+      if (!entry.memberIds.includes(agent.state.id)) entry.memberIds.push(agent.state.id)
+      living.set(cult.id, entry)
+    }
+    for (const [cultId, cult] of this.state.livingCults) {
+      if (living.has(cultId)) continue
+      const members = cult.memberIds
+        .map((id) => agents.find((agent) => agent.state.id === id))
+        .filter((agent): agent is Agent => Boolean(agent))
+      if (members.length === 0) continue
+      this.queueStoryMoment(
+        'cult_fallen',
+        `The end of ${cult.name}`,
+        `"${cult.name}" has no living member left. ${members.map((member) => this.fateOf(member, agents)).join(' ')}`,
+        members[0].state.id,
+        ''
+      )
+    }
+    this.state.livingCults = living
+  }
+
+  private fateOf(member: Agent, agents: Agent[]): string {
+    const { id, name, alive, exiled } = member.state
+    if (alive) return `${name} has forsaken it.`
+    if (exiled) return `${name} was driven from the village.`
+    const death = [...this.deps.eventBus.getHistory()].reverse().find((event) =>
+      (event.type === 'death' && event.agentId === id) || (event.outcome === 'death' && event.targetId === id))
+    const how = death?.description.replace(/agent_\d+/g, (other) => agents.find((a) => a.state.id === other)?.state.name ?? 'someone')
+    return how ? `${name} is dead (${how.replace(/\.$/, '')}).` : `${name} is dead.`
+  }
+
   // Checked every tick, same as checkSurvivorComposition: cult membership
   // (and its clean-up on the last member's death/exile) happens across many
   // scattered sites, so re-deriving "does any cult still exist" here is
@@ -310,7 +354,7 @@ export class StorySystem {
 
   private async generateStoryMomentNarration(moment: StoryMoment, facts: string, agentId: string): Promise<void> {
     if (!this.deps.aiProvider?.isAvailable()) {
-      moment.status = 'failed'
+      this.recordPlainMoment(moment, facts)
       this.logStoryMomentEvent(moment, agentId, 'failed', `Story moment narration skipped: ${moment.kind} (${moment.title}) -- no AI provider available.`)
       return
     }
@@ -352,12 +396,22 @@ export class StorySystem {
       if (!this.deps.isAgentRefreshCancellation(error)) {
         console.warn('[AgentManager] Story moment narration failed.', error)
       }
-      moment.status = 'failed'
+      // a failure after the prose arrived (the picture) must not overwrite it
+      if (moment.status === 'pending') this.recordPlainMoment(moment, facts)
       const reason = error instanceof Error ? error.message : String(error)
       this.logStoryMomentEvent(moment, agentId, 'failed', `Story moment narration failed: ${moment.kind} (${moment.title}) -- ${reason}`)
     } finally {
       if (gotSlot) this.deps.setLLMRequestInFlight(false)
     }
+  }
+
+  // A turn of events is never left out of the chronicle: the panel shows only finished entries, so an
+  // entry the model could not write is finished with the facts themselves.
+  private recordPlainMoment(moment: StoryMoment, facts: string): void {
+    moment.headline = moment.title
+    moment.narrative = facts
+    moment.status = 'ready'
+    chronicleImages.announce(moment.id)
   }
 
   // ---- the picture for a story --------------------------------------------------------------
