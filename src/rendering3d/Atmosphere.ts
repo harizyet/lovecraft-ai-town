@@ -163,12 +163,15 @@ export class Atmosphere {
 
   private lampLightCount: number
 
+  posts: { x: number; z: number }[] = [] // where the street lamps stand, for the photographer
+
   // Called once the map exists (and again if it is regenerated).
   placeLamps(): void {
     for (const l of this.lampLights) this.lampGroup.remove(l)
     this.lampLights = []
     this.lampGroup.clear()
     this.lamps = []
+    this.posts = []
     this.buildLamps(this.lampLightCount)
   }
 
@@ -194,6 +197,7 @@ export class Atmosphere {
         const rw = roadWarp(cx + ox, cz + oz)
         const lx = cx + ox + rw.dx
         const lz = cz + oz + rw.dz
+      this.posts.push({ x: lx, z: lz })
         placed.push({ x: cx, z: cz })
         const p = new THREE.Group()
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 1.1, 6), iron)

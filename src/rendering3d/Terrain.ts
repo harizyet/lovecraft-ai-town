@@ -169,6 +169,7 @@ export class Terrain {
   readonly group = new THREE.Group()
   readonly waterMaterial: THREE.MeshStandardMaterial
   private dynamic = new THREE.Group()
+  trees: { x: number; z: number; s: number }[] = [] // where each stands and how big, for the photographer
   private baked: TileType[][] | null = null
   private corruptionTex: THREE.CanvasTexture
   private corruptionCanvas: HTMLCanvasElement
@@ -918,6 +919,7 @@ export class Terrain {
       }
     }
     instanced(treeVariants, placements, true)
+    this.trees = placements
     const clutter = grassTiles.map(([x, y]) => ({ x: x + hash2(x, y + 11), z: y + hash2(x + 5, y), s: 0.7 + hash2(y, x + 3) * 0.7, r: hash2(x, y + 2) * 6.28, v: hash2(x + 9, y + 9) < 0.18 ? 1 : 0 }))
     instanced([tuft(), rocks()], clutter, false, true)
 

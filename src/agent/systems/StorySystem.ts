@@ -41,6 +41,14 @@ export function createStoryState(): StoryState {
 // An obituary's subject is gone, and must not be pictured as whoever else its headline names.
 const PLACE_STORIES = new Set<StoryMomentKind>(['church_corrupted', 'flock_corrupted', 'land_corrupted', 'eldritch_blight', 'cults_extinguished', 'cult_fallen', 'only_cultists_survive', 'world_event', 'news_council', 'news_event', 'news_obituary', 'news_notices', 'news_digest'])
 
+// Chronicle stories in which something may show on the plate. The paper never does: it prints only what
+// the village can see.
+const ELDER_STORIES = new Set<StoryMomentKind>(['cult_formed', 'prophet_appointed', 'priest_corrupted', 'cult_leader_corrupted', 'church_corrupted', 'flock_corrupted', 'first_cultist_recruited', 'believer_poached', 'deity_ability_first_used', 'land_corrupted', 'eldritch_blight', 'forbidden_relic_created', 'deity_relic_created', 'cult_leader_sole_survivor', 'only_cultists_survive'])
+const ELDER_NAMES = ['The Watcher', 'The Lantern', 'The River Spirit', 'The Quiet Voice', 'The Sky Keeper', 'Cthulhu']
+// the village's dealings with the sea, and the night it all dreamed together
+const CTHULHU_EVENTS = /\b(sea|tide|dream\w*|deep)\b/i
+const CHURCH_GOD = /^(the )?(god|lord|christ|jesus|holy)\b/i
+
 // Story/narration: queues an LLM narration for a key story moment (a cult
 // forming, a prophet's birth, a demon's first ritual) and tracks which
 // "narrate only the first time" beats have already fired.
@@ -575,6 +583,30 @@ export class StorySystem {
       ?? (moment.agentId ? undefined : firstNamed(headline, (name) => name.split(' ')[0]) ?? firstNamed(moment.narrative, (name) => name))
   }
 
+  // Whose shape looms in the picture, if anyone's: the power the story names, else the one its villager
+  // holds to, else one that stays the same for this story however often it is photographed.
+  private elderOf(moment: StoryMoment, facts: string, agentId: string): string | undefined {
+    if ((moment.format ?? 'chronicle') !== 'chronicle') return undefined
+    if (moment.kind === 'world_event' && CTHULHU_EVENTS.test(moment.title)) return 'Cthulhu'
+    if (!ELDER_STORIES.has(moment.kind)) return undefined
+    const agents = this.deps.getAgents()
+    const believed = agents.flatMap((a) => a.state.beliefSystem.deities.map((d) => d.name))
+    const names = [...new Set([...ELDER_NAMES, ...believed])].filter((n) => n.trim() && !CHURCH_GOD.test(n))
+    const text = `${moment.headline} ${moment.title} ${facts} ${moment.narrative}`
+    let named: { name: string; at: number } | undefined
+    for (const name of names) {
+      const words = name.replace(/^the /i, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const at = text.search(new RegExp(/^the /i.test(name) ? `\\b[Tt]he ${words}\\b` : `\\b${words}\\b`))
+      if (at >= 0 && (!named || at < named.at)) named = { name, at }
+    }
+    if (named) return named.name
+    const own = [...(agents.find((a) => a.state.id === agentId)?.state.beliefSystem.deities ?? [])]
+      .sort((a, b) => b.confidence - a.confidence)
+      .find((d) => !CHURCH_GOD.test(d.name))
+    if (own) return own.name
+    return ELDER_NAMES[[...moment.title].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % ELDER_NAMES.length]
+  }
+
   private buildShotPrompt(moment: StoryMoment, facts: string, c: ShotCandidates): string {
     const weather = this.deps.simManager.getWeather().condition
     const hour = Math.floor(this.deps.getMinuteOfDay() / 60)
@@ -582,7 +614,8 @@ export class StorySystem {
     const buildings = c.buildings.map((b) => `${b.name} (${b.type})`).join('; ')
     const villagers = c.villagers.map((v) => `${v.name} (${v.job}, ${v.buildingId ? `indoors at ${buildingName(v.buildingId)}` : 'outdoors'})`).join('; ')
     const star = this.starOf(moment, c, this.facts.get(moment.id)?.agentId ?? moment.agentId ?? '')
-    return `${star ? `This picture is a portrait of ${star.name}: give ${star.name} as the subject, and write a caption about them.\n` : ''}The story that is to be illustrated.
+    const elder = this.elderOf(moment, facts, this.facts.get(moment.id)?.agentId ?? moment.agentId ?? '')
+    return `${star ? `This picture is a portrait of ${star.name}: give ${star.name} as the subject, and write a caption about them.\n` : ''}${elder ? 'When the plate is developed, a vast shape will show looming in the sky behind the subject. The caption may hint that something is amiss with the plate, but must not name or describe it.\n' : ''}The story that is to be illustrated.
 Headline: ${moment.headline || moment.title}
 What happened: ${facts}
 The story as printed: ${moment.narrative.slice(0, 700)}
@@ -653,6 +686,7 @@ Choose: "subject" (one exact name from above), "alsoInFrame" (up to three villag
         if (v && !v.buildingId && !shot.agentIds.includes(v.id)) shot.agentIds.push(v.id)
       }
     }
+    shot.elder = this.elderOf(moment, this.facts.get(moment.id)?.facts ?? '', agentId)
     // close enough to know the face
     if (shot.portraitId && shot.framing === 'wide') shot.framing = 'medium'
     return shot

@@ -666,6 +666,7 @@ export interface IllustrationShot {
   size: number // radius of the subject in tiles (a building's footprint, or a person)
   agentIds: string[] // villagers to keep in frame
   portraitId?: string // the villager who is the subject: shown even if they are indoors
+  elder?: string // the name of a power that shows on the plate, looming behind the scene
   framing: 'close-up' | 'medium' | 'wide'
   angle: 'low' | 'eye' | 'high'
   side: 'front' | 'left' | 'right' | 'back'
