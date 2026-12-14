@@ -28,6 +28,8 @@ import { LLMErrorPanel } from '@/rendering/LLMErrorPanel'
 import { EventBus } from '@/interaction/EventBus'
 import { backend, SaveEnvelope, SaveKind, stamp } from '@/persistence/BackendClient'
 import { autoSaveSetting } from '@/persistence/autoSave'
+import { VillageHistory } from '@/monitor/history'
+import { MonitorPanel } from '@/monitor/MonitorPanel'
 import { chronicleImages } from '@/rendering/ChronicleImages'
 import { placeStructures } from '@/world/Structures'
 
@@ -91,6 +93,7 @@ export class SimulationManager {
   private lastAutoSaveAt = Date.now()
   private lastAutoSaveSimTime = -1
   private endingSaved = false
+  private readonly history = new VillageHistory()
   private resettingState: boolean
 
   private dayNight: DayNightCycle
@@ -147,6 +150,7 @@ export class SimulationManager {
     this.eventBus = new EventBus()
     this.hudPanel = new HUDPanel(this.world)
     this.debugOverlay = new DebugOverlay(this.eventBus)
+    new MonitorPanel({ agents: () => this.getAgentsArray(), history: () => this.history })
     this.conversationPanel = new ConversationPanel(this.eventBus)
     this.courtPanel = new CourtPanel()
     this.policyPanel = new PolicyPanel()
@@ -830,6 +834,7 @@ export class SimulationManager {
       this.endingTimer += delta
       if (this.endingTimer >= 1000) {
         this.endingTimer = 0
+        this.history.record(this.getAgentsArray(), this.dayNight.day * 1440 + this.dayNight.hour * 60 + this.dayNight.minute)
         this.checkEnding()
         this.autoSave()
       }
@@ -1212,6 +1217,7 @@ export class SimulationManager {
         speedMultiplier: this.speedMultiplier,
         selectedAgentId: this.selectedAgentId,
         ending: this.ending,
+        history: this.history.export(),
     }
   }
 
@@ -1344,6 +1350,7 @@ export class SimulationManager {
       }
       this.selectedAgentId = saved.selectedAgentId
       this.ending = saved.ending ?? null
+      this.history.restore(saved.history)
       this.endingSaved = !!this.ending
       console.log(`[Simulation] Restored village state from ${this.preloaded ? 'the save service' : 'browser storage'}`)
       return true
