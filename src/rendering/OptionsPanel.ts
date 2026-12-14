@@ -1,4 +1,5 @@
 import { audio } from '@/audio/AudioManager'
+import { AUTOSAVE_MINUTES, autoSaveSetting, setAutoSaveSetting } from '@/persistence/autoSave'
 import { getActiveRenderer, switchRenderer, RendererKind } from './Renderer'
 
 // The options screen: a dialog over the map, opened from the Options button in the simulation
@@ -66,6 +67,14 @@ export class OptionsPanel {
       </label>
       <p style="margin:12px 0 0;font-size:12px;opacity:0.7;">Press M at any time to mute or unmute. Your choices are remembered.</p>
       <h4 style="margin:18px 0 10px;font-size:15px;">Saves</h4>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input id="options-autosave" type="checkbox"> Autosave</label>
+        <label style="font-size:13px;">every
+          <select id="options-autosave-minutes" style="padding:3px 6px;background:#1c160e;color:#fff;border:1px solid #8a6f36;border-radius:3px;">
+            ${AUTOSAVE_MINUTES.map((n) => `<option value="${n}">${n} min</option>`).join('')}
+          </select>
+        </label>
+      </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button id="options-save" title="Save the village under a name" style="padding:5px 14px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#6d5d32;color:#fff;">Save…</button>
         <button id="options-load" title="Choose a saved village to load" style="padding:5px 14px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#3c4a58;color:#fff;">Load…</button>
@@ -98,6 +107,11 @@ export class OptionsPanel {
     this.music.addEventListener('input', () => audio.setMusicVolume(Number(this.music.value) / 100))
     this.sfx.addEventListener('input', () => audio.setSfxVolume(Number(this.sfx.value) / 100))
     this.sfx.addEventListener('change', () => audio.play('click'))
+    const auto = this.card.querySelector('#options-autosave') as HTMLInputElement
+    const every = this.card.querySelector('#options-autosave-minutes') as HTMLSelectElement
+    const saveAuto = (): void => setAutoSaveSetting({ enabled: auto.checked, minutes: Number(every.value) })
+    auto.addEventListener('change', saveAuto)
+    every.addEventListener('change', saveAuto)
     const status = this.card.querySelector('#options-debug-status') as HTMLElement
     for (const mode of ['save', 'load'] as const) {
       this.card.querySelector(`#options-${mode}`)?.addEventListener('click', () => { this.close(); window.dispatchEvent(new CustomEvent('open-saves', { detail: { mode } })) })
@@ -153,6 +167,9 @@ export class OptionsPanel {
       btn.style.background = on ? '#6d5d32' : '#2b2216'
       btn.style.color = on ? '#fff' : '#cdbf9b'
     }
+    const setting = autoSaveSetting()
+    ;(this.card.querySelector('#options-autosave') as HTMLInputElement).checked = setting.enabled
+    ;(this.card.querySelector('#options-autosave-minutes') as HTMLSelectElement).value = String(setting.minutes)
     this.muteBtn.textContent = audio.muted ? 'Off' : 'On'
     this.muteBtn.setAttribute('aria-pressed', String(audio.muted))
     this.muteBtn.style.background = audio.muted ? '#555' : '#6d5d32'

@@ -54,6 +54,10 @@ export interface SaveEnvelope<T = unknown> {
 export const LOAD_KEY = 'ai-town:load-save'
 const RUN_KEY = 'ai-town:backend-run:v1'
 
+const pad = (n: number): string => String(n).padStart(2, '0')
+export const stamp = (d = new Date()): string =>
+  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+
 function baseUrl(): string {
   const q = new URLSearchParams(window.location.search).get('api')
   // `?api=http://host:8765` for `npm run dev` against a separate server; otherwise same origin (/api).
@@ -71,11 +75,13 @@ async function gzip(text: string): Promise<{ body: BodyInit; headers: Record<str
 export class BackendClient {
   private readonly base = baseUrl()
   private runId: string | null = null
-  private saving = false
+  private queue: Promise<unknown> = Promise.resolve()
+  private pending = 0
   private uploadedImages = new Set<string>()
   public available = false
 
   get currentRunId(): string | null { return this.runId }
+  get busy(): boolean { return this.pending > 0 }
   get apiBase(): string { return this.base }
 
   private async call<T>(path: string, init?: RequestInit): Promise<T | null> {
@@ -96,41 +102,77 @@ export class BackendClient {
     return this.available
   }
 
-  /** The village (run) saves go into: the one this browser last used, else a new one. */
-  private async ensureRun(): Promise<string | null> {
-    if (this.runId) return this.runId
-    let remembered: string | null = null
-    try { remembered = localStorage.getItem(RUN_KEY) } catch { /* private mode */ }
-    if (remembered && (await this.call<RunInfo>(`/runs/${remembered}`))) { this.setRun(remembered); return remembered }
-    const run = await this.newRun('Village')
+  // A session (a "run" to the save service) is the folder a village's saves are filed in. This browser
+  // remembers which one its village belongs to until the village is reset or another save is loaded.
+
+  /** The session saves currently go into, or null if the next save will start one. */
+  async currentSession(): Promise<RunInfo | null> {
+    if (!this.runId) { try { this.runId = localStorage.getItem(RUN_KEY) } catch { /* private mode */ } }
+    const run = this.runId ? await this.call<RunInfo>(`/runs/${this.runId}`) : null
+    return run
+  }
+
+  private async sessionStatus(id: string): Promise<number> {
+    try { return (await fetch(`${this.base}/api/runs/${id}`)).status } catch { return 0 }
+  }
+
+  /** Starts a new session; later saves go into it. */
+  async startSession(name: string): Promise<RunInfo | null> {
+    const run = await this.call<RunInfo>('/runs', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+    })
     if (run) this.setRun(run.id)
-    return run?.id ?? null
+    return run
   }
 
   setRun(id: string): void {
+    if (id !== this.runId) this.uploadedImages.clear()
     this.runId = id
-    this.uploadedImages.clear()
     try { localStorage.setItem(RUN_KEY, id) } catch { /* private mode */ }
   }
 
-  async newRun(name: string): Promise<RunInfo | null> {
-    return this.call<RunInfo>('/runs', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
-    })
+  /** The village was reset: its next save starts a session of its own. */
+  forgetRun(): void {
+    this.runId = null
+    this.uploadedImages.clear()
+    try { localStorage.removeItem(RUN_KEY) } catch { /* private mode */ }
   }
 
-  /** Writes one named snapshot (only ever on request). */
-  async save(envelope: SaveEnvelope, kind: SaveKind, label: string): Promise<SaveInfo | null> {
-    if (!this.available || this.saving) return null
-    this.saving = true
-    try {
-      if (!(await this.ensureRun())) return null
-      const { body, headers } = await gzip(JSON.stringify(envelope))
+  renameSession(id: string, name: string): Promise<RunInfo | null> {
+    return this.call<RunInfo>(`/runs/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) })
+  }
+
+  async deleteSession(id: string): Promise<boolean> {
+    const ok = !!(await this.call<boolean>(`/runs/${id}`, { method: 'DELETE' }))
+    if (ok && id === this.runId) this.forgetRun()
+    return ok
+  }
+
+  /**
+   * Writes one snapshot into the current session (starting one if there is none), then its pictures.
+   * Saves are written one after another, so an autosave under way never turns a manual save away.
+   */
+  save(envelope: SaveEnvelope, kind: SaveKind, label: string, pictures: Iterable<[string, string]> = []): Promise<SaveInfo | null> {
+    if (!this.available) return Promise.resolve(null)
+    // taken now: the village moves on while the upload waits
+    const text = JSON.stringify(envelope)
+    const images = [...pictures]
+    this.pending++
+    const write = async (): Promise<SaveInfo | null> => {
+      // only a session known to be gone is replaced: a passing network fault must not split one in two
+      if (!(await this.currentSession())) {
+        if (this.runId && (await this.sessionStatus(this.runId)) !== 404) return null
+        if (!(await this.startSession(`Session ${stamp()}`))) return null
+      }
+      const { body, headers } = await gzip(text)
       const q = `?kind=${kind}${label ? `&label=${encodeURIComponent(label)}` : ''}`
-      return await this.call<SaveInfo>(`/runs/${this.runId}/saves${q}`, { method: 'POST', headers, body })
-    } finally {
-      this.saving = false
+      const info = await this.call<SaveInfo>(`/runs/${this.runId}/saves${q}`, { method: 'POST', headers, body })
+      if (info) for (const [id, url] of images) void this.uploadImage(id, url)
+      return info
     }
+    const done = this.queue.then(write).catch(() => null).finally(() => { this.pending-- })
+    this.queue = done
+    return done
   }
 
   /** Every save of every village, newest first. */

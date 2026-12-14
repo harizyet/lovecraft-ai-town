@@ -12,15 +12,17 @@ server/.venv/bin/pytest server      # tests (pip install -r requirements-dev.txt
 The browser finds the service at the page's own origin (`/api`), or at `?api=http://host:8765`. With no
 service reachable the game keeps working from browser storage as before.
 
-**Nothing is saved automatically.** Options → Save writes the village under a name (default: date and time
-stamp); Options → Load lists every save and starts the village from the one picked. The page itself always
-starts from browser storage unless a save was just loaded.
+Saves are grouped into **sessions** (a *run* in the API). A village's first save starts one and names it; later
+saves join it, until the village is reset or a save from another session is loaded. Options → Load lists the
+sessions, each of which can be renamed or deleted. **Autosave** is off unless turned on under Options, where
+its interval is set; it also saves the ending. The page itself always starts from browser storage unless a
+save was just loaded. The simulation runs only while its tab is visible.
 
 ## Model
 
 - **run**: one village's life (`running` | `ended`, with the ending that closed it).
-- **save**: a full snapshot (gzip'd JSON). The page only writes `manual` saves (kept until deleted). The API
-  also supports `auto` (newest 6 kept) and `daily` (newest 60 kept) kinds, unused by the page.
+- **save**: a full snapshot (gzip'd JSON). `manual` and `ending` saves are kept until deleted. Of the
+  autosaves, the newest 6 are kept, plus `daily` ones: the first of each game day, newest 60.
 - **chronicle**: every chronicle entry / newspaper piece the run ever wrote, kept apart from saves so it
   stays complete after old saves rotate out. `GET /api/runs/{id}/chronicle.md` exports it.
 - **images**: chronicle illustrations (data URLs), uploaded once each.
