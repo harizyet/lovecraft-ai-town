@@ -1,3 +1,4 @@
+import { audio } from '@/audio/AudioManager'
 import * as THREE from 'three'
 import { applyToonShading } from './toonShading'
 import { AgentState, DayNightCycle, IllustrationShot, SimulationConfig, Vector2, WeatherState } from '@/types'
@@ -241,7 +242,10 @@ export class Renderer3D implements GameRenderer {
       this.terrain?.setDetail(visibleTiles)
       this.wetness.update(dt, t, snap.weather.condition, this.focus, visibleTiles * 0.62)
       this.terrain?.setWet(this.wetness.wet, this.wetness.puddle)
+      // only bolts seen on screen are heard: photographs run the weather too
+      this.atmosphere.struck = null
       this.atmosphere.update(dt, t, this.focus, visibleTiles * 0.62, snap.dayNight, snap.weather.condition, 0, this.eventVis.look)
+      if (this.atmosphere.struck !== null) audio.thunder(this.atmosphere.struck)
       const ear = Math.min(18, Math.max(7, visibleTiles * 0.45))
       this.vehicles.focus = this.focus
       this.vehicles.earRadius = ear
