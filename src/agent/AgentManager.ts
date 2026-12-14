@@ -450,6 +450,7 @@ export class AgentManager {
       activeEncounterPairs: Array.from(this.socialSystem.state.activeEncounterPairs),
       lastEncounterMinute: Array.from(this.socialSystem.state.lastEncounterMinute.entries()),
       rumours: Array.from(this.rumours.entries()),
+      rumourTimes: 'minutes',
       rumourCounter: this.rumourSystem.state.rumourCounter,
       naturalRumourKeys: Array.from(this.rumourSystem.state.naturalRumourKeys),
       rumourMutationKeys: Array.from(this.rumourSystem.state.rumourMutationKeys),
@@ -533,18 +534,32 @@ export class AgentManager {
       Agent.restore(saved.state, saved.conversations ?? [], this.world, this.simManager)
     )
     for (const agent of this.agents) this.simManager.addAgent(agent.state)
-    this.socialSystem.state.lastActions = new Map(snapshot.lastActions ?? [])
-    this.scheduleSystem.state.dailySchedules = new Map(snapshot.dailySchedules ?? [])
-    this.scheduleSystem.state.scheduleCursors = new Map(snapshot.scheduleCursors ?? [])
-    this.scheduleSystem.state.activeBlocks = new Map(snapshot.activeBlocks ?? [])
-    this.decisionEngine.state.decisionQueue = new Map(snapshot.decisionQueue ?? [])
+    // The systems were handed these maps when they were built (see the deps in the constructor), so a restore has to
+    // refill them: replacing one would leave the systems reading and writing the old, empty map.
+    const refill = <K, V>(map: Map<K, V>, entries: [K, V][] | undefined): void => {
+      map.clear()
+      for (const [key, value] of entries ?? []) map.set(key, value)
+    }
+    refill(this.socialSystem.state.lastActions, snapshot.lastActions)
+    refill(this.scheduleSystem.state.dailySchedules, snapshot.dailySchedules)
+    refill(this.scheduleSystem.state.scheduleCursors, snapshot.scheduleCursors)
+    refill(this.scheduleSystem.state.activeBlocks, snapshot.activeBlocks)
+    refill(this.decisionEngine.state.decisionQueue, snapshot.decisionQueue)
     this.socialSystem.state.pregeneratedConversations = new Map()
     this.currentDay = snapshot.currentDay ?? this.simManager.getDayNight().day
     this.decisionEngine.state.processedEventIds = new Set(snapshot.processedEventIds ?? [])
-    this.decisionEngine.state.llmRequestStatuses = new Map(snapshot.llmRequestStatuses ?? [])
+    refill(this.decisionEngine.state.llmRequestStatuses, snapshot.llmRequestStatuses)
     this.socialSystem.state.activeEncounterPairs = new Set(snapshot.activeEncounterPairs ?? [])
     this.socialSystem.state.lastEncounterMinute = new Map(snapshot.lastEncounterMinute ?? [])
-    this.rumours = new Map(snapshot.rumours ?? [])
+    refill(this.rumours, snapshot.rumours)
+    // Older saves stamped a rumour's creation in simulation milliseconds (6000 to the game minute), which
+    // kept it from ever expiring.
+    if (snapshot.rumourTimes !== 'minutes') {
+      const now = this.getAbsoluteMinute()
+      for (const rumour of this.rumours.values()) {
+        rumour.createdAt = Math.max(0, Math.round(now - (this.simManager.getSimTime() - rumour.createdAt) / 6000))
+      }
+    }
     this.rumourSystem.state.rumourCounter = snapshot.rumourCounter ?? 0
     this.rumourSystem.state.naturalRumourKeys = new Set(snapshot.naturalRumourKeys ?? [])
     this.rumourSystem.state.rumourMutationKeys = new Set(snapshot.rumourMutationKeys ?? [])
