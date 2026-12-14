@@ -667,6 +667,20 @@ export class AgentView {
     if (this.demonSigil) this.demonSigil.rotation.z = t * 0.35
   }
 
+  // For a photograph: stand here, whole and in view, turned this way, without the floating mood marker.
+  // The next ordinary update puts everything back (see showMarker for the one thing it does not).
+  pose(x: number, z: number, yaw: number): void {
+    this.root.visible = true
+    this.root.scale.setScalar(1)
+    this.root.position.set(x, standHeight(x, z), z)
+    this.root.rotation.y = yaw
+    this.showMarker(false)
+  }
+
+  showMarker(on: boolean): void {
+    this.gem.visible = on
+  }
+
   // Indoors: shrink away through the door instead of popping.
   setInside(target: number, dt: number): void {
     this.inside += (target - this.inside) * Math.min(1, dt * 8)

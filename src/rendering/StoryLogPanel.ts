@@ -111,7 +111,7 @@ export class StoryLogPanel {
       const why = ill?.reason ? ` (${this.escapeHtml(ill.reason)})` : ''
       return `<div style="margin:8px 0 4px;font-size:11px;color:#8b8466;">No picture was taken for this story${why}. <button data-retry-picture="${this.escapeHtml(moment.id)}" style="margin-left:6px;padding:2px 10px;cursor:pointer;border:1px solid #5a6b4f;border-radius:3px;background:#2a3222;color:#d8d2c0;font:inherit;">Take picture</button></div>`
     }
-    return `<figure style="margin:8px 0 4px;"><img alt="${this.escapeHtml(ill.caption)}" src="${src}" style="display:block;width:100%;max-width:440px;height:auto;border:1px solid #5a4a30;box-shadow:0 2px 8px rgba(0,0,0,.55);"><figcaption style="margin-top:4px;font-style:italic;font-size:11px;color:#a89f82;max-width:440px;">${this.escapeHtml(ill.caption)}</figcaption></figure>`
+    return `<figure style="margin:8px 0 4px;"><img alt="${this.escapeHtml(ill.caption)}" src="${src}" style="display:block;width:100%;max-width:440px;height:auto;border:1px solid #5a4a30;box-shadow:0 2px 8px rgba(0,0,0,.55);"><figcaption style="margin-top:4px;font-style:italic;font-size:11px;color:#a89f82;max-width:440px;">${this.escapeHtml(ill.caption)}</figcaption>${getActiveRenderer() === '3d' ? `<button data-retry-picture="${this.escapeHtml(moment.id)}" style="margin-top:4px;padding:2px 10px;cursor:pointer;border:1px solid #5a6b4f;border-radius:3px;background:#2a3222;color:#d8d2c0;font:11px inherit;">Retake picture</button>` : ''}</figure>`
   }
 
   private renderParagraphs(narrative: string): string {

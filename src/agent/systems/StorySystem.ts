@@ -37,6 +37,10 @@ export function createStoryState(): StoryState {
   }
 }
 
+// Stories about a place, a whole congregation or the village at large: their pictures are not portraits.
+// An obituary's subject is gone, and must not be pictured as whoever else its headline names.
+const PLACE_STORIES = new Set<StoryMomentKind>(['church_corrupted', 'flock_corrupted', 'land_corrupted', 'eldritch_blight', 'cults_extinguished', 'cult_fallen', 'only_cultists_survive', 'world_event', 'news_council', 'news_event', 'news_obituary', 'news_notices', 'news_digest'])
+
 // Story/narration: queues an LLM narration for a key story moment (a cult
 // forming, a prophet's birth, a demon's first ritual) and tracks which
 // "narrate only the first time" beats have already fired.
@@ -134,6 +138,7 @@ export class StorySystem {
       status: 'pending',
       createdAtMinute: this.deps.getAbsoluteMinute(),
       sourceEventId,
+      agentId,
     }
     this.state.storyMoments.push(moment)
     this.facts.set(moment.id, { facts, agentId })
@@ -490,6 +495,7 @@ export class StorySystem {
       sourceEventId,
       format,
       edition: this.deps.getCurrentDay(),
+      agentId,
     }
     this.state.storyMoments.push(moment)
     this.facts.set(moment.id, { facts, agentId })
@@ -547,8 +553,26 @@ export class StorySystem {
     const moment = this.state.storyMoments.find((m) => m.id === momentId)
     const saved = this.facts.get(momentId)
     if (!moment || moment.status !== 'ready' || moment.illustration?.status === 'pending') return false
-    void this.illustrate(moment, saved?.facts ?? moment.title, saved?.agentId ?? 'narrative')
+    void this.illustrate(moment, saved?.facts ?? moment.title, saved?.agentId ?? moment.agentId ?? 'narrative')
     return true
+  }
+
+  // The villager a story is about, if it is about one: its picture is of them, not of where they happen to be.
+  private starOf(moment: StoryMoment, c: ShotCandidates, agentId: string): ShotCandidates['villagers'][number] | undefined {
+    if (PLACE_STORIES.has(moment.kind)) return undefined
+    const headline = `${moment.headline} ${moment.title}`
+    const firstNamed = (text: string, names: (name: string) => string): ShotCandidates['villagers'][number] | undefined => {
+      let best: { v: ShotCandidates['villagers'][number]; at: number } | undefined
+      for (const v of c.villagers) {
+        const at = text.search(new RegExp(`\\b${names(v.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`))
+        if (at >= 0 && (!best || at < best.at)) best = { v, at }
+      }
+      return best?.v
+    }
+    // older entries did not record who they were about: go by the names in what was written
+    return firstNamed(headline, (name) => name)
+      ?? c.villagers.find((v) => v.id === agentId)
+      ?? (moment.agentId ? undefined : firstNamed(headline, (name) => name.split(' ')[0]) ?? firstNamed(moment.narrative, (name) => name))
   }
 
   private buildShotPrompt(moment: StoryMoment, facts: string, c: ShotCandidates): string {
@@ -557,7 +581,8 @@ export class StorySystem {
     const buildingName = (id?: string): string | undefined => c.buildings.find((b) => b.id === id)?.name
     const buildings = c.buildings.map((b) => `${b.name} (${b.type})`).join('; ')
     const villagers = c.villagers.map((v) => `${v.name} (${v.job}, ${v.buildingId ? `indoors at ${buildingName(v.buildingId)}` : 'outdoors'})`).join('; ')
-    return `The story that is to be illustrated.
+    const star = this.starOf(moment, c, this.facts.get(moment.id)?.agentId ?? moment.agentId ?? '')
+    return `${star ? `This picture is a portrait of ${star.name}: give ${star.name} as the subject, and write a caption about them.\n` : ''}The story that is to be illustrated.
 Headline: ${moment.headline || moment.title}
 What happened: ${facts}
 The story as printed: ${moment.narrative.slice(0, 700)}
@@ -592,8 +617,7 @@ Choose: "subject" (one exact name from above), "alsoInFrame" (up to three villag
       shot.buildingId = b.id
     }
     const aimAtVillager = (v: ShotCandidates['villagers'][number]): void => {
-      const home = v.buildingId ? c.buildings.find((b) => b.id === v.buildingId) : undefined
-      if (home) { aimAtBuilding(home); return }
+      shot.portraitId = v.id
       shot.subjectLabel = v.name
       shot.x = v.x
       shot.z = v.z
@@ -602,7 +626,9 @@ Choose: "subject" (one exact name from above), "alsoInFrame" (up to three villag
     }
     // the model's subject, if it named one that exists
     let aimed = false
-    if (d) {
+    const star = this.starOf(moment, c, agentId)
+    if (star) { aimAtVillager(star); aimed = true }
+    else if (d) {
       const b = find(c.buildings, d.subject)
       const v = find(c.villagers, d.subject)
       if (b) { aimAtBuilding(b); aimed = true } else if (v) { aimAtVillager(v); aimed = true }
@@ -627,6 +653,8 @@ Choose: "subject" (one exact name from above), "alsoInFrame" (up to three villag
         if (v && !v.buildingId && !shot.agentIds.includes(v.id)) shot.agentIds.push(v.id)
       }
     }
+    // close enough to know the face
+    if (shot.portraitId && shot.framing === 'wide') shot.framing = 'medium'
     return shot
   }
 }

@@ -8,6 +8,7 @@ import { Terrain } from './Terrain'
 import { Atmosphere } from './Atmosphere'
 import { buildBuilding, BuildingView } from './Buildings'
 import { buildStructure, StructureView } from './Structures'
+import { doorOf } from '@/utils/AStarPathfinder'
 import { placeShotCamera } from './shotCamera'
 import { AgentsLayer, DoorState } from './Agents'
 import { groundHeight } from './util'
@@ -320,17 +321,26 @@ export class Renderer3D implements GameRenderer {
     const W = 880
     const H = 560
 
+    // a portrait's subject is posed where they are, or on their own doorstep if they are inside
+    const sitter = shot.portraitId ? this.agentsLayer.views.get(shot.portraitId) : undefined
+    const indoorsAt = sitter && sitter.inside >= 0.5
+      ? this.world.getBuildings().find((b) => sitter.x >= b.position.x && sitter.x <= b.position.x + b.size.x && sitter.z >= b.position.y && sitter.z <= b.position.y + b.size.y)
+      : undefined
+    const door = indoorsAt ? doorOf(indoorsAt) : undefined
+    const spot = sitter ? (door ? { x: door.ax + 0.5, z: door.ay + 0.4 } : { x: sitter.x, z: sitter.z }) : undefined
+
     // where the camera looks: the subject, widened to take in anyone who should be in the picture
-    const points: { x: number; z: number }[] = [{ x: shot.x + 0.5, z: shot.z + 0.5 }]
+    const points: { x: number; z: number }[] = [spot ?? { x: shot.x + 0.5, z: shot.z + 0.5 }]
     for (const id of shot.agentIds) {
+      if (spot && id === shot.portraitId) continue
       const v = this.agentsLayer.views.get(id)
       if (v && v.inside < 0.5) points.push({ x: v.x, z: v.z })
     }
-    if (shot.buildingId === undefined && points.length > 1) points.shift() // a person is the subject: use where they are now
+    if (!spot && shot.buildingId === undefined && points.length > 1) points.shift() // a person is the subject: use where they are now
     const cx = points.reduce((a, p) => a + p.x, 0) / points.length
     const cz = points.reduce((a, p) => a + p.z, 0) / points.length
     const spread = Math.max(0, ...points.map((p) => Math.hypot(p.x - cx, p.z - cz)))
-    const base = { 'close-up': 3.2, medium: 6.5, wide: 14 }[shot.framing]
+    const base = (spot ? { 'close-up': 2.6, medium: 4, wide: 6 } : { 'close-up': 3.2, medium: 6.5, wide: 14 })[shot.framing]
     const reach = { 'close-up': 1.3, medium: 1.5, wide: 2.4 }[shot.framing]
     // a building is framed whole: far enough off that its walls and roof are in the picture, not the lens in them
     const subject = shot.buildingId ? this.buildings.get(shot.buildingId) ?? this.structures.get(shot.buildingId) : undefined
@@ -338,7 +348,8 @@ export class Renderer3D implements GameRenderer {
     const whole = bounds ? Math.max(Math.hypot(bounds.x, bounds.z) / 2, bounds.y / 2) * { 'close-up': 2.2, medium: 2.8, wide: 3.8 }[shot.framing] : 0
     const dist = Math.max(base, (shot.size + spread) * reach, whole)
     const pitch = THREE.MathUtils.degToRad({ low: 10, eye: 19, high: 46 }[shot.angle])
-    const az = THREE.MathUtils.degToRad({ front: 22, left: -68, right: 68, back: 158 }[shot.side])
+    // someone at their door is taken from the front: the house is behind them
+    const az = THREE.MathUtils.degToRad({ front: 22, left: -68, right: 68, back: 158 }[door ? 'front' : shot.side])
     const gy = groundHeight(cx, cz)
     const lookY = gy + (shot.buildingId ? Math.min(1.6, 0.5 + shot.size * 0.35) : 0.55)
 
@@ -371,13 +382,24 @@ export class Renderer3D implements GameRenderer {
       this.cam.fov = 34
       this.cam.aspect = W / H
       const obstacles = [...this.buildings.values(), ...this.structures.values()].map((v) => new THREE.Box3().setFromObject(v.group))
+      // their own house (its box takes in the step and lamp) is cut off behind them, so it still hides them from the back
+      if (door && indoorsAt && spot) {
+        const home = this.buildings.get(indoorsAt.id)
+        if (home) {
+          const box = new THREE.Box3().setFromObject(home.group)
+          obstacles[[...this.buildings.keys()].indexOf(indoorsAt.id)].max.z = Math.min(box.max.z, spot.z - 0.25)
+        }
+      }
       this.cam.position.copy(placeShotCamera(new THREE.Vector3(cx, lookY, cz), { azimuth: az, pitch, distance: dist }, obstacles, groundHeight))
       this.cam.lookAt(cx, lookY, cz)
       this.cam.updateMatrixWorld()
       this.cam.updateProjectionMatrix()
+      // turned towards the lens
+      if (sitter && spot) sitter.pose(spot.x, spot.z, Math.atan2(this.cam.position.x - spot.x, this.cam.position.z - spot.z))
       this.gl.render(this.scene, this.cam)
       url = this.canvas.toDataURL('image/jpeg', 0.92)
     } finally {
+      sitter?.showMarker(true)
       this.gl.setPixelRatio(prevRatio)
       this.gl.setSize(prevSize.x, prevSize.y, false)
       this.cam.fov = saved.fov
