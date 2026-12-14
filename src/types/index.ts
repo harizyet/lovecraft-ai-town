@@ -640,6 +640,7 @@ export interface StoryMoment {
   status: 'pending' | 'ready' | 'failed'
   createdAtMinute: number
   sourceEventId: string
+  agentId?: string // the villager the entry is about, whose likeness its picture shows
   // The village paper: most entries are chronicle prose (the omniscient Lovecraftian narrator); the rest are
   // newspaper articles written in a house style from what the village publicly knows.
   format?: 'chronicle' | 'news' | 'tabloid' | 'obituary' | 'notices' | 'digest'
@@ -664,6 +665,8 @@ export interface IllustrationShot {
   buildingId?: string
   size: number // radius of the subject in tiles (a building's footprint, or a person)
   agentIds: string[] // villagers to keep in frame
+  portraitId?: string // the villager who is the subject: shown even if they are indoors
+  elder?: string // the name of a power that shows on the plate, looming behind the scene
   framing: 'close-up' | 'medium' | 'wide'
   angle: 'low' | 'eye' | 'high'
   side: 'front' | 'left' | 'right' | 'back'

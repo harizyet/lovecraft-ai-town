@@ -4,7 +4,8 @@ import * as THREE from 'three'
 // without knowing what else is there, so a camera put exactly where asked can end up in a neighbour's
 // roof. This moves it as little as it needs to: out of every building, with a clear view of the subject.
 
-const ROOM = 1.2 // nothing may be nearer the lens than this
+const ROOM = 1.2 // no building may be nearer the lens than this
+const SLIM_ROOM = 0.35 // trees and posts take far less of the picture
 const DEG = Math.PI / 180
 
 export function placeShotCamera(
@@ -12,10 +13,12 @@ export function placeShotCamera(
   want: { azimuth: number; pitch: number; distance: number },
   obstacles: THREE.Box3[],
   groundAt: (x: number, z: number) => number,
+  slim: THREE.Box3[] = [],
+  climbCost = 1, // how much worse going higher is than going round
 ): THREE.Vector3 {
   // whatever surrounds the subject (its own walls, the market it stands in) cannot also be in the way
-  const between = obstacles.filter((b) => !b.containsPoint(target))
-  const keepOut = obstacles.map((b) => b.clone().expandByScalar(ROOM))
+  const between = [...obstacles, ...slim].filter((b) => !b.containsPoint(target))
+  const keepOut = [...obstacles.map((b) => b.clone().expandByScalar(ROOM)), ...slim.map((b) => b.clone().expandByScalar(SLIM_ROOM))]
 
   const tries: { az: number; pitch: number; dist: number; cost: number }[] = []
   for (const farther of [1, 1.25, 1.6, 2.1]) {
@@ -25,7 +28,7 @@ export function placeShotCamera(
           az: want.azimuth + round * DEG,
           pitch: Math.min(75 * DEG, want.pitch + higher * DEG),
           dist: want.distance * farther,
-          cost: Math.abs(round) / 40 + higher / 12 + (farther - 1) * 3,
+          cost: Math.abs(round) / 40 + (higher / 12) * climbCost + (farther - 1) * 3,
         })
       }
     }

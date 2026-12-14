@@ -261,7 +261,7 @@ export class AgentView {
       const hairMat = mat(HAIR[(h >>> 5) % HAIR.length])
       // a woman's hair is a bob that falls to the jaw, or is pinned up in a bun
       const bob = female && (h >>> 8) % 2 === 0
-      const hair = new THREE.Mesh(new THREE.SphereGeometry(female ? 0.135 : 0.125, 8, 6, 0, Math.PI * 2, 0, Math.PI * (bob ? 0.78 : 0.55)), hairMat)
+      const hair = openFaced(female ? 0.135 : 0.125, bob ? 0.78 : 0.55, hairMat)
       hair.position.set(0, 0.01, -0.012)
       head.add(hair)
       if (female && !bob) head.add(sphere(0.055, hairMat, 0, 0.0, -0.125, 0))
@@ -296,11 +296,18 @@ export class AgentView {
         break
       }
       case 'cloche':
-        head.add(sphere(0.135, c, 0, 0.02, 0, 1))
-        head.add(cyl(0.16, 0.16, 0.015, c, 0, 0.03, 0, 10))
+      {
+        const crown = openFaced(0.138, 0.65, c)
+        crown.position.y = 0.02
+        head.add(crown, cyl(0.16, 0.16, 0.015, c, 0, 0.065, 0, 10))
+      }
         break
       case 'kerchief':
-        head.add(sphere(0.125, c, 0, 0.025, -0.01, 1))
+      {
+        const scarf = openFaced(0.138, 0.7, c)
+        scarf.position.set(0, 0.015, -0.012)
+        head.add(scarf)
+      }
         break
       case 'straw':
         head.add(cyl(0.25, 0.25, 0.015, mat(0xb59a54), 0, 0.075, 0, 10), cyl(0.1, 0.11, 0.09, mat(0xb59a54), 0, 0.08, 0, 8))
@@ -667,6 +674,20 @@ export class AgentView {
     if (this.demonSigil) this.demonSigil.rotation.z = t * 0.35
   }
 
+  // For a photograph: stand here, whole and in view, turned this way, without the floating mood marker.
+  // The next ordinary update puts everything back (see showMarker for the one thing it does not).
+  pose(x: number, z: number, yaw: number): void {
+    this.root.visible = true
+    this.root.scale.setScalar(1)
+    this.root.position.set(x, standHeight(x, z), z)
+    this.root.rotation.y = yaw
+    this.showMarker(false)
+  }
+
+  showMarker(on: boolean): void {
+    this.gem.visible = on
+  }
+
   // Indoors: shrink away through the door instead of popping.
   setInside(target: number, dt: number): void {
     this.inside += (target - this.inside) * Math.min(1, dt * 8)
@@ -699,6 +720,17 @@ export interface AgentAnchor {
   view: AgentView
   buildingId?: string
   insideClosed: boolean
+}
+
+// A covering for the head that leaves the face showing: a cap over the crown, then down the sides and
+// back as far as `down` (a share of the way from the top of the head to the chin).
+function openFaced(r: number, down: number, material: THREE.Material): THREE.Group {
+  const g = new THREE.Group()
+  const brow = 0.34
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(r, 10, 4, 0, Math.PI * 2, 0, Math.PI * brow), material))
+  // phi is measured so that the face, towards +z, is at a quarter turn
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(r, 8, 4, Math.PI * 0.82, Math.PI * 1.36, Math.PI * brow, Math.PI * (down - brow)), material))
+  return g
 }
 
 export class AgentsLayer {

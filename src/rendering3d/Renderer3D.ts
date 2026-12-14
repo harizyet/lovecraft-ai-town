@@ -8,6 +8,8 @@ import { Terrain } from './Terrain'
 import { Atmosphere } from './Atmosphere'
 import { buildBuilding, BuildingView } from './Buildings'
 import { buildStructure, StructureView } from './Structures'
+import { buildElder, disposeElder, ELDER_HEIGHT } from './ElderBeings'
+import { doorOf } from '@/utils/AStarPathfinder'
 import { placeShotCamera } from './shotCamera'
 import { AgentsLayer, DoorState } from './Agents'
 import { groundHeight } from './util'
@@ -320,25 +322,37 @@ export class Renderer3D implements GameRenderer {
     const W = 880
     const H = 560
 
+    // a portrait's subject is posed where they are, or on their own doorstep if they are inside
+    const sitter = shot.portraitId ? this.agentsLayer.views.get(shot.portraitId) : undefined
+    const indoorsAt = sitter && sitter.inside >= 0.5
+      ? this.world.getBuildings().find((b) => sitter.x >= b.position.x && sitter.x <= b.position.x + b.size.x && sitter.z >= b.position.y && sitter.z <= b.position.y + b.size.y)
+      : undefined
+    const door = indoorsAt ? doorOf(indoorsAt) : undefined
+    const spot = sitter ? (door ? { x: door.ax + 0.5, z: door.ay + 0.4 } : { x: sitter.x, z: sitter.z }) : undefined
+
     // where the camera looks: the subject, widened to take in anyone who should be in the picture
-    const points: { x: number; z: number }[] = [{ x: shot.x + 0.5, z: shot.z + 0.5 }]
+    const points: { x: number; z: number }[] = [spot ?? { x: shot.x + 0.5, z: shot.z + 0.5 }]
     for (const id of shot.agentIds) {
+      if (spot && id === shot.portraitId) continue
       const v = this.agentsLayer.views.get(id)
       if (v && v.inside < 0.5) points.push({ x: v.x, z: v.z })
     }
-    if (shot.buildingId === undefined && points.length > 1) points.shift() // a person is the subject: use where they are now
+    if (!spot && shot.buildingId === undefined && points.length > 1) points.shift() // a person is the subject: use where they are now
     const cx = points.reduce((a, p) => a + p.x, 0) / points.length
     const cz = points.reduce((a, p) => a + p.z, 0) / points.length
     const spread = Math.max(0, ...points.map((p) => Math.hypot(p.x - cx, p.z - cz)))
-    const base = { 'close-up': 3.2, medium: 6.5, wide: 14 }[shot.framing]
+    const base = (spot ? { 'close-up': 2.6, medium: 4, wide: 6 } : { 'close-up': 3.2, medium: 6.5, wide: 14 })[shot.framing]
     const reach = { 'close-up': 1.3, medium: 1.5, wide: 2.4 }[shot.framing]
     // a building is framed whole: far enough off that its walls and roof are in the picture, not the lens in them
     const subject = shot.buildingId ? this.buildings.get(shot.buildingId) ?? this.structures.get(shot.buildingId) : undefined
     const bounds = subject ? new THREE.Box3().setFromObject(subject.group).getSize(new THREE.Vector3()) : undefined
     const whole = bounds ? Math.max(Math.hypot(bounds.x, bounds.z) / 2, bounds.y / 2) * { 'close-up': 2.2, medium: 2.8, wide: 3.8 }[shot.framing] : 0
-    const dist = Math.max(base, (shot.size + spread) * reach, whole)
-    const pitch = THREE.MathUtils.degToRad({ low: 10, eye: 19, high: 46 }[shot.angle])
-    const az = THREE.MathUtils.degToRad({ front: 22, left: -68, right: 68, back: 158 }[shot.side])
+    // something behind them: stand back and look from low down, so there is sky for it to fill
+    const room = shot.elder ? { 'close-up': 7, medium: 8.5, wide: 12 }[shot.framing] : 0
+    const dist = Math.max(base, (shot.size + spread) * reach, whole, room)
+    const pitch = THREE.MathUtils.degToRad(shot.elder ? 3 : { low: 10, eye: 19, high: 46 }[shot.angle])
+    // someone at their door is taken from the front: the house is behind them
+    const az = THREE.MathUtils.degToRad({ front: 22, left: -68, right: 68, back: 158 }[door ? 'front' : shot.side])
     const gy = groundHeight(cx, cz)
     const lookY = gy + (shot.buildingId ? Math.min(1.6, 0.5 + shot.size * 0.35) : 0.55)
 
@@ -360,6 +374,7 @@ export class Renderer3D implements GameRenderer {
     const savedPos = this.cam.position.clone()
     const savedQuat = this.cam.quaternion.clone()
     let url: string | null = null
+    let elder: THREE.Group | undefined
     try {
       this.terrain.setDetail(12) // full detail, however far out the player is zoomed
       this.atmosphere.update(0.3, t, focusVec, extent, dn, weather, 0, this.eventVis.look)
@@ -371,13 +386,51 @@ export class Renderer3D implements GameRenderer {
       this.cam.fov = 34
       this.cam.aspect = W / H
       const obstacles = [...this.buildings.values(), ...this.structures.values()].map((v) => new THREE.Box3().setFromObject(v.group))
-      this.cam.position.copy(placeShotCamera(new THREE.Vector3(cx, lookY, cz), { azimuth: az, pitch, distance: dist }, obstacles, groundHeight))
+      // a lens in the branches is as bad as one in a roof
+      const slim: THREE.Box3[] = []
+      for (const tree of this.terrain.trees) {
+        if (Math.hypot(tree.x - cx, tree.z - cz) > dist * 2.1 + 3) continue
+        const y = groundHeight(tree.x, tree.z)
+        const half = 0.5 * tree.s
+        slim.push(new THREE.Box3(new THREE.Vector3(tree.x - half, y, tree.z - half), new THREE.Vector3(tree.x + half, y + 2.3 * tree.s, tree.z + half)))
+      }
+      for (const post of this.atmosphere.posts) {
+        const y = groundHeight(post.x, post.z)
+        slim.push(new THREE.Box3(new THREE.Vector3(post.x - 0.15, y, post.z - 0.15), new THREE.Vector3(post.x + 0.15, y + 1.8, post.z + 0.15)))
+      }
+      // their own house (its box takes in the step and lamp) is cut off behind them, so it still hides them from the back
+      if (door && indoorsAt && spot) {
+        const home = this.buildings.get(indoorsAt.id)
+        if (home) {
+          const box = new THREE.Box3().setFromObject(home.group)
+          obstacles[[...this.buildings.keys()].indexOf(indoorsAt.id)].max.z = Math.min(box.max.z, spot.z - 0.25)
+        }
+      }
+      this.cam.position.copy(placeShotCamera(new THREE.Vector3(cx, lookY, cz), { azimuth: az, pitch, distance: dist }, obstacles, groundHeight, slim, shot.elder ? 4 : 1))
       this.cam.lookAt(cx, lookY, cz)
+      if (shot.elder) {
+        // tilt up for as much sky as will still leave the subject's feet in the picture
+        const flat = Math.hypot(cx - this.cam.position.x, cz - this.cam.position.z)
+        const toFeet = Math.atan2(this.cam.position.y - gy, flat)
+        const down = toFeet - THREE.MathUtils.degToRad(this.cam.fov / 2 - 2.5)
+        this.cam.lookAt(cx, this.cam.position.y - Math.tan(down) * flat, cz)
+      }
       this.cam.updateMatrixWorld()
       this.cam.updateProjectionMatrix()
+      // turned towards the lens
+      if (sitter && spot) sitter.pose(spot.x, spot.z, Math.atan2(this.cam.position.x - spot.x, this.cam.position.z - spot.z))
+      if (shot.elder) {
+        elder = this.raiseElder(shot.elder, cx, cz)
+        this.scene.add(elder)
+      }
       this.gl.render(this.scene, this.cam)
       url = this.canvas.toDataURL('image/jpeg', 0.92)
     } finally {
+      if (elder) {
+        this.scene.remove(elder)
+        disposeElder(elder)
+      }
+      sitter?.showMarker(true)
       this.gl.setPixelRatio(prevRatio)
       this.gl.setSize(prevSize.x, prevSize.y, false)
       this.cam.fov = saved.fov
@@ -390,6 +443,27 @@ export class Renderer3D implements GameRenderer {
       this.agentsLayer.update(snap.agents, 0.001, t, this.selectedId, snap.weather.condition, this.doorStates(), eventLook, this.atmosphere.darkness, this.focus)
     }
     return url
+  }
+
+  // Stands the being behind the subject, a little to one side, as tall as the frame will hold.
+  private raiseElder(name: string, cx: number, cz: number): THREE.Group {
+    const away = new THREE.Vector2(cx - this.cam.position.x, cz - this.cam.position.z)
+    const near = away.length()
+    away.normalize()
+    const back = 7
+    const aside = (name.length % 2 ? 1 : -1) * 2.1
+    const x = cx + away.x * back - away.y * aside
+    const z = cz + away.y * back + away.x * aside
+    const base = groundHeight(x, z)
+    // how high the top edge of the picture reaches, that far off
+    const look = this.cam.getWorldDirection(new THREE.Vector3())
+    const top = this.cam.position.y + (near + back) * Math.tan(Math.asin(look.y) + THREE.MathUtils.degToRad(this.cam.fov / 2))
+    const height = THREE.MathUtils.clamp((top - base) * 0.9, 3.2, 8)
+    const being = buildElder(name)
+    being.scale.setScalar(height / ELDER_HEIGHT)
+    being.position.set(x, base, z)
+    being.rotation.y = Math.atan2(this.cam.position.x - x, this.cam.position.z - z)
+    return being
   }
 
   // The map is generated after the renderer exists, and again on a village reset.
