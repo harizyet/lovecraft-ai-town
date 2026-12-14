@@ -154,7 +154,7 @@ export function gambrelRoof(span: number, length: number, rise: number, overhang
   for (let i = 0; i < prof.length - 1; i++) {
     const [z0, y0] = prof[i]
     const [z1, y1] = prof[i + 1]
-    v.push(-hl, y0, z0, hl, y0, z0, hl, y1, z1, -hl, y0, z0, hl, y1, z1, -hl, y1, z1)
+    v.push(-hl, y0, z0, hl, y1, z1, hl, y0, z0, -hl, y0, z0, -hl, y1, z1, hl, y1, z1) // wound to face outward
   }
   // gable ends (fan)
   for (let i = 1; i < prof.length - 1; i++) {
@@ -231,7 +231,7 @@ let clearW = 0
 let clearH = 0
 
 // Tile distance (Chebyshev, capped) from each tile to the nearest building or water.
-export function setWarpClearance(world: { width: number; height: number; tiles: { type: string }[][] }): void {
+export function setWarpClearance(world: { width: number; height: number; tiles: { type: string; structureId?: string }[][] }): void {
   const W = world.width
   const H = world.height
   const CAP = 8
@@ -240,7 +240,7 @@ export function setWarpClearance(world: { width: number; height: number; tiles: 
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const t = world.tiles[y][x].type
-      if (t === 'building' || t === 'water' || t === 'brackish_water') {
+      if (t === 'building' || t === 'water' || t === 'brackish_water' || world.tiles[y][x].structureId) {
         d[y * W + x] = 0
         queue.push(y * W + x)
       }
@@ -311,7 +311,7 @@ export function roadWarp(x: number, z: number): { dx: number; dz: number } {
 
 // ---------------------------------------------------------------------------------
 // Ground height. The simulation grid is flat; this is purely how the town is drawn:
-// rolling hills in the open, levelled pads under buildings, flat banks around water,
+// rolling hills in the open, one level under every road and building, flat banks around water,
 // and a fade back to the moor at the map edge. Everything that stands on the ground
 // (buildings, villagers, trees, lamps, roads) asks `groundHeight`.
 
@@ -333,60 +333,46 @@ type HeightWorld = {
   height: number
   tiles: { type: string; bridge?: boolean }[][]
   buildings: Map<string, { position: { x: number; y: number }; size: { x: number; y: number } }>
+  structures?: Map<string, { position: { x: number; y: number }; size: { x: number; y: number } }>
 }
 
 
-const MAX_GRADE = 0.2 // rise per tile along a road (about 11 degrees)
+// Every road, path, house and monument stands at this one height, so nothing anyone walks on ever tilts.
+const ROAD_LEVEL = 0
+const BANK_GRADE = 0.35 // how steeply the hills may climb away from the level ground
 
-function carveRoads(world: HeightWorld, data: Float32Array, cw: number, W: number, H: number): void {
-  const pts: { x: number; z: number; tx: number; ty: number; p: number }[] = []
-  const at = new Map<string, number>()
+// Levels the settled ground and reins in the hills around it: away from a road or a wall the land may
+// rise only so fast, which leaves open country hilly and roads running through it in gentle cuttings.
+function levelSettledGround(world: HeightWorld, data: Float32Array, cw: number, W: number, H: number, waterD: Float32Array): void {
+  // spots that must be flat, with the radius round each: a road tile as laid out and as it is drawn
+  // (it bends, see roadWarp), with enough margin for its full width and the mesh that carries it
+  const spots: { x: number; z: number; r: number }[] = []
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const ty = world.tiles[y]?.[x]?.type
-      if ((ty !== 'road' && ty !== 'path') || world.tiles[y][x].bridge) continue
-      const cx = x + 0.5
-      const cz = y + 0.5
-      const w = roadWarp(cx, cz)
-      const wx = Math.max(0.5, Math.min(W - 0.5, cx + w.dx))
-      const wz = Math.max(0.5, Math.min(H - 0.5, cz + w.dz))
-      at.set(`${x},${y}`, pts.length)
-      pts.push({ x: wx, z: wz, tx: x, ty: y, p: groundHeightOn(data, cw, W, H, wx, wz) })
-    }
-  }
-  if (!pts.length) return
-  // 1. smooth the profile along the roads (gaussian over nearby road tiles)
-  const smooth = pts.map((a) => {
-    let sw = 0
-    let sh = 0
-    for (const b of pts) {
-      const d2 = (a.tx - b.tx) ** 2 + (a.ty - b.ty) ** 2
-      if (d2 > 100) continue
-      const w = Math.exp(-d2 / 18)
-      sw += w
-      sh += w * b.p
-    }
-    return sh / sw
-  })
-  // 2. cap the gradient between neighbouring road tiles
-  for (let pass = 0; pass < 24; pass++) {
-    for (let i = 0; i < pts.length; i++) {
-      const a = pts[i]
-      for (const [dx, dy] of [[1, 0], [0, 1]]) {
-        const j = at.get(`${a.tx + dx},${a.ty + dy}`)
-        if (j === undefined) continue
-        const diff = smooth[j] - smooth[i]
-        if (Math.abs(diff) > MAX_GRADE) {
-          const fix = (Math.abs(diff) - MAX_GRADE) / 2
-          smooth[i] += Math.sign(diff) * fix
-          smooth[j] -= Math.sign(diff) * fix
-        }
+      if (ty !== 'road' && ty !== 'path') continue
+      spots.push({ x: x + 0.5, z: y + 0.5, r: 1.6 })
+      for (const [dx, dy] of [[0, 0], [0.5, 0.5], [1, 0], [0, 1], [1, 1]]) {
+        const w = roadWarp(x + dx, y + dy)
+        spots.push({ x: x + dx + w.dx, z: y + dy + w.dz, r: 1.6 })
       }
     }
   }
-  pts.forEach((p, i) => (p.p = smooth[i]))
-  // 3. pull the ground within reach of each lane toward its profile
-  pullToProfile(data, cw, W, H, pts, 2.3, 0.85)
+  const footprints = [...world.buildings.values(), ...(world.structures?.values() ?? [])]
+  for (let cy = 0; cy <= H; cy++) {
+    for (let cx = 0; cx <= W; cx++) {
+      let out = Infinity // distance beyond the edge of the nearest level ground
+      for (const p of spots) out = Math.min(out, Math.hypot(p.x - cx, p.z - cy) - p.r)
+      for (const b of footprints) {
+        const dx = Math.max(b.position.x - cx, 0, cx - b.position.x - b.size.x)
+        const dy = Math.max(b.position.y - cy, 0, cy - b.position.y - b.size.y)
+        out = Math.min(out, Math.hypot(dx, dy) - 1.2)
+      }
+      const i = cy * cw + cx
+      if (out <= 0) data[i] = waterD[i] < 1 ? Math.min(data[i], ROAD_LEVEL) : ROAD_LEVEL
+      else data[i] = Math.min(data[i], ROAD_LEVEL + out * BANK_GRADE)
+    }
+  }
 }
 
 function pullToProfile(data: Float32Array, cw: number, W: number, H: number, pts: { x: number; z: number; p: number }[], R: number, inner: number): void {
@@ -571,52 +557,23 @@ export function setHeightField(world: HeightWorld): void {
       const roll = (fbm(cx * 0.11 + 50, cy * 0.11 + 20) - 0.5) * 0.7
       let h = hills + roll + 0.35
       h *= smoothstep(0.5, 2, waterD[cy * cw + cx]) // lakes sit in flat ground
-      h *= 0.35 + 0.65 * smoothstep(0.6, 4.5, roadD[cy * cw + cx]) // hills ease off near roads, which are then graded below
+      h *= 0.35 + 0.65 * smoothstep(0.6, 4.5, roadD[cy * cw + cx]) // hills ease off near roads
       const edge = Math.min(cx, cy, W - cx, H - cy)
       h *= smoothstep(0, 5, edge) // fades into the moor at the border
       data[cy * cw + cx] = Math.max(waterD[cy * cw + cx] < 1 ? 0 : -0.05, h)
     }
   }
+  levelSettledGround(world, data, cw, W, H, waterD) // first, so that brooks run down the finished land
   traceStreams(world, data, cw, W, H, waterD)
-  // Roads: cut a corridor along the (warped) lane at a smooth, gently graded height, so
-  // a road climbs a hill the way a real one does instead of following every bump.
-  carveRoads(world, data, cw, W, H)
-  // Level a pad under every building, blended into the slope around it.
-  for (const b of world.buildings.values()) {
-    const x0 = b.position.x
-    const y0 = b.position.y
-    const x1 = x0 + b.size.x
-    const y1 = y0 + b.size.y
-    let sum = 0
-    let n = 0
-    for (let cy = y0; cy <= y1; cy++) {
-      for (let cx = x0; cx <= x1; cx++) {
-        if (cx < 0 || cy < 0 || cx > W || cy > H) continue
-        sum += data[cy * cw + cx]
-        n++
-      }
-    }
-    if (!n) continue
-    const pad = sum / n
-    const M = 2.5
-    for (let cy = Math.floor(y0 - M); cy <= Math.ceil(y1 + M); cy++) {
-      for (let cx = Math.floor(x0 - M); cx <= Math.ceil(x1 + M); cx++) {
-        if (cx < 0 || cy < 0 || cx > W || cy > H) continue
-        const dx = Math.max(x0 - cx, 0, cx - x1)
-        const dy = Math.max(y0 - cy, 0, cy - y1)
-        const w = 1 - smoothstep(0.4, M, Math.hypot(dx, dy))
-        const i = cy * cw + cx
-        data[i] += (pad - data[i]) * w
-      }
-    }
-  }
+  levelSettledGround(world, data, cw, W, H, waterD) // and again, where a brook's channel reached a road
   HF = data
   hfW = W
   hfH = H
 }
 
 const BRIDGES = new Set<number>()
-export const BRIDGE_LIFT = 0.14
+// How high a bridge deck stands above the road it carries: not at all, so there is no step onto it.
+export const BRIDGE_LIFT = 0
 
 // Where a villager's feet go: the ground, or the deck of a bridge.
 export function standHeight(x: number, z: number): number {

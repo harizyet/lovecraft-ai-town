@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { AgentState, TileType } from '@/types'
 import { World } from '@/world/World'
 import { box, cyl, sphere, mat, roadWarp, standHeight, earGain } from './util'
+import { kerbPosition } from './kerb'
 import { audio } from '@/audio/AudioManager'
 
 // Traffic on the village roads, of the period (the 1920s): a Model T touring car, a Ford TT flatbed
@@ -233,7 +234,7 @@ export class Vehicles {
       shadowCasters.push(bed, horse)
     }
     if (!this.lowPower) for (const m of shadowCasters) m.traverse((o) => { o.castShadow = true })
-    const lane = 0.4
+    const lane = 0.36 // well inside the carriageway, leaving its sides to people on foot
     const v: Vehicle = { kind, group: g, wheels, wheelR, legs, tx: 0, ty: 0, dx: 1, dy: 0, s: 0, speed: 0, cruise, yaw: 0, blockedFor: 0, honked: false, hoofIdx: 0, phase: this.rnd() * 6, px: 0, pz: 0, fx: 1, fz: 0, lane }
     g.scale.setScalar(kind === 'cart' ? 1.4 : kind === 'lorry' ? 1.55 : 1.45) // a motor car is longer than a villager is tall, twice over
     return v
@@ -334,11 +335,14 @@ export class Vehicles {
       const stopDist = 1.6 + v.speed * 0.3
       for (const a of agents) {
         if (!a.alive) continue
-        const rx = a.position.x + 0.5 - v.px
-        const rz = a.position.y + 0.5 - v.pz
-        const along = rx * v.fx + rz * v.fz
-        const side = Math.abs(-rx * v.fz + rz * v.fx)
-        if (along > 0.2 && along < stopDist + 0.5 && side < 0.75) { blocked = true; break }
+        // where they are drawn, so that a walker at the roadside holds nobody up. Measured on the straight
+        // grid, before the road's bends: they shift the lane and its edge by slightly different amounts
+        const seen = kerbPosition(this.world, a)
+        const rx = seen.x - (v.tx + 0.5 + v.dx * v.s - v.dy * v.lane)
+        const rz = seen.z - (v.ty + 0.5 + v.dy * v.s + v.dx * v.lane)
+        const along = rx * v.dx + rz * v.dy
+        const side = Math.abs(-rx * v.dy + rz * v.dx)
+        if (along > 0.2 && along < stopDist + 0.5 && side < 0.44) { blocked = true; break }
       }
       if (!blocked) {
         for (const o of this.vehicles) {

@@ -292,7 +292,7 @@ export class EnvironmentSystem {
     this.state.blightedTileKeys.add(key)
     const wasWater = tile.type === TileType.WATER
     tile.type = wasWater ? TileType.BRACKISH_WATER : TileType.BLIGHTED
-    if (!wasWater) tile.walkable = true
+    if (!wasWater && !tile.structureId) tile.walkable = true
 
     let nearest: CorruptionSource | undefined
     let nearestDist = Infinity

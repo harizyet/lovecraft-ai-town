@@ -237,3 +237,40 @@ export function vergeTexture(): THREE.Texture {
   t.colorSpace = THREE.SRGBColorSpace
   return t
 }
+
+// Weathered bridge planking: boards running along the texture's u axis, each its own shade, with dark
+// gaps between them, grain along their length, staggered butt joints and the odd nail.
+export function woodTextures(): { map: THREE.Texture; bump: THREE.Texture } {
+  const BOARDS = 12 // per repeat
+  const cv = document.createElement('canvas')
+  cv.width = cv.height = SIZE
+  const g = cv.getContext('2d')!
+  const img = g.createImageData(SIZE, SIZE)
+  const bc = document.createElement('canvas')
+  bc.width = bc.height = SIZE
+  const bg = bc.getContext('2d')!
+  const bimg = bg.createImageData(SIZE, SIZE)
+  for (let py = 0; py < SIZE; py++) {
+    const board = Math.floor((py / SIZE) * BOARDS)
+    const within = (py / SIZE) * BOARDS - board
+    const joint = hash2(board, 31)
+    for (let px = 0; px < SIZE; px++) {
+      const u = px / SIZE
+      const along = Math.abs(((u - joint + 1.5) % 1) - 0.5) * SIZE // pixels from this board's butt joint
+      const gap = within < 0.07 || within > 0.95 || along < 2.5
+      const nail = Math.hypot(along - 12, (within - 0.5) * (SIZE / BOARDS)) < 3
+      const grain = tnoise(u * 10, (py / SIZE) * 120, 10, board + 5) * 0.5 + tnoise(u * 40, (py / SIZE) * 240, 40, board + 17) * 0.25
+      const k = (0.72 + hash2(board, 7) * 0.38) * (0.75 + grain * 0.65) * (gap ? 0.35 : nail ? 0.45 : 1)
+      const o = (py * SIZE + px) * 4
+      img.data[o] = Math.min(255, 132 * k)
+      img.data[o + 1] = Math.min(255, 98 * k)
+      img.data[o + 2] = Math.min(255, 66 * k)
+      img.data[o + 3] = 255
+      bimg.data[o] = bimg.data[o + 1] = bimg.data[o + 2] = gap ? 40 : nail ? 230 : 170 + grain * 70
+      bimg.data[o + 3] = 255
+    }
+  }
+  g.putImageData(img, 0, 0)
+  bg.putImageData(bimg, 0, 0)
+  return { map: toTexture(cv, true), bump: toTexture(bc, false) }
+}

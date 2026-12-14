@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { TileType } from '@/types'
 import { World } from '@/world/World'
-import { asphaltTextures, cobbleTextures, dirtTextures, vergeTexture } from './PathTextures'
+import { asphaltTextures, cobbleTextures, dirtTextures, vergeTexture, woodTextures } from './PathTextures'
 import { hash2, valueNoise, mulberry, hashString, tileType, roadWarp, setWarpClearance, setHeightField, groundHeight, heightAtCorner, forestDensity, getStreams, BRIDGE_LIFT } from './util'
 
 const BRIDGE_WIDEN = 0.55 // how far a bridge deck spreads past the tile on each side
@@ -203,6 +203,7 @@ export class Terrain {
   private tarmacTex = asphaltTextures()
   private cobbleTex = cobbleTextures()
   private dirtTex = dirtTextures()
+  private woodTex = woodTextures()
   private vergeTex = vergeTexture()
   private corruptionGeo!: THREE.PlaneGeometry
   private fogGeo!: THREE.PlaneGeometry
@@ -380,6 +381,7 @@ export class Terrain {
   private buildingSignature(): string {
     let s = ''
     for (const b of this.world.buildings.values()) s += `${b.id}@${b.position.x},${b.position.y};`
+    for (const id of this.world.structures.keys()) s += `${id};`
     return s
   }
 
@@ -509,6 +511,21 @@ export class Terrain {
     const tarmac: Surf = { pos: [], uv: [], col: [] }
     const cobble: Surf = { pos: [], uv: [], col: [] }
     const earth: Surf = { pos: [], uv: [], col: [] }
+    const wood: Surf = { pos: [], uv: [], col: [] }
+    const isWay = (x: number, y: number): boolean => type(x, y) === TileType.ROAD || type(x, y) === TileType.PATH
+    // where a brook meets a road it passes under a little wooden bridge: one per crossing, however many
+    // tiles of road the brook runs over there
+    const crossings = new Set<number>()
+    for (const line of getStreams()) {
+      for (const q of line) {
+        const x = Math.floor(q.x)
+        const y = Math.floor(q.z)
+        if (!isWay(x, y) || this.world.tiles[y][x].bridge) continue
+        if ([...crossings].some((i) => Math.hypot((i % W) - x, Math.floor(i / W) - y) < 3)) continue
+        crossings.add(y * W + x)
+      }
+    }
+    const planked = (x: number, y: number): boolean => !!this.world.tiles[y]?.[x]?.bridge || crossings.has(y * W + x)
     const vergePos: number[] = []
     const vergeUv: number[] = []
     const TEX = 3 // tiles per texture repeat
@@ -518,7 +535,7 @@ export class Terrain {
       const wz = z + w.dz
       return [wx, groundHeight(wx, wz) + y, wz, wx, wz]
     }
-    const quadInto = (surf: Surf, x0: number, z0: number, s: number, y: number, tex: boolean, grow: { l?: number; r?: number; u?: number; d?: number } = {}): void => {
+    const quadInto = (surf: Surf, x0: number, z0: number, s: number, y: number, tex: boolean, grow: { l?: number; r?: number; u?: number; d?: number } = {}, turn = false): void => {
       const xa = x0 - (grow.l ?? 0)
       const xb = x0 + s + (grow.r ?? 0)
       const za = z0 - (grow.u ?? 0)
@@ -526,7 +543,8 @@ export class Terrain {
       const c = [corner(xa, za, y), corner(xa, zb, y), corner(xb, za, y), corner(xb, zb, y)]
       for (const i of [0, 1, 2, 2, 1, 3]) {
         surf.pos.push(c[i][0], c[i][1], c[i][2])
-        if (tex) surf.uv.push(c[i][3] / TEX, c[i][4] / TEX)
+        // turned a quarter, so that planks always lie across the way you walk
+        if (tex) surf.uv.push(c[i][turn ? 4 : 3] / TEX, c[i][turn ? 3 : 4] / TEX)
       }
     }
     const vergeQuad = (x0: number, z0: number, s: number, y: number): void => {
@@ -541,16 +559,18 @@ export class Terrain {
       for (let x = 0; x < W; x++) {
         const t = type(x, y)
         if (t !== TileType.ROAD && t !== TileType.PATH) continue
-        const lift = this.world.tiles[y][x].bridge ? BRIDGE_LIFT : 0
+        const bridge = !!this.world.tiles[y][x].bridge
+        const lift = bridge ? BRIDGE_LIFT : 0
         const isTarmac = t === TileType.ROAD && !this.world.tiles[y][x].cobble
-        const surf = isTarmac ? tarmac : t === TileType.ROAD ? cobble : earth
+        const surf = planked(x, y) ? wood : isTarmac ? tarmac : t === TileType.ROAD ? cobble : earth
+        const turn = surf === wood && (isWay(x - 1, y) || isWay(x + 1, y))
         for (let sy = 0; sy < 2; sy++) {
           for (let sx = 0; sx < 2; sx++) {
-            if (!lift) { if (isTarmac) vergeQuad(x - 0.4 + sx * 0.5, y - 0.4 + sy * 0.5, 1.3, 0.02); else vergeQuad(x - 0.25 + sx * 0.5, y - 0.25 + sy * 0.5, 1.0, 0.02) }
+            if (!bridge) { if (isTarmac) vergeQuad(x - 0.4 + sx * 0.5, y - 0.4 + sy * 0.5, 1.3, 0.02); else vergeQuad(x - 0.25 + sx * 0.5, y - 0.25 + sy * 0.5, 1.0, 0.02) }
             // a carriageway wide enough for a motor car: each tile of road spreads a little onto the
             // verge on any side that has no road beside it (so neighbouring road tiles never overlap)
             const WIDEN = 0.32
-            const grow = lift
+            const grow = bridge
               ? {
                   // a bridge is as wide as the road it carries, and a little more: room to pass on it
                   l: sx === 0 && type(x - 1, y) !== TileType.ROAD ? BRIDGE_WIDEN : 0,
@@ -566,7 +586,7 @@ export class Terrain {
                   d: sy === 1 && type(x, y + 1) !== TileType.ROAD ? WIDEN : 0,
                 }
               : {}
-            quadInto(surf, x + sx * 0.5, y + sy * 0.5, 0.5, 0.045 + lift, true, grow)
+            quadInto(surf, x + sx * 0.5, y + sy * 0.5, 0.5, 0.045 + lift, true, grow, turn)
             const j = hash2(x * 2 + sx, y * 2 + sy)
             const shade = 0.86 + j * 0.2 // a little patchiness from tile to tile
             for (let k = 0; k < 6; k++) surf.col.push(shade, shade, shade)
@@ -579,7 +599,7 @@ export class Terrain {
     const roadAt = (x: number, y: number): boolean => type(x, y) === TileType.ROAD && !this.world.tiles[y]?.[x]?.cobble
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
-        if (!roadAt(x, y)) continue
+        if (!roadAt(x, y) || planked(x, y)) continue // no paint on planks
         const l = roadAt(x - 1, y), r = roadAt(x + 1, y), u = roadAt(x, y - 1), d = roadAt(x, y + 1)
         const horizontal = l && r && !u && !d
         const vertical = u && d && !l && !r
@@ -622,6 +642,8 @@ export class Terrain {
       this.dynamic.add(lm)
     }
     if (earthMesh) this.dynamic.add(earthMesh)
+    const woodMesh = mkSurface(wood, this.woodTex, 0.9, 2)
+    if (woodMesh) this.dynamic.add(woodMesh)
     if (vergePos.length) {
       const g = new THREE.BufferGeometry()
       g.setAttribute('position', new THREE.Float32BufferAttribute(vergePos, 3))
@@ -645,25 +667,40 @@ export class Terrain {
       return m
     }
 
-    // Bridges: a low stone parapet along each side of the deck, and a fat post at each end.
+    // Bridges are timber: a post-and-rail along every open edge of the deck, beams beneath, and piles
+    // standing in the river. The rails follow the way round its turns, never across it.
     const rails: THREE.BufferGeometry[] = []
+    const timber = (w: number, h: number, d: number, x: number, y: number, z: number, color: number): void => {
+      const g = new THREE.BoxGeometry(w, h, d)
+      g.translate(x, y, z)
+      rails.push(colored(g, color))
+    }
+    const WOOD_RAIL = 0x7a5a3c
+    const WOOD_POST = 0x5e4430
+    const WOOD_DARK = 0x3d2c1f
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
-        const tile = this.world.tiles[y][x]
-        if (!tile.bridge) continue
-        const alongX = this.world.tiles[y][x - 1]?.type === TileType.ROAD || this.world.tiles[y][x + 1]?.type === TileType.ROAD
-        const top = BRIDGE_LIFT + 0.05
-        const edge = BRIDGE_WIDEN - 0.04
-        for (const side of [-edge + 0.05, 1 + edge - 0.05]) {
-          const g = new THREE.BoxGeometry(alongX ? 1.02 : 0.12, 0.3, alongX ? 0.12 : 1.02)
-          g.translate(alongX ? x + 0.5 : x + side, top + 0.15, alongX ? y + side : y + 0.5)
-          rails.push(colored(g, 0x77736a))
+        if (!planked(x, y)) continue
+        const river = !!this.world.tiles[y][x].bridge
+        const tarred = type(x, y) === TileType.ROAD && !this.world.tiles[y][x].cobble
+        const w = roadWarp(x + 0.5, y + 0.5)
+        const cx = x + 0.5 + w.dx
+        const cz = y + 0.5 + w.dz
+        const base = groundHeight(cx, cz)
+        const top = base + BRIDGE_LIFT + 0.045
+        const out = river ? 0.5 + BRIDGE_WIDEN - 0.05 : tarred ? 1.1 : 0.55
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          if (isWay(x + dx, y + dy)) continue
+          const px = cx + dx * out
+          const pz = cz + dy * out
+          const length = 1.04
+          for (const h of [0.2, 0.34]) timber(dy ? length : 0.06, 0.05, dy ? 0.06 : length, px, top + h, pz, WOOD_RAIL)
+          for (const k of [-0.5, 0, 0.5]) timber(0.09, 0.4, 0.09, px + (dy ? k : 0), top + 0.2, pz + (dy ? 0 : k), WOOD_POST)
+          if (river) {
+            timber(dy ? length : 0.1, 0.14, dy ? 0.1 : length, px, top - 0.13, pz, WOOD_DARK)
+            timber(0.14, 0.5, 0.14, px, top - 0.3, pz, WOOD_DARK)
+          }
         }
-        // darker underside so the deck reads as a structure over the water
-        const span = 1 + BRIDGE_WIDEN * 2
-        const under = new THREE.BoxGeometry(alongX ? 1 : span, BRIDGE_LIFT + 0.2, alongX ? span : 1)
-        under.translate(x + 0.5, (BRIDGE_LIFT - 0.2) / 2, y + 0.5)
-        rails.push(colored(under, 0x4a463e))
       }
     }
     if (rails.length) {
@@ -677,7 +714,7 @@ export class Terrain {
     // scenery only (villagers cross the grass freely) and stay clear of doors, footpaths, water and trees.
     const fenceParts: THREE.BufferGeometry[] = []
     const plain = (t: TileType | undefined): boolean => t === TileType.GRASS
-    const FENCE_OFF = 0.45 // beyond the tile edge, outside the verge
+    const FENCE_OFF = 0.8 // beyond the tile edge, outside the verge and the walkers on it
     const sides: [number, number][] = [[0, -1], [0, 1], [-1, 0], [1, 0]]
     const fenceAt = (x: number, y: number, side: number): boolean => {
       const [dx, dy] = sides[side]
@@ -793,6 +830,7 @@ export class Terrain {
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const t = type(x, y)
+        if (this.world.tiles[y][x].structureId) continue
         if (t === TileType.TREE) treeTiles.push([x, y])
         else if (t === TileType.GRASS && hash2(x + 7, y + 3) < 0.28) grassTiles.push([x, y])
       }
@@ -841,7 +879,11 @@ export class Terrain {
     const treeVariants = [gnarledTree(1), gnarledTree(2), gnarledTree(3), spruce(1), spruce(2)]
     const placements = treeTiles.map(([x, y]) => {
       const hv = hashString(`${x},${y}`)
-      return { x: x + 0.5 + (hash2(x, y) - 0.5) * 0.4, z: y + 0.5 + (hash2(y, x) - 0.5) * 0.4, s: 1.0 + hash2(x + 1, y + 1) * 0.7, r: hash2(x + 2, y) * 6.28, v: hv % 5 }
+      // a tree beside the motor road leans back from it, leaving room for those walking there
+      const tarmac = (tx: number, ty: number): boolean => type(tx, ty) === TileType.ROAD && !this.world.tiles[ty]?.[tx]?.cobble
+      const awayX = (tarmac(x - 1, y) ? 0.4 : 0) - (tarmac(x + 1, y) ? 0.4 : 0)
+      const awayZ = (tarmac(x, y - 1) ? 0.4 : 0) - (tarmac(x, y + 1) ? 0.4 : 0)
+      return { x: x + 0.5 + awayX + (hash2(x, y) - 0.5) * 0.4, z: y + 0.5 + awayZ + (hash2(y, x) - 0.5) * 0.4, s: 1.0 + hash2(x + 1, y + 1) * 0.7, r: hash2(x + 2, y) * 6.28, v: hv % 5 }
     })
     // Woods: purely scenery, kept clear of roads, buildings and water so they never crowd
     // the places villagers go. Spruce dominates the stands; a few gnarled oaks mix in.
@@ -851,6 +893,7 @@ export class Terrain {
           const t = type(x + dx, y + dy)
           const near = Math.max(Math.abs(dx), Math.abs(dy)) <= 1
           if (t === TileType.ROAD || t === TileType.PATH || (t as string) === 'building') return true
+          if (this.world.tiles[y + dy]?.[x + dx]?.structureId) return true
           if (near && (t === TileType.WATER || t === TileType.BRACKISH_WATER)) return true
         }
       }
@@ -890,7 +933,7 @@ export class Terrain {
     for (let y = 1; y < H - 1; y++) {
       for (let x = 1; x < W - 1; x++) {
         const t = type(x, y)
-        if (t !== TileType.GRASS) continue
+        if (t !== TileType.GRASS || this.world.tiles[y][x].structureId) continue
         const near = (dx: number, dy: number): TileType | undefined => type(x + dx, y + dy)
         const roadish = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].some(([dx, dy]) => {
           const n = near(dx, dy)

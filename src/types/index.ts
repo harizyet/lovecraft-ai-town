@@ -61,6 +61,8 @@ export interface Tile {
   type: TileType
   walkable: boolean
   buildingId?: string
+  // A monument, fountain or the like stands here: solid, villagers go round it.
+  structureId?: string
   // A road tile laid across water: a bridge or causeway. Walkable, drawn over the water.
   bridge?: boolean
   // A road tile that is a cobbled lane rather than the tarmac highway (the main cross roads are tarmac).
@@ -84,6 +86,17 @@ export interface Building {
   cultId?: string
   // For a pier: the side the water lies on ('n' is up the map), so the jetty runs out over it.
   waterSide?: 'n' | 's' | 'e' | 'w'
+}
+
+export type StructureKind = 'clock_tower' | 'statue' | 'obelisk' | 'fountain' | 'well' | 'bandstand' | 'trough' | 'pond'
+
+// Something built to be looked at rather than used (see world/Structures.ts).
+export interface Structure {
+  id: string
+  kind: StructureKind
+  name: string
+  position: Vector2
+  size: Vector2
 }
 
 export interface WorldObject {
