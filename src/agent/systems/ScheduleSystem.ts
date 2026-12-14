@@ -199,7 +199,7 @@ export class ScheduleSystem {
           target: null,
           reasoning: `Waiting out the storm at ${here?.name ?? 'shelter'} before going on`,
           dialogue: '',
-          emotionalState: 'afraid',
+          emotionalState: this.stormMood(agent),
           durationMinutes: 30,
         })
         const hold = this.state.activeBlocks.get(agent.state.id)
@@ -735,6 +735,16 @@ export class ScheduleSystem {
     }
   }
 
+  // How a villager takes being driven to cover: not everyone fears a storm.
+  private stormMood(agent: Agent): string {
+    const { emotionalState, personality, sanity, needs } = agent.state
+    // something weightier than the weather is already on their mind
+    if (['angry', 'grieving', 'panicked', 'determined'].includes(emotionalState)) return emotionalState
+    if (sanity < 40 || personality.caution >= 0.65) return 'afraid'
+    if (personality.caution < 0.3 && personality.curiosity > 0.55) return 'excited'
+    return needs.energy < 30 ? 'tired' : 'neutral'
+  }
+
   enforceWeatherSafety(): void {
     const weather = this.deps.simManager.getWeather()
     if (weather.condition !== 'storm') return
@@ -750,7 +760,7 @@ export class ScheduleSystem {
         target: shelter.name,
         reasoning: `Seeking shelter from the ${weather.condition}`,
         dialogue: '',
-        emotionalState: 'afraid',
+        emotionalState: this.stormMood(agent),
         durationMinutes: 30,
       }, [active.eventId])
       const sheltering = this.state.activeBlocks.get(agentId)
