@@ -50,6 +50,8 @@ export class Atmosphere {
   private boltLife = 0
   private nextBolt = 6
   private flash = 0
+  /** How far off the last bolt fell (0 overhead, 1 distant), until the renderer takes it to sound the thunder. */
+  struck: number | null = null
   private lamps: { x: number; z: number; y: number; glow: THREE.Mesh; lamp: THREE.Mesh }[] = []
   private lampLights: THREE.PointLight[] = []
   private lampGroup = new THREE.Group()
@@ -520,6 +522,7 @@ export class Atmosphere {
   private strike(focus: THREE.Vector3, E: number): void {
     const x = focus.x + (Math.random() * 2 - 1) * E * 0.6
     const z = focus.z + (Math.random() * 2 - 1) * E * 0.6
+    this.struck = Math.min(1, Math.hypot(x - focus.x, z - focus.z) / (E * 0.85))
     const pts: THREE.Vector3[] = []
     let px = x
     let pz = z

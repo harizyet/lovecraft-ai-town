@@ -1,3 +1,4 @@
+import { audio } from '@/audio/AudioManager'
 import Phaser from 'phaser'
 import { WeatherCondition } from '@/types'
 
@@ -240,6 +241,7 @@ export class WeatherEffects {
 
   private strikeLightning(): void {
     this.lightningFlashAlpha = 0.55 + Math.random() * 0.25
+    audio.thunder(Math.random())
     this.lightningBoltLife = 120 + Math.random() * 80
 
     const startX = Math.random() * this.viewportWidth

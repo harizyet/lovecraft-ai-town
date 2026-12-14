@@ -3,8 +3,10 @@
 //   - Music: a slow generative score in A minor (pad, drone, sparse music-box notes) whose
 //     mood follows the village: warmer by day, thinner and darker at night, dissonant as
 //     corruption, crises and the Entity grow.
-//   - Ambience: wind, rain, crickets, birdsong.
+//   - Ambience: wind, rain, thunder, crickets, birdsong.
 // The browser only allows audio after a user gesture, so everything starts on the first one.
+
+import { thunder } from './thunder'
 
 export interface AudioSample {
   hour: number
@@ -994,6 +996,12 @@ export class AudioManager {
 
   /** The player picked a villager (card or map). */
   public selectSound(): void { this.play('select') }
+
+  /** Thunder for a lightning strike; `far` from 0 (overhead) to 1. Follows the effects volume. */
+  public thunder(far: number): void {
+    if (this.settings.muted || !this.ctx || this.ctx.state !== 'running') return
+    thunder(this.ctx, this.ambBus, this.noise, far, this.ctx.currentTime)
+  }
 
   public play(name: Sfx): void {
     if (this.settings.muted || !this.ctx || this.ctx.state !== 'running') return
