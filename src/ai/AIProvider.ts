@@ -1,5 +1,6 @@
 import { AgentAction, CourtVote, ExistentialReaction, ForbiddenKnowledgeCategory, PolicyVote, ScheduleBlock } from '@/types'
 import { RawSchemeProposal } from '@/agent/systems/SchemeValidator'
+import { englishOnly } from '@/utils/TextHygiene'
 
 // The values the prompts offer. Guided decoding uses these as enums, so a small
 // model cannot invent an action or emotion; normalizeAction/normalizeEmotion
@@ -340,12 +341,23 @@ export class LMStudioProvider implements AIProvider {
           }
         }
       }
-      return response
+      return isCompletion && response.ok ? this.cleaned(response) : response
     } catch (error) {
       if (isCompletion) this.inFlight--
       this.handleFailure()
       throw error
     }
+  }
+
+  // Every reply passes through here, so this is where stray foreign script is taken out.
+  private async cleaned(response: Response): Promise<Response> {
+    const data = await response.clone().json().catch(() => null)
+    const message = data?.choices?.[0]?.message
+    if (typeof message?.content !== 'string') return response
+    const content = englishOnly(message.content)
+    if (content === message.content) return response
+    message.content = content
+    return new Response(JSON.stringify(data), { status: response.status, headers: { 'Content-Type': 'application/json' } })
   }
 
   // Sends a chat completion whose reply must match `schema`. Falls back to a plain
@@ -828,7 +840,7 @@ Return ONLY valid JSON: {"forbidden": true|false, "severity": 0-100, "category":
         messages: [
           {
             role: 'system',
-            content: `You are the narrator of a small 1920s New England hill village's chronicle, writing in the style of H.P. Lovecraft: dense, archaic, foreboding prose thick with cosmic dread, forbidden knowledge, and a mounting sense of ancient wrongness beneath the mundane. Return ONLY valid JSON: {"title":"a short, evocative Lovecraftian chronicle-entry title, 3-7 words, no surrounding quotes or trailing punctuation","narrative":"at least 3 paragraphs, separated by \\n\\n, roughly 220-420 words total, of florid Lovecraftian prose"}. The title must be unique to this specific moment's facts, not a generic restatement of the moment's category -- draw it from the actual names, places, or acts given. Use only the facts given to you; do not invent new named people, places, or events beyond them. Ground the scene in whatever setting or occupation the facts actually state -- a field, a forge, a mill, a market stall, wherever the named villager is said to work or stand -- and do not default to a church, chapel, shrine, or "shadowed chamber" unless the facts explicitly place the moment there or name the villager a priest. Never break character, and never mention prompts, JSON, or simulation.`,
+            content: `You are the narrator of a small 1920s New England hill village's chronicle, writing in the style of H.P. Lovecraft: dense, archaic, foreboding prose thick with cosmic dread, forbidden knowledge, and a mounting sense of ancient wrongness beneath the mundane. Return ONLY valid JSON: {"title":"a short, evocative Lovecraftian chronicle-entry title, 3-7 words, no surrounding quotes or trailing punctuation","narrative":"at least 3 paragraphs, separated by \\n\\n, roughly 220-420 words total, of florid Lovecraftian prose"}. The title must be unique to this specific moment's facts, not a generic restatement of the moment's category -- draw it from the actual names, places, or acts given. Use only the facts given to you; do not invent new named people, places, or events beyond them. Ground the scene in whatever setting or occupation the facts actually state -- a field, a forge, a mill, a market stall, wherever the named villager is said to work or stand -- and do not default to a church, chapel, shrine, or "shadowed chamber" unless the facts explicitly place the moment there or name the villager a priest. Never break character, and never mention prompts, JSON, or simulation. Write only in English, with no Chinese or other foreign characters.`,
           },
           { role: 'user', content: prompt },
         ],
@@ -1051,7 +1063,9 @@ Return ONLY valid JSON: {"forbidden": true|false, "severity": 0-100, "category":
   // several paragraphs. Rather than hard-cut mid-sentence at the character
   // cap, trim back to the last sentence-ending punctuation within it so the
   // narration always reads as a complete thought.
-  private trimToSentence(text: string, maxLength = 1200): string {
+  private trimToSentence(value: string, maxLength = 1200): string {
+    // a badly formed reply can leave its closing brace on the end of the prose
+    const text = value.replace(/(?:\s*\})+\s*$/, '')
     if (text.length <= maxLength) return text
     const truncated = text.slice(0, maxLength)
     const lastSentenceEnd = Math.max(
