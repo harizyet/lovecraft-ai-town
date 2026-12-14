@@ -1,11 +1,13 @@
 import { isClosedBuilding, doorOf } from '@/utils/AStarPathfinder'
-import { Tile, TileType, Building, BuildingType, Vector2, ForbiddenRelic } from '@/types'
+import { Tile, TileType, Building, BuildingType, Vector2, ForbiddenRelic, Structure } from '@/types'
+import { placeStructures } from './Structures'
 
 export class World {
   public tiles: Tile[][]
   public buildings: Map<string, Building>
   public objects: Map<string, Record<string, unknown>>
   public relics: Map<string, ForbiddenRelic>
+  public structures = new Map<string, Structure>()
   public width: number
   public height: number
 
@@ -20,6 +22,7 @@ export class World {
 
   generate(maxBuildings?: number): void {
     this.buildings.clear()
+    this.structures.clear()
     this.initializeTiles()
     this.generateTerrain()
     this.generateRoads()
@@ -27,6 +30,7 @@ export class World {
     this.layFootpaths()
     this.generateTrees()
     this.ensureDoorAccess()
+    placeStructures(this)
   }
 
   private initializeTiles(): void {
@@ -404,7 +408,8 @@ export class World {
           tile.type === TileType.BRACKISH_WATER ||
           tile.type === TileType.ROAD ||
           tile.type === TileType.BUILDING ||
-          tile.buildingId
+          tile.buildingId ||
+          tile.structureId
         ) {
           return false
         }

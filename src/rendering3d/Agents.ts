@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { AgentState, EmotionalState, WeatherCondition } from '@/types'
 import { World } from '@/world/World'
 import { box, cyl, cone, sphere, mat, hashString, tint, roadWarp, groundHeight, standHeight, glowTexture, earGain } from './util'
+import { kerbPosition } from './kerb'
 import { TileType } from '@/types'
 import { isOpenAir } from './Buildings'
 import { audio } from '@/audio/AudioManager'
@@ -788,8 +789,8 @@ export class AgentsLayer {
       view.shiver += (shiver - view.shiver) * Math.min(1, dt * 1.5)
       view.setEmotion(agent.emotionalState)
       const off = sep.get(agent.id)
-      let px = agent.position.x + 0.5 + (off?.dx ?? 0)
-      let pz = agent.position.y + 0.5 + (off?.dz ?? 0)
+      // on the motor road they keep to the side of it (see kerb.ts)
+      let { x: px, z: pz } = kerbPosition(this.world, agent, off?.dx, off?.dz)
       // On a road they follow its bends (the road is drawn meandering; see roadWarp).
       const under = this.world.tiles[Math.round(agent.position.y)]?.[Math.round(agent.position.x)]?.type
       let wx = 0

@@ -367,7 +367,8 @@ export class Agent {
       const destination = other.path[other.path.length - 1]
       if (destination) occupied.add(`${Math.round(destination.x)},${Math.round(destination.y)}`)
     }
-    if (!occupied.has(`${tx},${ty}`)) return { x: targetX, y: targetY }
+    // a spot under a tree or a monument is no destination either: take the nearest open tile
+    if (!occupied.has(`${tx},${ty}`) && this.world.isWalkable(tx, ty)) return { x: targetX, y: targetY }
 
     for (let radius = 1; radius <= 6; radius++) {
       const candidates: Vector2[] = []

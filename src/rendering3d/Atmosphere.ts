@@ -185,10 +185,12 @@ export class Atmosphere {
         // stand on the verge, not in the carriageway
         let ox = 0
         let oz = 0
-        if (tileType(this.world, x + 1, y) !== TileType.ROAD) ox = 0.45
-        else if (tileType(this.world, x - 1, y) !== TileType.ROAD) ox = -0.45
-        else if (tileType(this.world, x, y + 1) !== TileType.ROAD) oz = 0.45
-        else if (tileType(this.world, x, y - 1) !== TileType.ROAD) oz = -0.45
+        // beside the motor road the posts stand back, behind the walkers
+        const verge = this.world.tiles[y][x].cobble ? 0.45 : 1.2
+        if (tileType(this.world, x + 1, y) !== TileType.ROAD) ox = verge
+        else if (tileType(this.world, x - 1, y) !== TileType.ROAD) ox = -verge
+        else if (tileType(this.world, x, y + 1) !== TileType.ROAD) oz = verge
+        else if (tileType(this.world, x, y - 1) !== TileType.ROAD) oz = -verge
         const rw = roadWarp(cx + ox, cz + oz)
         const lx = cx + ox + rw.dx
         const lz = cz + oz + rw.dz

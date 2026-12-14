@@ -7,6 +7,8 @@ import type { GameRenderer, TownSceneSimulationState } from '@/rendering/Rendere
 import { Terrain } from './Terrain'
 import { Atmosphere } from './Atmosphere'
 import { buildBuilding, BuildingView } from './Buildings'
+import { buildStructure, StructureView } from './Structures'
+import { placeShotCamera } from './shotCamera'
 import { AgentsLayer, DoorState } from './Agents'
 import { groundHeight } from './util'
 import { EventVisuals, WorldEventKind } from './EventVisuals'
@@ -37,6 +39,7 @@ export class Renderer3D implements GameRenderer {
   private agentsLayer: AgentsLayer
   private labels: Labels
   private buildings = new Map<string, BuildingView & { id: string }>()
+  private structures = new Map<string, StructureView>()
   private buildingGroup = new THREE.Group()
   private relics = new Map<string, RelicView>()
   private preview: THREE.Group
@@ -244,6 +247,8 @@ export class Renderer3D implements GameRenderer {
       const { anchors, dead } = this.agentsLayer.update(snap.agents, dt, t, this.selectedId, snap.weather.condition, this.doorStates(), this.eventVis.look.kind ? { kind: this.eventVis.look.kind, level: this.eventVis.look.level } : null, this.atmosphere.darkness, this.focus)
       for (const a of anchors) a.view.root.userData.agentId = a.agent.id
       for (const b of this.buildings.values()) b.tick?.(t, this.atmosphere.darkness)
+      const minuteOfDay = snap.dayNight.hour * 60 + snap.dayNight.minute
+      for (const s of this.structures.values()) s.tick?.(t, minuteOfDay)
       this.vehicles.update(dt, t, snap.agents, this.atmosphere.darkness, snap.weather.condition, true)
       this.syncRelics(t)
 
@@ -327,7 +332,11 @@ export class Renderer3D implements GameRenderer {
     const spread = Math.max(0, ...points.map((p) => Math.hypot(p.x - cx, p.z - cz)))
     const base = { 'close-up': 3.2, medium: 6.5, wide: 14 }[shot.framing]
     const reach = { 'close-up': 1.3, medium: 1.5, wide: 2.4 }[shot.framing]
-    const dist = Math.max(base, (shot.size + spread) * reach)
+    // a building is framed whole: far enough off that its walls and roof are in the picture, not the lens in them
+    const subject = shot.buildingId ? this.buildings.get(shot.buildingId) ?? this.structures.get(shot.buildingId) : undefined
+    const bounds = subject ? new THREE.Box3().setFromObject(subject.group).getSize(new THREE.Vector3()) : undefined
+    const whole = bounds ? Math.max(Math.hypot(bounds.x, bounds.z) / 2, bounds.y / 2) * { 'close-up': 2.2, medium: 2.8, wide: 3.8 }[shot.framing] : 0
+    const dist = Math.max(base, (shot.size + spread) * reach, whole)
     const pitch = THREE.MathUtils.degToRad({ low: 10, eye: 19, high: 46 }[shot.angle])
     const az = THREE.MathUtils.degToRad({ front: 22, left: -68, right: 68, back: 158 }[shot.side])
     const gy = groundHeight(cx, cz)
@@ -361,8 +370,8 @@ export class Renderer3D implements GameRenderer {
       this.gl.setSize(W, H, false)
       this.cam.fov = 34
       this.cam.aspect = W / H
-      this.cam.position.set(cx + Math.sin(az) * Math.cos(pitch) * dist, lookY + Math.sin(pitch) * dist, cz + Math.cos(az) * Math.cos(pitch) * dist)
-      this.cam.position.y = Math.max(this.cam.position.y, groundHeight(this.cam.position.x, this.cam.position.z) + 0.35)
+      const obstacles = [...this.buildings.values(), ...this.structures.values()].map((v) => new THREE.Box3().setFromObject(v.group))
+      this.cam.position.copy(placeShotCamera(new THREE.Vector3(cx, lookY, cz), { azimuth: az, pitch, distance: dist }, obstacles, groundHeight))
       this.cam.lookAt(cx, lookY, cz)
       this.cam.updateMatrixWorld()
       this.cam.updateProjectionMatrix()
@@ -390,6 +399,8 @@ export class Renderer3D implements GameRenderer {
       this.scene.remove(this.terrain.group)
       for (const v of this.buildings.values()) this.buildingGroup.remove(v.group)
       this.buildings.clear()
+      for (const v of this.structures.values()) this.buildingGroup.remove(v.group)
+      this.structures.clear()
     }
     this.terrain = new Terrain(this.world)
     this.scene.add(this.terrain.group)
@@ -420,12 +431,18 @@ export class Renderer3D implements GameRenderer {
     this.focusY += (target - this.focusY) * 0.12
     if (this.terrain.version === this.seatedVersion) return
     this.seatedVersion = this.terrain.version
-    for (const v of this.buildings.values()) v.group.position.y = groundHeight(v.group.position.x, v.group.position.z)
+    for (const v of [...this.buildings.values(), ...this.structures.values()]) v.group.position.y = groundHeight(v.group.position.x, v.group.position.z)
     this.atmosphere.placeLamps()
   }
 
   private syncBuildings(): void {
     if (!this.terrain) return
+    for (const s of this.world.structures.values()) {
+      if (this.structures.has(s.id)) continue
+      const view = buildStructure(s, this.atmosphere.ctx)
+      this.buildingGroup.add(view.group)
+      this.structures.set(s.id, view)
+    }
     for (const b of this.world.buildings.values()) {
       if (!this.buildings.has(b.id)) {
         const view = buildBuilding(b, this.atmosphere.ctx) // seated on the ground inside

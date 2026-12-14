@@ -28,6 +28,7 @@ import { LLMErrorPanel } from '@/rendering/LLMErrorPanel'
 import { EventBus } from '@/interaction/EventBus'
 import { backend, SaveEnvelope, SaveKind } from '@/persistence/BackendClient'
 import { chronicleImages } from '@/rendering/ChronicleImages'
+import { placeStructures } from '@/world/Structures'
 
 export interface VillageEnding { kind: string; title: string; day: number }
 
@@ -1189,6 +1190,7 @@ export class SimulationManager {
           buildings: Array.from(this.world.buildings.entries()),
           objects: Array.from(this.world.objects.entries()),
           relics: Array.from(this.world.relics.entries()),
+          structures: Array.from(this.world.structures.entries()),
         },
         agents: this.agentManager?.createSnapshot() ?? {},
         events: this.events,
@@ -1290,6 +1292,7 @@ export class SimulationManager {
       }
       this.world.objects = new Map(saved.world.objects ?? [])
       this.world.relics = new Map(saved.world.relics ?? [])
+      this.world.structures = new Map(saved.world.structures ?? [])
       const repairedBuildings = this.world.repairBuildingOverlaps()
       if (repairedBuildings > 0) {
         console.log(`[Simulation] Repositioned ${repairedBuildings} overlapping saved building${repairedBuildings === 1 ? '' : 's'}`)
@@ -1305,6 +1308,11 @@ export class SimulationManager {
       this.eventBus.restore(saved.eventBusEvents ?? [])
       this.initializeAgents(0)
       this.agentManager!.restoreSnapshot(saved.agents)
+      // a village from before there were monuments gets them now, clear of wherever anyone is or is headed
+      if (!saved.world.structures) {
+        const inUse = this.getAgentsArray().flatMap((a) => [a.position, ...a.path])
+        placeStructures(this.world, [...inUse, ...Array.from(this.world.relics.values(), (r) => r.position)])
+      }
       this.selectedAgentId = saved.selectedAgentId
       this.ending = saved.ending ?? null
       console.log(`[Simulation] Restored village state from ${this.preloaded ? 'the save service' : 'browser storage'}`)

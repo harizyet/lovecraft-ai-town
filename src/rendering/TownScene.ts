@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { TileType, BuildingType, SimulationConfig, DayNightCycle, AgentState, EmotionalState, WeatherState } from '@/types'
+import { TileType, BuildingType, SimulationConfig, DayNightCycle, AgentState, EmotionalState, WeatherState, Structure } from '@/types'
 import { World } from '@/world/World'
 import { Camera } from '@/rendering/Camera'
 import { getJobIcon } from '@/utils/JobIcons'
@@ -370,16 +370,67 @@ export class TownScene extends Phaser.Scene {
         const tile = this.world.getTile(x, y)
         if (!tile) continue
         this.bakeTile(tile.type, x * this.tileSize, y * this.tileSize)
+        if (tile.bridge) this.bakeBridge(x, y)
       }
     }
 
     for (const building of this.world.buildings.values()) {
       this.bakeBuilding(building)
     }
+    for (const structure of this.world.structures.values()) this.bakeStructure(structure)
 
     this.placeStreetLamps()
 
     this.bakedTileTypes = this.world.tiles.map((row) => row.map((tile) => tile.type))
+  }
+
+  // Monuments and water, drawn as simple shapes (the atlas has no art for them).
+  private bakeStructure(s: Structure): void {
+    const T = this.tileSize
+    const w = s.size.x * T
+    const h = s.size.y * T
+    const r = Math.min(w, h) / 2
+    const g = this.make.graphics({ x: 0, y: 0 }, false)
+    const disc = (color: number, k: number): void => { g.fillStyle(color, 1); g.fillCircle(w / 2, h / 2, r * k) }
+    const square = (color: number, k: number): void => { g.fillStyle(color, 1); g.fillRect((w * (1 - k)) / 2, (h * (1 - k)) / 2, w * k, h * k) }
+    switch (s.kind) {
+      case 'pond': g.fillStyle(0x8b877c, 1); g.fillEllipse(w / 2, h / 2, w, h); g.fillStyle(0x3b7a96, 1); g.fillEllipse(w / 2, h / 2, w * 0.85, h * 0.8); break
+      case 'fountain': disc(0x8b877c, 0.95); disc(0x3b7a96, 0.75); disc(0x8b877c, 0.32); disc(0xbfe0ea, 0.14); break
+      case 'well': disc(0x8b877c, 0.85); disc(0x1d2a30, 0.55); g.fillStyle(0x6a4a30, 1); g.fillRect(0, h * 0.45, w, h * 0.1); break
+      case 'bandstand': disc(0xcfc9b6, 0.98); disc(0x4d6a58, 0.82); disc(0xb8943a, 0.14); break
+      case 'clock_tower': square(0x62605a, 0.92); square(0x7d4a3c, 0.68); disc(0xf1e6bd, 0.42); g.lineStyle(2, 0x23262a, 1); g.lineBetween(w / 2, h / 2, w / 2, h * 0.34); g.lineBetween(w / 2, h / 2, w * 0.62, h / 2); break
+      case 'statue': square(0x62605a, 0.85); square(0x8b877c, 0.6); disc(s.name.includes('Angel') ? 0xcfc9b6 : 0x4c6256, 0.32); break
+      case 'obelisk': square(0x62605a, 0.8); square(0x8b877c, 0.5); square(0xcfc9b6, 0.2); break
+      case 'trough': g.fillStyle(0x6a4a30, 1); g.fillRect(w * 0.06, h * 0.25, w * 0.88, h * 0.5); g.fillStyle(0x3b7a96, 1); g.fillRect(w * 0.12, h * 0.35, w * 0.76, h * 0.3); break
+    }
+    this.staticLayer.draw(g, s.position.x * T, s.position.y * T)
+    g.destroy()
+  }
+
+  // A timber deck: planks across the way you walk, with a rail along each open edge.
+  private bakeBridge(x: number, y: number): void {
+    const T = this.tileSize
+    const isWay = (tx: number, ty: number): boolean => {
+      const t = this.world.getTile(tx, ty)?.type
+      return t === TileType.ROAD || t === TileType.PATH
+    }
+    const alongX = isWay(x - 1, y) || isWay(x + 1, y)
+    const g = this.make.graphics({ x: 0, y: 0 }, false)
+    g.fillStyle(0x84623f, 1)
+    g.fillRect(0, 0, T, T)
+    g.lineStyle(1, 0x3d2c1f, 1)
+    for (let k = 0; k <= 4; k++) {
+      const p = (k * T) / 4
+      if (alongX) g.lineBetween(p, 0, p, T)
+      else g.lineBetween(0, p, T, p)
+    }
+    g.fillStyle(0x4d3726, 1)
+    if (!isWay(x, y - 1)) g.fillRect(0, 0, T, T * 0.14)
+    if (!isWay(x, y + 1)) g.fillRect(0, T * 0.86, T, T * 0.14)
+    if (!isWay(x - 1, y)) g.fillRect(0, 0, T * 0.14, T)
+    if (!isWay(x + 1, y)) g.fillRect(T * 0.86, 0, T * 0.14, T)
+    this.staticLayer.draw(g, x * T, y * T)
+    g.destroy()
   }
 
   // Evenly spaced lamp posts along every road, greedily walking tiles in
