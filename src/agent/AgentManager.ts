@@ -512,10 +512,16 @@ export class AgentManager {
   // The Last Cult Falls (`cults_extinguished`) is a milestone, not an end: the village goes on without them.
   public getEnding(): { kind: string; title: string } | null {
     const s = this.storySystem.state
+    if (this.isDeserted()) return { kind: 'village_empty', title: 'The Village Is Empty' }
     if (s.cultLeaderSoleSurvivorNarrated) return { kind: 'cult_leader_sole_survivor', title: 'Alone With The Faith' }
     if (s.onlyCultistsSurviveNarrated) return { kind: 'village_remains', title: 'The Village That Remains' }
-    if (this.agents.length > 0 && !this.agents.some((a) => a.state.alive)) return { kind: 'village_empty', title: 'The Village Is Empty' }
     return null
+  }
+
+  // No one is left in the village: every resident is dead or driven out. Visitors from outside (who are sent
+  // for when people die) and the summoned Entity (which cannot die) do not keep an empty village going.
+  public isDeserted(): boolean {
+    return this.agents.length > 0 && !this.agents.some((a) => a.state.alive && !a.state.demon && !a.state.outsider)
   }
 
   public hasPendingStory(): boolean {

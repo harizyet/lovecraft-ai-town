@@ -26,7 +26,8 @@ import { GazettePanel } from '@/rendering/GazettePanel'
 import { RelicInfoPanel } from '@/rendering/RelicInfoPanel'
 import { LLMErrorPanel } from '@/rendering/LLMErrorPanel'
 import { EventBus } from '@/interaction/EventBus'
-import { backend, SaveEnvelope, SaveKind } from '@/persistence/BackendClient'
+import { backend, SaveEnvelope, SaveKind, stamp } from '@/persistence/BackendClient'
+import { autoSaveSetting } from '@/persistence/autoSave'
 import { chronicleImages } from '@/rendering/ChronicleImages'
 import { placeStructures } from '@/world/Structures'
 
@@ -87,6 +88,9 @@ export class SimulationManager {
   private endingTimer = 0
   private ending: VillageEnding | null = null
   private preloaded: SaveEnvelope['state'] | null = null
+  private lastAutoSaveAt = Date.now()
+  private lastAutoSaveSimTime = -1
+  private endingSaved = false
   private resettingState: boolean
 
   private dayNight: DayNightCycle
@@ -449,18 +453,16 @@ export class SimulationManager {
       localStorage.removeItem(CourtPanel.ACK_STORAGE_KEY)
       localStorage.removeItem(PolicyPanel.ACK_STORAGE_KEY)
       localStorage.removeItem(StoryNarrationPanel.ACK_STORAGE_KEY)
-      // the old run stays on the save service (and can be resumed from its saves); a new village gets a new run
-      const fresh = backend.available ? backend.newRun('Village') : Promise.resolve(null)
-      void fresh.then((run) => {
-        if (run) backend.setRun(run.id)
-        window.location.reload()
-      })
+      // the old session stays on the save service; the new village's first save starts another
+      backend.forgetRun()
+      window.location.reload()
     })
 
     // The saves dialog asks for these.
     window.addEventListener('village-save-now', (event) => {
-      const label = (event as CustomEvent<{ label?: string }>).detail?.label ?? ''
-      void this.saveToBackend('manual', label).then((info) => {
+      const { label = '', newSession } = (event as CustomEvent<{ label?: string; newSession?: string }>).detail ?? {}
+      const session = newSession ? backend.startSession(newSession) : Promise.resolve(true)
+      void session.then((ok) => ok ? this.saveToBackend('manual', label) : null).then((info) => {
         window.dispatchEvent(new CustomEvent('village-save-result', { detail: { ok: !!info, info } }))
       })
     })
@@ -654,6 +656,11 @@ export class SimulationManager {
   }
 
   private togglePaused(): void {
+    // there is no one left to simulate (until someone is brought back)
+    if (this.paused && this.agentManager?.isDeserted()) {
+      this.announceEnding()
+      return
+    }
     this.paused = !this.paused
     window.dispatchEvent(new CustomEvent('simulation-pause-changed', {
       detail: { paused: this.paused },
@@ -824,6 +831,7 @@ export class SimulationManager {
       if (this.endingTimer >= 1000) {
         this.endingTimer = 0
         this.checkEnding()
+        this.autoSave()
       }
 
       this.updateSelectedAgentFollow()
@@ -1237,20 +1245,41 @@ export class SimulationManager {
     if (!backend.available || this.resettingState) return null
     const envelope = this.buildEnvelope()
     if (!envelope) return null
-    for (const [id, url] of chronicleImages.entries()) void backend.uploadImage(id, url)
-    const info = await backend.save(envelope, kind, label)
+    const info = await backend.save(envelope, kind, label, chronicleImages.entries())
     if (!info) console.warn('[Simulation] The save service did not take the village.')
     return info
   }
 
-  // The village's end (see AgentManager.getEnding): stop where it stands and say so. Nothing is saved
-  // automatically; the banner asks for a save.
+  // With autosave on, the village is written to its session every few minutes of real time (only if it
+  // has moved since), and once more when it ends and the last of its story has been written.
+  private autoSave(): void {
+    const setting = autoSaveSetting()
+    if (!setting.enabled || !backend.available || backend.busy || this.resettingState || !this.agentManager) return
+    if (this.ending && !this.endingSaved && !this.agentManager.hasPendingStory()) {
+      this.endingSaved = true
+      void this.saveToBackend('ending', `The end: ${this.ending.title}`).then((info) => { if (!info) this.endingSaved = false })
+      return
+    }
+    if (Date.now() - this.lastAutoSaveAt < setting.minutes * 60_000 || this.simTime === this.lastAutoSaveSimTime) return
+    this.lastAutoSaveAt = Date.now()
+    this.lastAutoSaveSimTime = this.simTime
+    void this.saveToBackend('auto', `Autosave ${stamp()}`)
+  }
+
+  // The village's end (see AgentManager.getEnding): stop where it stands and say so. A village that had
+  // already ended with survivors stops again once the last of them is gone.
   private checkEnding(): void {
-    if (this.ending || !this.agentManager) return
+    if (!this.agentManager) return
+    const deserted = this.agentManager.isDeserted()
+    // someone was brought back to an empty village: it has not ended after all
+    if (!deserted && this.ending?.kind === 'village_empty') { this.ending = null; this.endingSaved = false }
+    if (this.ending && (!deserted || this.ending.kind === 'village_empty')) return
     const ending = this.agentManager.getEnding()
     if (!ending) return
     this.ending = { ...ending, day: this.dayNight.day }
+    this.endingSaved = false
     this.paused = true
+    window.dispatchEvent(new CustomEvent('simulation-pause-changed', { detail: { paused: true } }))
     console.log(`[Simulation] The village has reached its end: ${ending.title} (day ${this.dayNight.day})`)
     this.announceEnding()
   }
@@ -1315,6 +1344,7 @@ export class SimulationManager {
       }
       this.selectedAgentId = saved.selectedAgentId
       this.ending = saved.ending ?? null
+      this.endingSaved = !!this.ending
       console.log(`[Simulation] Restored village state from ${this.preloaded ? 'the save service' : 'browser storage'}`)
       return true
     } catch (error) {
