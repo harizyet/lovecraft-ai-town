@@ -63,6 +63,11 @@ export class DebugOverlay {
     this.factionDetailsPanel = this.createFactionDetailsPanel()
     this.cultTrackerPanel = this.createCultTrackerPanel()
 
+    const monitor = document.createElement('button')
+    monitor.textContent = 'Village monitor: charts and relationships'
+    monitor.style.cssText = 'display:block;width:calc(100% - 20px);margin:10px;padding:7px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#3c4a58;color:#fff;font:inherit;'
+    monitor.addEventListener('click', () => window.dispatchEvent(new CustomEvent('open-monitor')))
+    this.container.appendChild(monitor)
     this.container.appendChild(this.agentPanel)
     document.body.appendChild(this.controlsPanel)
     document.body.appendChild(this.godAbilityConfirmPanel)
