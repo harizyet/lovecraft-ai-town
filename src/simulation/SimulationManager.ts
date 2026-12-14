@@ -34,6 +34,9 @@ export interface VillageEnding { kind: string; title: string; day: number }
 export class SimulationManager {
   private static readonly STORAGE_KEY = 'ai-town:village-state:v1'
   private static readonly SAVE_INTERVAL_MS = 3000
+  // The most real time one tick may stand for. A hidden tab gets no animation frames, so without a cap the
+  // whole absence would arrive as a single step: days of hunger and no chance for anyone to act in them.
+  private static readonly MAX_TICK_MS = 250
   // Screen-space width/height of the fixed panels hugging each edge -- see
   // Camera.setHorizontalPanInset/setVerticalPanInset. Left: HUDPanel, 405px
   // including its own padding. Right: DebugOverlay's Agent States list, a
@@ -791,7 +794,7 @@ export class SimulationManager {
     if (!this.running) return
 
     const now = performance.now()
-    const delta = now - this.lastTick
+    const delta = Math.min(now - this.lastTick, SimulationManager.MAX_TICK_MS)
 
     if (delta >= this.config.tickRate) {
       this.lastTick = now

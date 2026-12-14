@@ -889,6 +889,7 @@ export class AgentManager {
     this.decisionEngine.processDecisionQueue()
     this.scheduleSystem.ensureDailyPlans()
     this.storySystem.checkSurvivorComposition(this.agents)
+    this.storySystem.checkFallenCults(this.agents)
     this.storySystem.checkCultExtinction(this.agents)
   }
 
