@@ -150,7 +150,7 @@ export class SimulationManager {
     this.eventBus = new EventBus()
     this.hudPanel = new HUDPanel(this.world)
     this.debugOverlay = new DebugOverlay(this.eventBus)
-    new MonitorPanel({ agents: () => this.getAgentsArray(), history: () => this.history })
+    new MonitorPanel({ agents: () => this.getAgentsArray(), history: () => this.history, minute: () => this.gameMinute() })
     this.conversationPanel = new ConversationPanel(this.eventBus)
     this.courtPanel = new CourtPanel()
     this.policyPanel = new PolicyPanel()
@@ -834,7 +834,8 @@ export class SimulationManager {
       this.endingTimer += delta
       if (this.endingTimer >= 1000) {
         this.endingTimer = 0
-        this.history.record(this.getAgentsArray(), this.dayNight.day * 1440 + this.dayNight.hour * 60 + this.dayNight.minute)
+        this.history.record(this.getAgentsArray(), this.gameMinute())
+        this.history.rumours.record(this.agentManager?.getRumours() ?? [], this.gameMinute(), this.simTime)
         this.checkEnding()
         this.autoSave()
       }
@@ -1157,6 +1158,10 @@ export class SimulationManager {
 
   getEventsByType(actionType: ActionType): SimulationEvent[] {
     return this.events.filter((e) => e.actionType === actionType)
+  }
+
+  private gameMinute(): number {
+    return this.dayNight.day * 1440 + this.dayNight.hour * 60 + this.dayNight.minute
   }
 
   getSimTime(): number {

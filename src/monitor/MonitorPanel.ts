@@ -1,13 +1,14 @@
 import type { AgentState } from '@/types'
 import { HOSTILE, isResident, ties, VillageHistory, WARM, type Sample } from './history'
 import { bars, esc, legend, lineChart, when, type Series } from './charts'
+import { rumourView, type RumourSelection } from './rumourView'
 
 // The village monitor: charts of the simulation's state and social order, opened from the debug panel.
 
-export interface MonitorSource { agents: () => AgentState[]; history: () => VillageHistory }
+export interface MonitorSource { agents: () => AgentState[]; history: () => VillageHistory; minute: () => number }
 
-type Tab = 'overview' | 'sanity' | 'ties' | 'order'
-const TABS: [Tab, string][] = [['overview', 'Overview'], ['sanity', 'Sanity'], ['ties', 'Relationships'], ['order', 'Social order']]
+type Tab = 'overview' | 'sanity' | 'ties' | 'order' | 'rumours'
+const TABS: [Tab, string][] = [['overview', 'Overview'], ['sanity', 'Sanity'], ['ties', 'Relationships'], ['order', 'Social order'], ['rumours', 'Rumours']]
 
 const S1 = 'var(--s1)'
 const S2 = 'var(--s2)'
@@ -45,6 +46,13 @@ const CSS = `
 #village-monitor details summary{cursor:pointer;color:var(--ink2);margin-top:8px;}
 #village-monitor .tip{position:fixed;pointer-events:none;z-index:1;background:#000;border:1px solid var(--axis);border-radius:4px;padding:6px 9px;font-size:12px;white-space:pre-line;display:none;max-width:280px;}
 #village-monitor .scroll{overflow:auto;}
+#village-monitor .list{max-height:240px;}
+#village-monitor .row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;}
+#village-monitor tr[data-story]{cursor:pointer;} #village-monitor tr.on{background:var(--mid);}
+#village-monitor .version{display:block;box-sizing:border-box;text-align:left;margin-bottom:6px;border-color:var(--ring);}
+#village-monitor .version[aria-pressed="true"]{background:transparent;border-color:var(--ink);}
+#village-monitor .version span{display:block;} #village-monitor .version .claim{font-size:14px;margin:3px 0;}
+#village-monitor ins{text-decoration:none;background:#5a4300;border-radius:2px;padding:0 2px;} #village-monitor del{color:var(--ink2);}
 `
 
 export class MonitorPanel {
@@ -57,6 +65,7 @@ export class MonitorPanel {
   private show = { warm: true, hostile: true, bonds: true }
   private positions = new Map<string, { x: number; y: number }>()
   private openTables = false
+  private rumour: RumourSelection = { story: null, filter: 'all' }
   private timer = 0
   private hovering = false
 
@@ -98,12 +107,14 @@ export class MonitorPanel {
   }
 
   private click(el: Element): void {
-    const b = el.closest<HTMLElement>('[data-tab],[data-close],[data-pick],[data-colour],[data-show]')
+    const b = el.closest<HTMLElement>('[data-tab],[data-close],[data-pick],[data-colour],[data-show],[data-story],[data-filter]')
     if (!b) return
     const d = b.dataset
     if (d.close !== undefined) return this.close()
     if (d.tab) { this.tab = d.tab as Tab; this.picked = null; this.openTables = false; this.main.scrollTop = 0 }
     if (d.pick) this.picked = this.picked === d.pick ? null : d.pick
+    if (d.story) this.rumour.story = d.story
+    if (d.filter) this.rumour.filter = d.filter as RumourSelection['filter']
     if (d.colour) this.colourBy = d.colour as 'faction' | 'cult'
     if (d.show) { const k = d.show as keyof MonitorPanel['show']; this.show[k] = !this.show[k] }
     this.render()
@@ -114,7 +125,9 @@ export class MonitorPanel {
     const residents = this.source.agents().filter(isResident)
     const scroll = this.main.scrollTop
     this.tip.style.display = 'none'
-    this.main.innerHTML = this.tab === 'overview' ? this.overview(residents) : this.tab === 'sanity' ? this.sanity(residents) : this.tab === 'ties' ? this.ties(residents) : this.order(residents)
+    const inner = [...this.main.querySelectorAll('.scroll')].map((el) => [el.scrollLeft, el.scrollTop])
+    this.main.innerHTML = this.tab === 'rumours' ? rumourView(this.source.history().rumours, this.source.agents(), this.source.minute(), this.rumour) : this.tab === 'overview' ? this.overview(residents) : this.tab === 'sanity' ? this.sanity(residents) : this.tab === 'ties' ? this.ties(residents) : this.order(residents)
+    this.main.querySelectorAll('.scroll').forEach((el, i) => { if (inner[i]) [el.scrollLeft, el.scrollTop] = inner[i] })
     this.main.scrollTop = scroll
   }
 

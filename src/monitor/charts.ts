@@ -6,7 +6,7 @@ export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '
 export const when = (minute: number): string => {
   const day = Math.floor(minute / 1440)
   const h = Math.floor((minute % 1440) / 60)
-  return `day ${day}, ${String(h).padStart(2, '0')}:00`
+  return `day ${day}, ${String(h).padStart(2, '0')}:${String(Math.floor(minute % 60)).padStart(2, '0')}`
 }
 
 export interface Series { name: string; color: string; values: (number | null)[] }
