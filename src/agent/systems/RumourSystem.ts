@@ -731,7 +731,7 @@ If a claim is marked REQUIRED FIRST SHARE, weave its meaning naturally into your
       provenance: provenance ?? this.defaultRumourProvenance(origin, sourceAgentId),
       sourceAgentId,
       sourceEventId,
-      createdAt: this.deps.simManager.getSimTime(),
+      createdAt: this.deps.getAbsoluteMinute(),
       credibility,
       credibilitySourceIds: [],
       relatedRumourIds: [],
