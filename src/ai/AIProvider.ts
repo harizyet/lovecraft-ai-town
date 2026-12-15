@@ -1338,7 +1338,7 @@ Your name is ${agentName}.`,
       {
         model: this.config.model,
         messages: [
-          { role: 'system', content: `${ARTICLE_STYLES[format]} Return ONLY JSON: {"headline":"","deck":"","byline":"","paragraphs":["..."],"pullQuote":"one short line from the piece, or empty"}. The byline is a plausible period byline such as "By our Correspondent" or "From a Special Correspondent". Never use quotation marks around the whole article.` },
+          { role: 'system', content: `${ARTICLE_STYLES[format]} Return ONLY JSON: {"headline":"","deck":"","byline":"","paragraphs":["..."],"pullQuote":"one short line from the piece, or empty"}. The byline is a plausible period byline such as "By our Correspondent" or "From a Special Correspondent". Never use quotation marks around the whole article. Use only the facts you are given. Where a detail is not given (a place, a time, a motive, a method, an official such as a sheriff or coroner, a relative, an age, how long someone has lived in the village), leave it out or say it is not known; never invent one. Quote only a named person and only words that appear in the facts; if no words are given, quote no one and leave pullQuote empty. Never print game scores or numbers such as reputation or standing out of 100; say it in words.` },
           { role: 'user', content: prompt },
         ],
         temperature: Math.min(1, this.config.dialogueTemperature + 0.1),

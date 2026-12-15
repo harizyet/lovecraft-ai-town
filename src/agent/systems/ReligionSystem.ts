@@ -200,6 +200,9 @@ export class ReligionSystem {
       'Entity'
     )
     demon.state.demon = { createdAtMinute: this.deps.getAbsoluteMinute() }
+    demon.state.relationships = []
+    demon.state.wealth = 0
+    demon.state.reputation = 0
     demon.state.maxHealth = 666
     demon.state.health = 666
     demon.state.position = this.state.demonSummonSites.shift() ?? this.deps.findTownEntrance()
@@ -402,7 +405,7 @@ export class ReligionSystem {
     this.deps.decisionQueue.delete(demon.state.id)
     this.deps.startBlock(demon, action)
     const active = this.deps.activeBlocks.get(demon.state.id)
-    if (active && attackCommand && target && action.action === 'move') {
+    if (active && attackCommand && target) {
       active.demonAttackTargetId = target.state.id
     }
     const noRoute = action.action === 'move' && target && demon.state.path.length === 0 && demon.distanceTo(target.state) > 4

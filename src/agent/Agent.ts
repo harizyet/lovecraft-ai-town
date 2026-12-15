@@ -261,6 +261,7 @@ export class Agent {
   }
 
   private updateNeeds(deltaMs: number): void {
+    if (this.state.demon) return // the Entity neither hungers, tires nor wants company
     const decayRate = 0.000015
     this.state.needs.hunger = Math.min(
       100,
@@ -714,7 +715,7 @@ export class Agent {
    * keep prior membership and only backfill agents missing one.
    */
   public static assignPoliticalCamps(agents: Agent[], atMinute: number): void {
-    const unassigned = agents.filter((agent) => !agent.state.politicalCamp)
+    const unassigned = agents.filter((agent) => !agent.state.politicalCamp && !agent.state.demon)
     if (unassigned.length === 0) return
 
     const sorted = [...unassigned].sort((a, b) => b.state.wealth - a.state.wealth)
@@ -743,6 +744,12 @@ export class Agent {
     const renamed: Record<string, string> = { Blacksmith: 'Fisherman', 'Town Guard': 'Constable', Healer: 'Doctor', Steward: 'Selectman' }
     if (state.currentJob && renamed[state.currentJob]) state.currentJob = renamed[state.currentJob]
     if (state.prophetFormerJob && renamed[state.prophetFormerJob]) state.prophetFormerJob = renamed[state.prophetFormerJob]
+    if (state.demon) {
+      // saves from before the Entity was set apart from the village: it has no kin, camp or standing
+      state.relationships = []
+      delete state.politicalCamp
+      state.wealth = 0
+    }
     state.cultConversionProgress ??= {}
     state.cultRequests ??= []
     state.cultAgendas ??= []
