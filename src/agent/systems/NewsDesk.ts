@@ -29,7 +29,10 @@ export class NewsDesk {
   // What the desk has seen of killings, so that a death is reported as what it was (a murder, or a mob's work)
   // and not by the bare id the combat code leaves on the death record.
   private mobs = new Map<string, { cultName: string; members: string[]; at: number }>()
-  private killings = new Map<string, { killerId: string; sacrifice: boolean; eventId: string }>()
+  private killings = new Map<string, { killerId: string; sacrifice: boolean; eventId: string; instant?: boolean }>()
+  // Buildings the Entity has brought down lately (the ruins are a clue the village can see), and those the court has tried.
+  private ruins: { name: string; minute: number }[] = []
+  private tried = new Set<string>()
   private pendingDeaths: { event: SimulationEvent; minute: number }[] = []
 
   // Saves: what the desk has already reported, so a reloaded village is not told its own news twice.
@@ -68,7 +71,11 @@ export class NewsDesk {
     switch (event.type) {
       case 'death': this.pendingDeaths.push({ event, minute: this.deps.getAbsoluteMinute() }); break
       case 'cult_mob': this.mobFormed(event); break
-      case 'attack': if (event.outcome === 'death' && event.targetId) this.killings.set(event.targetId, { killerId: event.agentId, sacrifice: Boolean((event.worldStateDelta as { cultSacrifice?: boolean } | undefined)?.cultSacrifice), eventId: event.id }); break
+      case 'attack': if (event.outcome === 'death' && event.targetId) this.killings.set(event.targetId, { killerId: event.agentId, sacrifice: Boolean((event.worldStateDelta as { cultSacrifice?: boolean } | undefined)?.cultSacrifice), eventId: event.id, instant: Boolean((event.worldStateDelta as { instantKill?: boolean } | undefined)?.instantKill) }); break
+      case 'destroy_building': {
+        if (this.agent(event.agentId)?.state.demon) this.ruins.push({ name: event.description.replace(/^.* destroyed /, ''), minute: this.deps.getAbsoluteMinute() })
+        break
+      }
       case 'wedding': this.note(event.description.replace(/agent_\d+/g, (id) => this.agent(id)?.state.name ?? 'someone')); break
       case 'court_resolution': this.verdict(event); break
       case 'policy_resolution': this.council(event); break
@@ -90,7 +97,58 @@ export class NewsDesk {
     const s = a.state
     const friends = s.relationships.filter((r) => r.strength >= 60).sort((x, y) => y.strength - x.strength).slice(0, 3)
       .map((r) => this.agent(r.agentId)?.state.name).filter(Boolean)
-    return `${s.name}, the village's ${(s.currentJob ?? 'villager').toLowerCase()}${friends.length ? `, a friend of ${friends.join(' and ')}` : ''}`
+    const spouse = s.marriedTo ? this.agent(s.marriedTo) : undefined
+    const married = spouse ? `, ${spouse.state.gender === 'female' ? 'wife' : 'husband'} of ${spouse.state.name}` : ''
+    return `${s.name}, the village's ${(s.currentJob ?? 'villager').toLowerCase()}${married}${friends.length ? `, a friend of ${friends.join(' and ')}` : ''}`
+  }
+
+  // What the village would say of someone's standing, in words: the number is the game's, not the village's.
+  private standing(a: Agent): string {
+    const r = a.state.reputation
+    return r >= 70 ? 'widely respected' : r >= 45 ? 'well thought of' : r >= 20 ? 'known to most, remarked on by few' : 'of little account in the village'
+  }
+
+  // Where the body was found, by a name the village uses.
+  private placeOf(a: Agent): string {
+    const x = Math.round(a.state.position.x)
+    const y = Math.round(a.state.position.y)
+    const inside = this.deps.world.getBuildingAt(x, y)
+    if (inside) return `inside ${inside.name}`
+    let best: { name: string; d: number } | undefined
+    for (const b of this.deps.world.buildings.values()) {
+      const d = Math.hypot(x - (b.position.x + b.size.x / 2), y - (b.position.y + b.size.y / 2))
+      if (d <= 7 && (!best || d < best.d)) best = { name: b.name, d }
+    }
+    return best ? `out of doors, near ${best.name}` : 'out of doors'
+  }
+
+  private timeOfDay(minute: number): string {
+    const h = Math.floor((((minute % 1440) + 1440) % 1440) / 60)
+    return h < 5 ? 'in the small hours' : h < 8 ? 'at first light' : h < 12 ? 'in the morning' : h < 17 ? 'in the afternoon' : h < 20 ? 'towards evening' : 'at night'
+  }
+
+  // The people who were there, and whether a mind that has seen such a thing can be trusted to say what it saw.
+  private witnessLine(deceased: Agent, killerId: string): { names: string[]; line: string } {
+    const ids = deceased.state.lastDeath?.witnessIds ?? []
+    const folk = ids.map((id) => this.agent(id)).filter((a): a is Agent => Boolean(a && a.state.id !== killerId && !a.state.demon))
+    const names = folk.map((a) => (a.state.alive && !a.isInsane() ? a.state.name : `${a.state.name}, who is ${a.state.alive ? 'in no state to give a clear account' : 'now dead'}`))
+    return { names, line: names.length ? `Seen by: ${names.join('; ')}.` : 'Nobody is known to have seen it done.' }
+  }
+
+  // Everything else the paper is told must be said plainly of a person; of the Entity, only what could be seen.
+  private entityFacts(deceased: Agent, entity: Agent, killing: { instant?: boolean }): string {
+    const now = this.deps.getAbsoluteMinute()
+    const w = this.witnessLine(deceased, entity.state.id)
+    const ruins = this.ruins.filter((r) => now - r.minute <= 360).map((r) => r.name)
+    return [
+      `${this.describe(deceased)}, ${this.standing(deceased)}, was found dead ${this.placeOf(deceased)}, ${this.timeOfDay(now)}.`,
+      `The manner of the death: ${killing.instant ? 'a single terrible blow' : 'terrible wounds, as of repeated blows from something of great strength'}.`,
+      `NOTE (for the writer; do not repeat it in the piece): the killer was NOT a villager and not anyone the village knows. Never give it a name, a trade, a home, a family, a history, a reputation or a gender, and never say it is "a resident" or "a man"; call it only "something", "a thing" or "a figure", and do not list what it lacks.`,
+      `What could be seen of it: ${w.names.length ? 'those who saw it speak of something very large and wrong in its shape, that did not keep to the roads and went through hedges and walls; their accounts disagree and cannot be relied on.' : 'nothing; nobody saw it.'}`,
+      w.line,
+      ruins.length ? `Separately from the body: the walls of ${ruins.join(', ')} were found brought down, not burned. (Buildings only: not the body.)` : '',
+      `NOTE: not known: what it was, where it came from, why it killed. Say plainly that these are not known. No constable, court or other official has anything to report; name no official, and quote no one.`,
+    ].filter(Boolean).join('\n')
   }
 
   private mobFormed(event: SimulationEvent): void {
@@ -114,6 +172,9 @@ export class NewsDesk {
     return stance === 'atheist' ? 'who professes no god and says so' : stance === 'nonbeliever' ? 'who will not take up any religion' : 'a villager of no particular faith'
   }
 
+  /** Deaths seen but not yet written up (the village's end waits for the last of them). */
+  public hasPendingDeaths(): boolean { return this.pendingDeaths.length > 0 }
+
   /** Reports the deaths that were seen last tick, by which time the killing (if there was one) is on record. */
   private flushDeaths(): void {
     if (this.pendingDeaths.length === 0) return
@@ -134,8 +195,10 @@ export class NewsDesk {
     const mob = this.mobs.get(deceased.state.id)
     const mobKill = Boolean(mob && killer && mob.members.includes(killer.state.id))
     const suicide = Boolean((event.worldStateDelta as { suicide?: boolean } | undefined)?.suicide)
+    const byEntity = Boolean(killer?.state.demon)
     let cause: string
-    if (killing?.sacrifice) cause = 'was found dead, and the village could not say how'
+    if (byEntity) cause = 'was found dead, killed by something that nobody in the village can name'
+    else if (killing?.sacrifice) cause = 'was found dead, and the village could not say how'
     else if (suicide) cause = 'died by their own hand, in a dark hour'
     else if (killer) {
       const others = mobKill ? mob!.members.filter((id) => id !== killer.state.id).map((id) => this.agent(id)?.state.name).filter(Boolean) : []
@@ -148,7 +211,7 @@ export class NewsDesk {
       'obituary',
       'news_obituary',
       `Obituary: ${deceased.state.name}`,
-      `The deceased: ${this.describe(deceased)}.\nWhat is publicly known of the death: ${deceased.state.name} ${cause}.\nTheir standing in the village: reputation ${Math.round(deceased.state.reputation)} out of 100.`,
+      `The deceased: ${this.describe(deceased)}, ${this.standing(deceased)}.\nWhat is publicly known of the death: ${deceased.state.name} ${cause}.\n${byEntity ? this.entityFacts(deceased, killer!, killing!) : `Found ${this.placeOf(deceased)}, ${this.timeOfDay(this.deps.getAbsoluteMinute())}.`}\nNOTE: nothing is known of their family beyond what is stated here; name no relatives.`,
       deceased.state.id,
       event.id
     )
@@ -158,7 +221,15 @@ export class NewsDesk {
         'news',
         'news_killing',
         `${deceased.state.name} slain`,
-        `${this.describe(deceased)}, ${cause}.\n${mobKill ? 'It was the work of several villagers acting together, and no court or constable had any hand in it.' : 'The village has not yet decided what is to be done about it.'}\nThe killer's standing: ${killer.state.name}, reputation ${Math.round(killer.state.reputation)} out of 100.`,
+        byEntity
+          ? this.entityFacts(deceased, killer, killing!)
+          : [
+              `${this.describe(deceased)}, ${cause}.`,
+              `Found ${this.placeOf(deceased)}, ${this.timeOfDay(this.deps.getAbsoluteMinute())}. ${this.witnessLine(deceased, killer.state.id).line}`,
+              mobKill ? 'It was the work of several villagers acting together, and no court or constable had any hand in it.' : this.tried.has(killer.state.id) ? `The village court has sat on ${killer.state.name}.` : `Nobody has been charged, and no court has yet sat on it.`,
+              `The killer: ${this.describe(killer)}, ${this.standing(killer)}.`,
+              'NOTE: not known: the motive and the method, unless stated above. Say plainly that they are not known. Name no official, and quote no one.',
+            ].join('\n'),
         killer.state.id,
         event.id
       )
@@ -179,6 +250,7 @@ export class NewsDesk {
     const accused = this.agent(event.agentId)
     const rumourId = (event.worldStateDelta as { rumourId?: string } | undefined)?.rumourId
     const rumour = rumourId ? this.deps.rumours.get(rumourId) : undefined
+    this.tried.add(event.agentId)
     this.note(`The village court sat on ${accused?.state.name ?? 'a villager'} (${event.outcome}): ${event.description.replace(/agent_\d+/g, (id) => this.agent(id)?.state.name ?? 'someone')}`)
     this.deps.story.queueArticle(
       'news',

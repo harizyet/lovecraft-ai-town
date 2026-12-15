@@ -374,7 +374,7 @@ export class ScheduleSystem {
 
   ensureFallbackActivities(): void {
     for (const agent of this.deps.getAgents()) {
-      if (!agent.state.alive) continue
+      if (!agent.state.alive || agent.state.demon) continue // the Entity keeps no duties: it waits for a command
       if (this.state.activeBlocks.has(agent.state.id)) continue
       if ((this.deps.decisionQueue.get(agent.state.id)?.length ?? 0) > 0) continue
       if (this.deps.pendingDecisions.has(agent.state.id)) continue
@@ -511,8 +511,8 @@ export class ScheduleSystem {
             durationMinutes: agent.distanceTo(target.state) <= 4 ? 10 : 60,
           })
           const pursuit = this.state.activeBlocks.get(agentId)
+          if (pursuit) pursuit.demonAttackTargetId = target.state.id // kept up until the quarry is dead
           if (pursuit?.action.action === 'move') {
-            pursuit.demonAttackTargetId = target.state.id
             // no route (the quarry is walled in, cut off by the corruption, or indoors): don't
             // restart the pursuit every tick, wait and look again later
             if (agent.state.path.length === 0 && agent.distanceTo(target.state) > 4) {

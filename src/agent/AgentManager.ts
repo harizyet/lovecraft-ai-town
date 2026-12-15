@@ -524,7 +524,22 @@ export class AgentManager {
   // The Last Cult Falls (`cults_extinguished`) is a milestone, not an end: the village goes on without them.
   public getEnding(): { kind: string; title: string } | null {
     const s = this.storySystem.state
-    if (this.isDeserted()) return { kind: 'village_empty', title: 'The Village Is Empty' }
+    if (this.isDeserted()) {
+      // the Entity cannot die, so if it is still here it is the last thing in the village
+      const entity = this.agents.find((a) => a.state.alive && a.state.demon)
+      if (entity) {
+        const lastDeath = [...this.simManager.getEvents()].reverse().find((e) => {
+          if (e.type !== 'death') return false
+          const victim = this.agents.find((a) => a.state.id === e.agentId)
+          return Boolean(victim) && !victim!.state.demon && !victim!.state.outsider
+        })
+        const byEntity = Boolean(lastDeath && this.agents.find((a) => a.state.id === lastDeath.targetId)?.state.demon)
+        return byEntity
+          ? { kind: 'entity_killed_all', title: `${entity.state.name} Has Taken Them All` }
+          : { kind: 'entity_remains', title: `Only ${entity.state.name} Remains` }
+      }
+      return { kind: 'village_empty', title: 'The Village Is Empty' }
+    }
     if (s.cultLeaderSoleSurvivorNarrated) return { kind: 'cult_leader_sole_survivor', title: 'Alone With The Faith' }
     if (s.onlyCultistsSurviveNarrated) return { kind: 'village_remains', title: 'The Village That Remains' }
     return null
@@ -536,6 +551,40 @@ export class AgentManager {
     return this.agents.length > 0 && !this.agents.some((a) => a.state.alive && !a.state.demon && !a.state.outsider)
   }
 
+  // The village has ended: set it down as an event (it shows on the Timeline) and, when the Entity is all that
+  // is left, as a Chronicle story.
+  public recordEnding(ending: { kind: string; title: string }): void {
+    const entity = this.agents.find((a) => a.state.alive && a.state.demon)
+    const killedAll = ending.kind === 'entity_killed_all'
+    const description =
+      ending.kind === 'entity_killed_all'
+        ? `${entity?.state.name ?? 'The Entity'} killed the last of the villagers. No one is left in the village but the Entity itself.`
+        : ending.kind === 'entity_remains'
+          ? `The last villager is dead. Only ${entity?.state.name ?? 'the Entity'}, which cannot die, remains.`
+          : `${ending.title}: no one is left in the village.`
+    const event = this.eventBus.emit({
+      type: 'village_ended',
+      agentId: entity?.state.id ?? 'village',
+      actionType: ActionType.ATTACK,
+      outcome: ending.kind,
+      description,
+      causationIds: [],
+      worldStateDelta: { endingKind: ending.kind, title: ending.title, demonId: entity?.state.id },
+      observers: [],
+    })
+    if (entity) {
+      this.storySystem.queueStoryMoment(
+        killedAll ? 'entity_killed_all' : 'entity_remains',
+        ending.title,
+        description,
+        entity.state.id,
+        event.id
+      )
+    }
+  }
+
+  public hasPendingDeaths(): boolean { return Boolean(this.newsDesk?.hasPendingDeaths()) }
+
   public hasPendingStory(): boolean {
     return this.storySystem.hasPendingEntries()
   }
@@ -545,6 +594,9 @@ export class AgentManager {
       Agent.restore(saved.state, saved.conversations ?? [], this.world, this.simManager)
     )
     for (const agent of this.agents) this.simManager.addAgent(agent.state)
+    // an Entity from an older save was treated as a villager: nobody is tied to it by friendship or grudge
+    const entityIds = new Set(this.agents.filter((a) => a.state.demon).map((a) => a.state.id))
+    if (entityIds.size > 0) for (const a of this.agents) a.state.relationships = a.state.relationships.filter((r) => !entityIds.has(r.agentId))
     // The systems were handed these maps when they were built (see the deps in the constructor), so a restore has to
     // refill them: replacing one would leave the systems reading and writing the old, empty map.
     const refill = <K, V>(map: Map<K, V>, entries: [K, V][] | undefined): void => {
@@ -555,6 +607,11 @@ export class AgentManager {
     refill(this.scheduleSystem.state.dailySchedules, snapshot.dailySchedules)
     refill(this.scheduleSystem.state.scheduleCursors, snapshot.scheduleCursors)
     refill(this.scheduleSystem.state.activeBlocks, snapshot.activeBlocks)
+    // older saves gave the Entity a villager's "usual duties"; keep only a command it is carrying out
+    for (const a of this.agents) {
+      const block = this.scheduleSystem.state.activeBlocks.get(a.state.id)
+      if (a.state.demon && block?.fallback) this.scheduleSystem.state.activeBlocks.delete(a.state.id)
+    }
     refill(this.decisionEngine.state.decisionQueue, snapshot.decisionQueue)
     this.socialSystem.state.pregeneratedConversations = new Map()
     this.currentDay = snapshot.currentDay ?? this.simManager.getDayNight().day
@@ -919,11 +976,7 @@ export class AgentManager {
         this.outsiderSystem.updateInvestigatorPatrolAndCombat(agent)
       }
     }
-    for (const agent of this.agents) {
-      if (agent.state.alive && agent.state.demon) {
-        this.religionSystem.updateDemonAutonomousBehavior(agent)
-      }
-    }
+    // The Entity does only what it is commanded (see commandDemon); between commands it stands where it is.
     this.environmentSystem.advanceCorruption()
     this.relicSystem.advanceRelics()
     this.scheduleSystem.preventProlongedIdle()

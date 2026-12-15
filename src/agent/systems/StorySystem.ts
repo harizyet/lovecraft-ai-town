@@ -40,11 +40,11 @@ export function createStoryState(): StoryState {
 
 // Stories about a place, a whole congregation or the village at large: their pictures are not portraits.
 // An obituary's subject is gone, and must not be pictured as whoever else its headline names.
-const PLACE_STORIES = new Set<StoryMomentKind>(['church_corrupted', 'flock_corrupted', 'land_corrupted', 'eldritch_blight', 'cults_extinguished', 'cult_fallen', 'only_cultists_survive', 'world_event', 'news_council', 'news_event', 'news_obituary', 'news_notices', 'news_digest'])
+const PLACE_STORIES = new Set<StoryMomentKind>(['church_corrupted', 'flock_corrupted', 'land_corrupted', 'eldritch_blight', 'cults_extinguished', 'cult_fallen', 'only_cultists_survive', 'entity_killed_all', 'entity_remains', 'world_event', 'news_council', 'news_event', 'news_obituary', 'news_notices', 'news_digest'])
 
 // Chronicle stories in which something may show on the plate. The paper never does: it prints only what
 // the village can see.
-const ELDER_STORIES = new Set<StoryMomentKind>(['cult_formed', 'prophet_appointed', 'priest_corrupted', 'cult_leader_corrupted', 'church_corrupted', 'flock_corrupted', 'first_cultist_recruited', 'believer_poached', 'deity_ability_first_used', 'land_corrupted', 'eldritch_blight', 'forbidden_relic_created', 'deity_relic_created', 'cult_leader_sole_survivor', 'only_cultists_survive'])
+const ELDER_STORIES = new Set<StoryMomentKind>(['cult_formed', 'prophet_appointed', 'priest_corrupted', 'cult_leader_corrupted', 'church_corrupted', 'flock_corrupted', 'first_cultist_recruited', 'believer_poached', 'deity_ability_first_used', 'land_corrupted', 'eldritch_blight', 'forbidden_relic_created', 'deity_relic_created', 'cult_leader_sole_survivor', 'only_cultists_survive', 'entity_killed_all', 'entity_remains'])
 const ELDER_NAMES = ['The Watcher', 'The Lantern', 'The River Spirit', 'The Quiet Voice', 'The Sky Keeper', 'Cthulhu']
 // the village's dealings with the sea, and the night it all dreamed together
 const CTHULHU_EVENTS = /\b(sea|tide|dream\w*|deep)\b/i
@@ -544,7 +544,7 @@ export class StorySystem {
 
   // The paper still comes out when the model does not: plain, factual and short.
   private plainArticle(moment: StoryMoment, facts: string): { headline: string; deck: string; byline: string; paragraphs: string[]; pullQuote: string } {
-    const lines = facts.split('\n').map((l) => l.trim()).filter(Boolean)
+    const lines = facts.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('NOTE:')) // notes are for the writer, not the reader
     const label: Record<ArticleFormat, string> = { news: 'From the Parish', tabloid: 'The Talk of the Town', obituary: 'Obituary', notices: 'Notices and Advertisements', digest: 'The Day\'s Talk' }
     const format = moment.format as ArticleFormat
     return {

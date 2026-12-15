@@ -298,6 +298,8 @@ export class AgentInteraction {
     target: Agent,
     interactionType: 'friendly' | 'hostile'
   ): void {
+    // the Entity is not part of the village's web of friendships and grudges
+    if (agent.state.demon || target.state.demon) return
     let rel = agent.state.relationships.find((r) => r.agentId === target.state.id)
     if (!rel) {
       rel = {
@@ -413,6 +415,7 @@ export class AgentInteraction {
       }
       agent.addRecentMemory(gossipEvent)
 
+      if (killer.state.demon) continue
       let rel = agent.state.relationships.find((r) => r.agentId === killerId)
       if (!rel) {
         rel = {

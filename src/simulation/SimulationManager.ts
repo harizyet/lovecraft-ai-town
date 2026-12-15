@@ -1299,10 +1299,13 @@ export class SimulationManager {
   // already ended with survivors stops again once the last of them is gone.
   private checkEnding(): void {
     if (!this.agentManager) return
+    // the last villager's death is first written up in the paper, then the village ends
+    if (this.agentManager.hasPendingDeaths()) return
     const deserted = this.agentManager.isDeserted()
     // someone was brought back to an empty village: it has not ended after all
-    if (!deserted && this.ending?.kind === 'village_empty') { this.ending = null; this.endingSaved = false }
-    if (this.ending && (!deserted || this.ending.kind === 'village_empty')) return
+    const emptyKind = ['village_empty', 'entity_killed_all', 'entity_remains'].includes(this.ending?.kind ?? '')
+    if (!deserted && emptyKind) { this.ending = null; this.endingSaved = false }
+    if (this.ending && (!deserted || emptyKind)) return
     const ending = this.agentManager.getEnding()
     if (!ending) return
     this.ending = { ...ending, day: this.dayNight.day }
@@ -1310,6 +1313,7 @@ export class SimulationManager {
     this.paused = true
     window.dispatchEvent(new CustomEvent('simulation-pause-changed', { detail: { paused: true } }))
     console.log(`[Simulation] The village has reached its end: ${ending.title} (day ${this.dayNight.day})`)
+    this.agentManager.recordEnding(ending)
     this.announceEnding()
   }
 
