@@ -246,6 +246,8 @@ export class Renderer3D implements GameRenderer {
       this.atmosphere.struck = null
       this.atmosphere.update(dt, t, this.focus, visibleTiles * 0.62, snap.dayNight, snap.weather.condition, 0, this.eventVis.look)
       if (this.atmosphere.struck !== null) audio.thunder(this.atmosphere.struck)
+      // at the end of the world the night is still dim, but exposure is lifted so it is never lost
+      this.gl.toneMappingExposure = 1.02 * (1 + this.atmosphere.collapse * 0.9 * this.atmosphere.darkness)
       const ear = Math.min(18, Math.max(7, visibleTiles * 0.45))
       this.vehicles.focus = this.focus
       this.vehicles.earRadius = ear

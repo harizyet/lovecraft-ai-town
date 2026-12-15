@@ -19,9 +19,9 @@ const MOON = new THREE.Color(0x7d90d8)
 const CORRUPT_TINT = new THREE.Color(0x5a8a6a)
 // The end state: a sunless, bruise-coloured world lit from below by its own wounds.
 const VOID_SKY = new THREE.Color(0x2c1028)
-const VOID_HEMI = new THREE.Color(0x7a2f68)
-const VOID_GROUND = new THREE.Color(0x2a0c18)
-const VOID_SUN = new THREE.Color(0xa83252)
+const VOID_HEMI = new THREE.Color(0xa05c9c)
+const VOID_GROUND = new THREE.Color(0x4e2640)
+const VOID_SUN = new THREE.Color(0xd8607c)
 
 const WEATHER: Record<WeatherCondition, { sun: number; fog: number; clouds: number; gray: number }> = {
   clear: { sun: 1, fog: 0.0075, clouds: 3, gray: 0 },
@@ -331,12 +331,16 @@ export class Atmosphere {
       const hemiBlend = cl * (0.85 + 0.15 * pulse)
       this.hemi.color.lerp(VOID_HEMI, hemiBlend)
       this.hemi.groundColor.lerp(VOID_GROUND, hemiBlend)
-      this.hemi.intensity = this.hemi.intensity * (1 - cl * 0.05) + cl * 0.6
-      this.scene.environmentIntensity = this.scene.environmentIntensity * (1 - cl * 0.5) + cl * 0.1
+      // The end of the world is dim and strange, never black: whatever the hour or the weather, the
+      // wounds in the land give off enough light to see the village by.
+      this.hemi.intensity = this.hemi.intensity * (1 - cl * 0.05) + cl * (0.6 + this.darkness * 1.5)
+      this.scene.environmentIntensity = this.scene.environmentIntensity * (1 - cl * 0.5) + cl * 0.35
       sky.lerp(VOID_SKY, Math.min(1, cl * 1.05))
       ;(this.scene.background as THREE.Color).copy(sky)
       this.fog.color.copy(sky)
-      this.fog.density *= 1 + cl * 0.45
+      // Corruption and collapse each thicken the fog, and on top of a storm that buries everything
+      // past a few tiles: at the end it is capped, so the village stays readable.
+      this.fog.density = Math.min(this.fog.density, 0.0075 + (1 - cl) * 0.02)
     }
 
     const sunPos = new THREE.Vector3(Math.cos(angle) * 36, Math.max(0.15, elevation) * 24 + 3, 26)
@@ -356,7 +360,7 @@ export class Atmosphere {
     }
     // a black sun: what light is left is thin and the colour of a wound
     this.sun.color.lerp(VOID_SUN, cl * 0.9)
-    this.sun.intensity *= 1 - cl * 0.35
+    this.sun.intensity = this.sun.intensity * (1 - cl * 0.35) + cl * 1.3 * this.darkness
 
     // ---- shadow rig follows the camera focus, snapped to shadow-map texels ----
     const E = Math.max(10, Math.min(40, extentTiles))
