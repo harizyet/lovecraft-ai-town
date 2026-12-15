@@ -1173,7 +1173,7 @@ export class Terrain {
     this.appliedWet = this.wetLevel
     this.landMat?.color.setRGB((1 - cl * 0.22) * lm[0] * dry, (1 - cl * 0.3) * lm[1] * dry, (1 - cl * 0.2) * lm[2] * dry)
     const tm = mix(TREE)
-    for (const m of this.liveMats) m.color.setRGB((1 - cl * 0.62) * tm[0] * dry, (1 - cl * 0.66) * tm[1] * dry, (1 - cl * 0.6) * tm[2] * dry)
+    for (const m of this.liveMats) m.color.setRGB((1 - cl * 0.42) * tm[0] * dry, (1 - cl * 0.46) * tm[1] * dry, (1 - cl * 0.4) * tm[2] * dry)
     const WATER: Record<string, number> = { famine: 0x4a5a58, drought: 0x77683a, plague: 0x4f6a35, harsh_winter: 0xd5e6ef, omen: 0x23324a, shared_dreams: 0x1d3a3a, the_gate: 0x2a2a60, the_colour: 0x7a2a8a, tide_pact: 0x2f6b55 }
     const ink = new THREE.Color(0x150a1e)
     const tint = new THREE.Color()
