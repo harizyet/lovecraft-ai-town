@@ -337,6 +337,22 @@ export class Agent {
   public moveTo(targetX: number, targetY: number): boolean {
     if (!this.state.alive) return false
 
+    // The Entity needs no road: it goes straight at its quarry through walls, trees and water
+    // (ReligionSystem.crushBuildingsUnder tears down whatever it walks through).
+    if (this.state.demon) {
+      const px = this.state.position.x
+      const py = this.state.position.y
+      const dist = Math.hypot(targetX - px, targetY - py)
+      if (dist < 0.5) return false
+      const stop = Math.max(0, dist - 1.5) / dist // halt within arm's reach rather than on top of them
+      this.state.path = [{
+        x: Math.min(this.world.width - 1, Math.max(0, px + (targetX - px) * stop)),
+        y: Math.min(this.world.height - 1, Math.max(0, py + (targetY - py) * stop)),
+      }]
+      this.state.pathIndex = 0
+      return true
+    }
+
     const destination = this.resolveUnoccupiedDestination(Math.floor(targetX), Math.floor(targetY))
     // while the Entity is loose nobody goes indoors, however much they would like to
     this.pathfinder.outdoorsOnly = Boolean(this.state.demon) || this.simManager.getAgentsArray().some((a) => a.alive && a.demon)

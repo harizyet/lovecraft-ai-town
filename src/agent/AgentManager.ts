@@ -866,6 +866,7 @@ export class AgentManager {
       this.scheduleSystem.beginDay(day)
     }
 
+    this.religionSystem.crushBuildingsUnder()
     this.madnessSystem.update()
     this.narrativeSystem.update()
     this.newsDesk.checkRumours(this.getAbsoluteMinute())
