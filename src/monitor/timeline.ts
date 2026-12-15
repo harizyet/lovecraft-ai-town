@@ -30,7 +30,7 @@ const MAX_POINTS = 1200
 // Everyday traffic (talk, walking, work, hearing a rumour again) is left out.
 const NOTABLE = new Set([
   'attack', 'death', 'theft', 'destroy_building', 'cult_formed', 'cult_recruitment', 'cult_bribery', 'cult_defection', 'cult_dissolved',
-  'cult_leadership', 'cult_mob', 'cult_shrine_built', 'cult_request', 'cult_forsaken', 'cult_scheme_proposed', 'cult_scheme_witnessed', 'cult_devotion', 'cult_blood_call',
+  'cult_leadership', 'cult_mob', 'cult_shrine_built', 'cult_request', 'cult_forsaken', 'cult_scheme_proposed', 'cult_scheme_witnessed', 'cult_devotion', 'estrangement', 'cult_blood_call',
   'obsession', 'relic_created', 'relic_discovered', 'relic_blessed', 'relic_blessing', 'relic_resolve', 'sanity_check', 'rumour',
   'rumour_corroboration', 'investigation', 'forbidden_knowledge', 'rumour_resolution', 'court', 'court_statement', 'court_resolution',
   'court_cancelled', 'policy_vote_convened', 'policy_resolution', 'world_event', 'faction_plot', 'god_intervention', 'dream_planted',
