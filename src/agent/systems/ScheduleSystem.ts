@@ -5,6 +5,7 @@ import { MIN_BRIBE_WEALTH } from './PoliticalSystem'
 import { isClosedBuilding } from '@/utils/AStarPathfinder'
 import { CultSystem } from './CultSystem'
 import { ActiveBlockEntry, SystemDeps } from './SystemDeps'
+import { llmLog } from '@/monitor/llmLog'
 
 const SPONTANEOUS_NIGHTMARE_FLAVORS = [
   'something vast and hungry stirring beneath the village',
@@ -86,6 +87,7 @@ export class ScheduleSystem {
         )) {
           // The plan was generated before a priority event arrived. Discard it
           // so a new event-informed schedule is requested afterward.
+          llmLog.discarded(agent.state.name)
           return
         }
         if (this.state.activeBlocks.get(agent.state.id)?.fallback) {
@@ -383,6 +385,7 @@ export class ScheduleSystem {
       const isDivine = agent.state.currentJob === 'Priest' || agent.state.currentJob === 'Prophet' ||
         (agent.state.cult !== undefined && !agent.state.secretProphet)
       const isPreaching = agent.state.cult?.role === 'leader' || agent.state.currentJob === 'Priest'
+      llmLog.fallback(agent.state.name, 'usual duties, no plan to follow')
       this.startBlock(agent, {
         action: isDivine ? (agent.state.cult ? 'preach' : 'pray') : 'work',
         target: isDivine

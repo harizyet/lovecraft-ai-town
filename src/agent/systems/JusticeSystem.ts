@@ -3,6 +3,7 @@ import { ActionType, BuildingType, CourtVote, Rumour, SimulationEvent } from '@/
 import { isCourtEligibleRumour, isCultRelatedRumour } from '@/utils/RumourRules'
 import { courtLean, effectiveStance, exposureOf, scandalsAbout } from '@/utils/Society'
 import { SystemDeps } from './SystemDeps'
+import { llmLog } from '@/monitor/llmLog'
 
 export interface CourtState {
   activeCourtRumourId: string | null
@@ -341,6 +342,7 @@ export class JusticeSystem {
         } catch (error) {
           if (this.deps.isAgentRefreshCancellation(error)) return
           console.warn('[AgentManager] Post-verdict statement failed; using fallback for this statement.', error)
+          llmLog.fallback(accused.state.name, 'verdict statement')
           court.outcomeStatement = this.buildFallbackOutcomeStatement(court.outcome!)
         }
         this.finalizeResolutionCourt(rumour)
@@ -380,6 +382,7 @@ export class JusticeSystem {
         } catch (error) {
           if (this.deps.isAgentRefreshCancellation(error)) return
           console.warn('[AgentManager] Court defense failed; using a fallback for this defense only.', error)
+          llmLog.fallback(accused.state.name, 'court defence')
           result = this.buildFallbackCourtDefense(accused, courtRumours)
         }
         court.defenseStatement = this.isWeakCourtStatement(result)
@@ -469,6 +472,7 @@ export class JusticeSystem {
       } catch (error) {
         if (this.deps.isAgentRefreshCancellation(error)) return
         console.warn(`[AgentManager] ${voter.state.name}'s court vote failed; using fallback for this vote only.`, error)
+        llmLog.fallback(voter.state.name, 'court vote')
         result = this.buildFallbackCourtVote(voter, accused, courtRumours)
       }
       result = this.deps.applyCultCourtInfluence(voter, accused, court, result)

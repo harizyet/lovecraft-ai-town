@@ -11,6 +11,7 @@ import {
 } from '@/types'
 import { PropheticInterpretation, PropheticTask } from '@/ai/AIProvider'
 import { SystemDeps } from './SystemDeps'
+import { llmLog, VILLAGE } from '@/monitor/llmLog'
 
 export interface ReligionState {
   religiousFervourCompletedKeys: Set<string>
@@ -705,6 +706,7 @@ export class ReligionSystem {
         if (!agentReply) throw new Error('empty reply')
       } catch (error) {
         console.warn('[AgentManager] Deity conversation reply failed; using fallback.', error)
+        llmLog.fallback(target.state.name, 'reply to a god')
         agentReply = target.state.beliefSystem.religiousStance === 'believer'
           ? `I... I hear you. Forgive me, I don't know how to answer a god.`
           : `I don't... I don't understand. Is this truly happening?`
@@ -903,6 +905,7 @@ export class ReligionSystem {
       } catch (error) {
         if (this.deps.isAgentRefreshCancellation(error)) return
         console.warn(`[AgentManager] ${prophet.state.name}'s daily prophecy failed after four attempts; using a fallback claim.`, error)
+        llmLog.fallback(prophet.state.name, 'prophecy')
         claim = `${prophet.state.name} foresees that an overlooked sign near the village center will become important before this day is over.`
       }
       if (!prophet.state.alive || this.deps.getCurrentDay() !== claimDay) return
@@ -1470,6 +1473,7 @@ export class ReligionSystem {
         )
       } catch (error) {
         console.warn('[AgentManager] Lovecraftian cult name generation failed; using curated fallback.', error)
+        llmLog.fallback(VILLAGE, 'cult name')
       }
     }
     return fallback

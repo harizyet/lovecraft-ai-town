@@ -6,6 +6,7 @@ import type { PoliticalSystem } from './PoliticalSystem'
 import type { RumourSystem } from './RumourSystem'
 import { SystemDeps } from './SystemDeps'
 import { Fate, isMythos, MythosData, MythosEvents, MythosKind } from './MythosEvents'
+import { llmLog, VILLAGE } from '@/monitor/llmLog'
 
 // The narrative director. It advances the story of the village on its own: now and then a
 // calamity (famine, drought, sickness...) or a stroke of fortune befalls the whole community
@@ -499,6 +500,7 @@ export class NarrativeSystem {
           )
         } catch (error) {
           if (!this.deps.isAgentRefreshCancellation(error)) console.warn('[Narrative] Event text failed; using the template.', error)
+          llmLog.fallback(VILLAGE, 'world event text')
         } finally {
           this.deps.setLLMRequestInFlight(false)
         }
@@ -675,6 +677,7 @@ export class NarrativeSystem {
           )
         } catch (error) {
           if (!this.deps.isAgentRefreshCancellation(error)) console.warn('[Narrative] Plot text failed; using the template.', error)
+          llmLog.fallback(VILLAGE, 'plot text')
         } finally {
           this.deps.setLLMRequestInFlight(false)
         }

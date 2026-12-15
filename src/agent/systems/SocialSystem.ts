@@ -1,6 +1,7 @@
 import { Agent } from '@/agent/Agent'
 import { ActionType, AgentAction } from '@/types'
 import { SystemDeps } from './SystemDeps'
+import { llmLog } from '@/monitor/llmLog'
 
 export interface SocialState {
   pregeneratedConversations: Map<string, { lines: { speakerId: string; dialogue: string }[]; nextAt: number }>
@@ -270,6 +271,7 @@ export class SocialSystem {
           this.deps.decisionQueue.set(respondent.state.id, queued.filter((trigger) => trigger.type !== 'interaction'))
         }
       } catch {
+        llmLog.fallback(initiator.state.name, 'conversation, line by line')
         // Leave the normal turn-by-turn path (already queued from the opener event) untouched.
       }
     })()

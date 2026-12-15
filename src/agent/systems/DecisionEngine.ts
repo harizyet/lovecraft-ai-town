@@ -11,6 +11,7 @@ import { ScheduleSystem } from './ScheduleSystem'
 import { SocialSystem } from './SocialSystem'
 import { OutsiderSystem } from './OutsiderSystem'
 import { SystemDeps } from './SystemDeps'
+import { llmLog } from '@/monitor/llmLog'
 
 // Duplicated from AgentManager's module-level maps (kept private there)
 // rather than imported, to avoid a circular import between AgentManager.ts
@@ -271,6 +272,9 @@ export class DecisionEngine {
     if (trigger.type === 'world_event' || trigger.type === 'prophecy' || trigger.type === 'seek_cult_leader') queue.unshift(trigger)
     else queue.push(trigger)
     this.state.decisionQueue.set(agentId, queue)
+    const queuedName = this.deps.getAgents().find((a) => a.state.id === agentId)?.state.name
+    const free = !this.state.pendingDecisions.has(agentId) && !this.systems.scheduleSystem.state.activeBlocks.has(agentId)
+    if (queuedName && free) llmLog.queued(queuedName)
     if (!this.state.pendingDecisions.has(agentId)) {
       const agent = this.deps.getAgents().find((a) => a.state.id === agentId)
       const isInvestigator = agent?.state.currentJob === 'Investigator' || agent?.state.outsider?.kind === 'investigator'
@@ -428,6 +432,7 @@ export class DecisionEngine {
         ? triggers.splice(priorityRumourIndex, 1)
         : triggers.splice(0)
       const trigger = this.mergeTriggers(selectedTriggers)
+      llmLog.dequeued(agent.state.name)
       const promise = (async () => {
         const conversationPartnerId = agent.getConversationPartnerId()
         const conversation = agent.getActiveConversation()
@@ -470,6 +475,7 @@ export class DecisionEngine {
           } catch (error) {
             if (this.isAgentRefreshCancellation(error)) return
             console.warn(`[AgentManager] ${agent.state.name}'s prophetic interpretation failed after four attempts; using a command-aware fallback.`, error)
+            llmLog.fallback(agent.state.name, 'revelation')
             interpretation = this.systems.religionSystem.buildFallbackPropheticInterpretation(agent, revelation, deityName)
           }
           decision = await this.systems.religionSystem.applyPropheticInterpretation(agent, revelation, interpretation, trigger.causationIds)
@@ -497,6 +503,7 @@ export class DecisionEngine {
           trigger.type !== 'world_event' && trigger.type !== 'prophecy' &&
           this.state.decisionQueue.get(agentId)?.some((queued) => queued.type === 'world_event' || queued.type === 'prophecy')
         ) {
+          if (!autopilot) llmLog.discarded(agent.state.name)
           return
         }
         const activeCourt = this.systems.justiceSystem.state.activeCourtRumourId
@@ -509,11 +516,13 @@ export class DecisionEngine {
         ) {
           // This request began before court was convened. Discard its stale
           // result so it cannot pull a participant away from the proceeding.
+          llmLog.discarded(agent.state.name)
           return
         }
         if (this.systems.scheduleSystem.state.activeBlocks.get(agentId)?.summonLeaderId) {
           // Discard a response requested before ritual selection so it cannot
           // replace deterministic following with a conversational reaction.
+          llmLog.discarded(agent.state.name)
           return
         }
         if (mustRespondToPartner && conversationPartnerId) {

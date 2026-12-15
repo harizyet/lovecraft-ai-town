@@ -40,6 +40,7 @@ import { ScheduleSystem, createScheduleState } from '@/agent/systems/ScheduleSys
 import { DecisionEngine, DecisionEngineSystems, createDecisionEngineState } from '@/agent/systems/DecisionEngine'
 import { EnvironmentSystem, createEnvironmentState } from '@/agent/systems/EnvironmentSystem'
 import { RelicSystem, createRelicState } from '@/agent/systems/RelicSystem'
+import { llmLog, VILLAGE } from '@/monitor/llmLog'
 
 
 export class AgentManager {
@@ -697,6 +698,7 @@ export class AgentManager {
   private static readonly EXCLUSIVE_MS = 150_000
 
   private llmWatchdog(): void {
+    llmLog.knownTarget ??= (name) => this.resolveTarget(name) !== null
     const now = performance.now()
     if (now - this.lastWatchdogAt < 1000) return
     this.lastWatchdogAt = now
@@ -707,7 +709,12 @@ export class AgentManager {
     }
     const living = this.agents.filter((a) => a.state.alive && !a.state.demon)
     if (living.length === 0) return
-    const waiting = this.waitingAgents().length
+    const stuck = this.waitingAgents()
+    const waiting = stuck.length
+    // the investigator and the catatonic never ask the model, so a lock is everyone else waiting
+    const asks = (a: Agent): boolean => a.state.currentJob !== 'Investigator' && a.state.outsider?.kind !== 'investigator' && a.state.madness?.kind !== 'catatonia'
+    llmLog.tick(stuck.filter(asks).length, living.filter(asks).length)
+    llmLog.syncQueued(living.filter((a) => (de.decisionQueue.get(a.state.id)?.length ?? 0) > 0 && !de.pendingDecisions.has(a.state.id) && !this.scheduleSystem.state.activeBlocks.has(a.state.id)).map((a) => a.state.name))
     const stalled = waiting >= Math.max(3, Math.ceil(living.length * 0.7)) && now - this.lastProgressAt > AgentManager.STALL_MS
     const exclusiveStuck = this.exclusiveSince > 0 && now - this.exclusiveSince > AgentManager.EXCLUSIVE_MS
     if (stalled || exclusiveStuck) {
@@ -754,7 +761,10 @@ export class AgentManager {
     this.storySystem.state.pendingStoryMomentNarrations = 0
     // most of the waiting villagers do something sensible, the rest ask again once the queue has recovered
     const act = waiting.slice(0, Math.max(1, Math.ceil(waiting.length * 0.6)))
+    llmLog.broke()
+    llmLog.forgetQueued()
     for (const agent of act) {
+      llmLog.fallback(agent.state.name, 'habit, after a queue stall')
       de.decisionQueue.delete(agent.state.id)
       this.scheduleSystem.state.activeBlocks.delete(agent.state.id)
       this.scheduleSystem.startBlock(agent, this.deterministicAction(agent))
@@ -1118,11 +1128,14 @@ export class AgentManager {
           this.decisionEngine.state.llmRequestStatuses.set(agentId, 'idle')
           throw error
         }
+        const caller = this.agents.find((a) => a.state.id === agentId)?.state.name ?? VILLAGE
         if (attempt >= maxAttempts) {
+          llmLog.gaveUp(caller)
           this.decisionEngine.state.progress++
           this.decisionEngine.state.llmRequestStatuses.set(agentId, 'failed')
           throw error
         }
+        llmLog.retry(caller)
         this.decisionEngine.state.llmRequestStatuses.set(agentId, 'retrying')
         console.error(`[AgentManager] ${label} failed on attempt ${attempt}; retrying in 1 second:`, error)
         await new Promise<void>((resolve) => window.setTimeout(resolve, 1000))
