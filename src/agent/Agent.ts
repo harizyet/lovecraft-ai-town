@@ -1,3 +1,4 @@
+import { isCultist } from '@/utils/Obsession'
 import { rollAncestry, rollOrientation, rollAttitudes } from '@/utils/Society'
 import { worldConditions, MS_PER_GAME_HOUR } from './WorldConditions'
 import {
@@ -250,7 +251,8 @@ export class Agent {
   }
 
   public isInsane(): boolean {
-    return this.state.alive && (this.state.sanity <= 20 || !!this.state.permanentInsanity)
+    // a cultist's conviction holds their mind together, however little of it is left
+    return this.state.alive && !isCultist(this.state) && (this.state.sanity <= 20 || !!this.state.permanentInsanity)
   }
 
   public isObsessed(): boolean {
@@ -334,7 +336,7 @@ export class Agent {
   public moveTo(targetX: number, targetY: number): boolean {
     if (!this.state.alive) return false
 
-    const destination = this.resolveUnoccupiedDestination(targetX, targetY)
+    const destination = this.resolveUnoccupiedDestination(Math.floor(targetX), Math.floor(targetY))
     const path = this.pathfinder.findPath(
       { x: Math.round(this.state.position.x), y: Math.round(this.state.position.y) },
       destination

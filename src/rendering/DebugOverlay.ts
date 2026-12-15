@@ -18,7 +18,7 @@ export class DebugOverlay {
   private rumourTrackerPanel: HTMLDivElement
   private controlsPanel: HTMLDivElement
   private godAbilityConfirmPanel: HTMLDivElement
-  private pendingGodAbility: 'bless' | 'heal' | 'smite' | 'resurrect' | 'manifest' | 'weather' | 'speak' | 'dream' | 'create_relic' | null
+  private pendingGodAbility: 'bless' | 'heal' | 'smite' | 'resurrect' | 'manifest' | 'weather' | 'speak' | 'dream' | 'create_relic' | 'bless_relic' | null
   private agentDetailsPanel: HTMLDivElement
   private cultTrackerPanel: HTMLDivElement
   private cultDetailsPanel: HTMLDivElement
@@ -240,7 +240,7 @@ export class DebugOverlay {
         <div id="god-abilities-content" style="display:none;">
           <div id="god-invocation-source" style="max-width:420px;margin:3px 0 6px;color:#9e8f67;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Waiting for worship directed toward a deity.</div>
           <div style="display:flex;gap:5px;flex-wrap:wrap;">
-            ${['bless', 'heal', 'smite', 'resurrect', 'manifest', 'weather', 'speak', 'dream', 'create_relic'].map((ability) => `<button data-god-ability="${ability}" disabled style="padding:4px 8px;border:0;border-radius:3px;background:#51482d;color:#8d8469;cursor:not-allowed;text-transform:capitalize;">${ability.replace(/_/g, ' ')}</button>`).join('')}
+            ${['bless', 'heal', 'smite', 'resurrect', 'manifest', 'weather', 'speak', 'dream', 'create_relic', 'bless_relic'].map((ability) => `<button data-god-ability="${ability}" disabled style="padding:4px 8px;border:0;border-radius:3px;background:#51482d;color:#8d8469;cursor:not-allowed;text-transform:capitalize;">${ability.replace(/_/g, ' ')}</button>`).join('')}
           </div>
           <div id="god-ability-status" style="min-height:14px;margin-top:4px;color:#9e9e9e;font-size:10px;"></div>
         </div>
@@ -361,6 +361,8 @@ export class DebugOverlay {
     return panel
   }
 
+  private unblessed: { id: string; title: string; text: string; authorName: string }[] = []
+
   public updateGodControls(
     agents: AgentState[],
     state: {
@@ -379,8 +381,10 @@ export class DebugOverlay {
         invited: number
         recruitingMemberName?: string
       }
-    }
+    },
+    unblessed: { id: string; title: string; text: string; authorName: string }[] = []
   ): void {
+    this.unblessed = unblessed
     const count = this.controlsPanel.querySelector<HTMLElement>('#god-invocation-count')
     const source = this.controlsPanel.querySelector<HTMLElement>('#god-invocation-source')
     if (!count || !source) return
@@ -463,6 +467,11 @@ export class DebugOverlay {
           <label for="god-ability-confirm-target" style="display:block;color:#e8d5a8;margin-bottom:3px;">Target</label>
           <select id="god-ability-confirm-target" style="box-sizing:border-box;width:100%;padding:5px;background:#282216;color:#fff;border:1px solid #6d5d32;border-radius:3px;"></select>
         </div>
+        <div id="god-ability-confirm-relic-row" style="margin-bottom:9px;display:none;">
+          <label for="god-ability-confirm-relic" style="display:block;color:#e8d5a8;margin-bottom:3px;">Relic awaiting a blessing</label>
+          <select id="god-ability-confirm-relic" style="box-sizing:border-box;width:100%;margin-bottom:5px;padding:5px;background:#282216;color:#fff;border:1px solid #6d5d32;border-radius:3px;"></select>
+          <div id="god-ability-confirm-relic-text" style="max-height:110px;overflow:auto;white-space:pre-wrap;font-style:italic;color:#d7ccc8;background:#1d1810;border:1px solid #4a3f24;border-radius:3px;padding:6px;"></div>
+        </div>
         <div id="god-ability-confirm-deity-row" style="margin-bottom:9px;display:none;">
           <label for="god-ability-confirm-deity" id="god-ability-confirm-deity-label" style="display:block;color:#e8d5a8;margin-bottom:3px;">Manifest as</label>
           <select id="god-ability-confirm-deity" style="box-sizing:border-box;width:100%;margin-bottom:5px;padding:5px;background:#282216;color:#fff;border:1px solid #6d5d32;border-radius:3px;"></select>
@@ -523,7 +532,19 @@ export class DebugOverlay {
     deityCustom.value = ''
     dreamText.value = ''
 
-    const needsTarget = ability !== 'weather' && ability !== 'create_relic'
+    const relicRow = panel.querySelector<HTMLElement>('#god-ability-confirm-relic-row')!
+    relicRow.style.display = ability === 'bless_relic' ? 'block' : 'none'
+    if (ability === 'bless_relic') {
+      const select = panel.querySelector<HTMLSelectElement>('#god-ability-confirm-relic')!
+      const preview = panel.querySelector<HTMLElement>('#god-ability-confirm-relic-text')!
+      select.innerHTML = this.unblessed.length
+        ? this.unblessed.map((r) => `<option value="${this.escapeHtml(r.id)}">${this.escapeHtml(r.title)}</option>`).join('')
+        : '<option value="">(No villager has made a relic that waits for one)</option>'
+      select.onchange = () => { preview.textContent = this.unblessed.find((r) => r.id === select.value)?.text ?? '' }
+      select.onchange(new Event('change'))
+    }
+
+    const needsTarget = ability !== 'weather' && ability !== 'create_relic' && ability !== 'bless_relic'
     targetRow.style.display = needsTarget ? 'block' : 'none'
     if (needsTarget) {
       const eligible = ability === 'resurrect'
@@ -541,14 +562,17 @@ export class DebugOverlay {
           : options.join('')
     }
 
-    deityRow.style.display = ability === 'manifest' || ability === 'speak' || ability === 'create_relic' ? 'block' : 'none'
-    if (ability === 'manifest' || ability === 'speak' || ability === 'create_relic') {
+    const asDeity = ability === 'manifest' || ability === 'speak' || ability === 'create_relic' || ability === 'bless_relic'
+    deityRow.style.display = asDeity ? 'block' : 'none'
+    if (asDeity) {
       const deityLabel = panel.querySelector<HTMLElement>('#god-ability-confirm-deity-label')
       if (deityLabel) {
         deityLabel.textContent = ability === 'speak' 
           ? 'Speak as' 
           : ability === 'create_relic' 
             ? 'Associate Deity' 
+            : ability === 'bless_relic'
+            ? 'Bless as'
             : 'Manifest as'
       }
       const knownDeities = Array.from(new Set(
@@ -565,9 +589,15 @@ export class DebugOverlay {
     
     const isDream = ability === 'dream'
     const isRelic = ability === 'create_relic'
-    dreamRow.style.display = (isDream || isRelic) ? 'block' : 'none'
+    const isBlessing = ability === 'bless_relic'
+    dreamRow.style.display = (isDream || isRelic || isBlessing) ? 'block' : 'none'
+    if (isBlessing) {
+      panel.querySelector<HTMLElement>('#god-ability-confirm-dream-row label')!.textContent = 'Write your own lines into it (optional)'
+      dreamText.placeholder = 'e.g. The one who reads this aloud at the pier will be answered.'
+      panel.querySelector<HTMLElement>('#god-ability-confirm-dream-row div')!.textContent = 'Blessed, it takes hold of whoever reads it, and its maker will take this as your answer. With lines of your own it also carries forbidden knowledge.'
+    }
     if (isDream || isRelic) {
-      const dreamLabel = panel.querySelector<HTMLElement>('#god-ability-confirm-dream-label')
+      const dreamLabel = panel.querySelector<HTMLElement>('#god-ability-confirm-dream-row label')
       const dreamHint = panel.querySelector<HTMLElement>('#god-ability-confirm-dream-hint')
       if (dreamLabel) {
         dreamLabel.textContent = isRelic 
@@ -602,14 +632,27 @@ export class DebugOverlay {
     const error = panel.querySelector<HTMLElement>('#god-ability-confirm-error')
 
     const targetAgentId = targetSelect?.value || undefined
-    if (ability !== 'weather' && ability !== 'manifest' && ability !== 'create_relic' && !targetAgentId) {
+    if (ability !== 'weather' && ability !== 'manifest' && ability !== 'create_relic' && ability !== 'bless_relic' && !targetAgentId) {
       if (error) error.textContent = 'Select a target.'
       return
     }
 
-    const deityName = ability === 'manifest' || ability === 'speak' || ability === 'create_relic'
+    const deityName = ability === 'manifest' || ability === 'speak' || ability === 'create_relic' || ability === 'bless_relic'
       ? (deityCustom?.value.trim() || deitySelect?.value || undefined)
       : undefined
+
+    if (ability === 'bless_relic') {
+      const relicId = panel.querySelector<HTMLSelectElement>('#god-ability-confirm-relic')?.value
+      if (!relicId) {
+        if (error) error.textContent = 'There is no relic to bless.'
+        return
+      }
+      window.dispatchEvent(new CustomEvent('debug-god-ability', {
+        detail: { ability, relicId, relicText: dreamText?.value.trim(), deityName },
+      }))
+      this.closeGodAbilityConfirm()
+      return
+    }
 
     if (ability === 'speak') {
       window.dispatchEvent(new CustomEvent('debug-deity-chat-open', {

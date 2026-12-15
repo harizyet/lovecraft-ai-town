@@ -1,3 +1,4 @@
+import { isPotent } from '@/utils/Obsession'
 import { LLMPerformanceStats } from '@/ai/AIProvider'
 import { AgentState, DayNightCycle, WeatherState } from '@/types'
 import { World } from '@/world/World'
@@ -139,7 +140,7 @@ export class HUDPanel {
     let forbidden = 0
     for (const relic of this.world.relics.values()) {
       total++
-      if (relic.containsForbiddenKnowledge) forbidden++
+      if (relic.containsForbiddenKnowledge && isPotent(relic)) forbidden++
     }
     return { total, forbidden }
   }

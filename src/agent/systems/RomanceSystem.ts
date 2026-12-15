@@ -52,6 +52,45 @@ export class RomanceSystem {
     }
   }
 
+  // A town has a past: when a new one is made, some are already married (and share a name) and a pair are
+  // walking out. Nothing is announced; everyone has long known.
+  public seed(minute: number): void {
+    const folk = this.folk().sort(() => Math.random() - 0.5)
+    const free = (a: Agent) => !a.state.marriedTo && !a.state.lover
+    const male = (a: Agent) => (a.state.gender ?? 'male') === 'male'
+    const pair = (wanted: (a: Agent, b: Agent) => boolean): [Agent, Agent] | undefined => {
+      for (const a of folk) for (const b of folk) if (a !== b && free(a) && free(b) && wanted(a, b)) return [a, b]
+      return undefined
+    }
+    const drawn = (a: Agent, b: Agent) => isDrawnTo(a.state, b.state) && isDrawnTo(b.state, a.state)
+    const close = (a: Agent, b: Agent, strength: number) => {
+      for (const [p, q] of [[a, b], [b, a]]) {
+        const r = this.bond(p, q.state.id)
+        r.type = RelationshipType.ROMANTIC
+        r.strength = strength
+      }
+    }
+    for (let n = 0; n < Math.max(1, Math.round(folk.length / 5)); n++) {
+      // marriages of the time are between a man and a woman; not every one is a love match
+      const couple = pair((a, b) => male(a) && !male(b) && drawn(a, b)) ?? pair((a, b) => male(a) && !male(b))
+      if (!couple) break
+      const [husband, wife] = couple
+      husband.state.marriedTo = wife.state.id
+      wife.state.marriedTo = husband.state.id
+      const surname = husband.state.name.split(' ').slice(1).join(' ')
+      const given = wife.state.name.split(' ')[0]
+      if (surname && !this.deps.getAgents().some((x) => x.state.name === `${given} ${surname}`)) wife.state.name = `${given} ${surname}`
+      close(husband, wife, 75 + Math.floor(Math.random() * 15))
+    }
+    const courting = pair(drawn)
+    if (courting) {
+      const [a, b] = courting
+      a.state.lover = { partnerId: b.state.id, sinceMinute: minute, secret: false }
+      b.state.lover = { partnerId: a.state.id, sinceMinute: minute, secret: false }
+      close(a, b, 70)
+    }
+  }
+
   /** Called every tick; does its work once an hour, and once a day for weddings and partings. */
   public advance(minute: number): void {
     const hour = Math.floor(minute / HOUR)

@@ -10,7 +10,7 @@ const KIND_NAMES: Record<string, string> = {
   respondToDeity: 'Reply to a god', voteOnPolicy: 'Policy vote', generatePoliticalEventText: 'Political wording', generateNarrativeText: 'World event text',
   directIllustration: 'Picture direction', writeArticle: 'Gazette article', commentOnCourtOutcome: 'Verdict statement', interpretDivineRevelation: 'Revelation',
   generateDailyPropheticClaim: 'Prophecy', classifyForbiddenKnowledge: 'Forbidden knowledge check', interpretExistentialReaction: 'Existential reaction',
-  generateCultName: 'Cult name', generateCultScheme: 'Cult scheme', narrateKeyMoment: 'Chronicle entry',
+  generateCultName: 'Cult name', generateCultScheme: 'Cult scheme', narrateKeyMoment: 'Chronicle entry', concludeObsession: 'Obsession',
 }
 const OUTCOME_NAMES: Record<string, string> = {
   ok: 'ok', timeout: 'timed out', network: 'no connection', http: 'server error', unreadable: 'unreadable reply', rejected: 'reply rejected', error: 'failed', abandoned: 'given up on',

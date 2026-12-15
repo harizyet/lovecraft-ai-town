@@ -40,6 +40,12 @@ export class GazettePanel {
     `
     this.body = this.container.querySelector('#gazette-body') as HTMLDivElement
     this.container.querySelector('#gazette-close')!.addEventListener('click', () => this.hide())
+    window.addEventListener('show-story', (event) => {
+      const { id, paper } = (event as CustomEvent<{ id: string; paper: boolean }>).detail
+      if (!paper) return
+      this.show()
+      this.body.querySelector(`[data-moment="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' })
+    })
     window.addEventListener('debug-toggle-gazette', () => (this.visible ? this.hide() : this.show()))
     window.addEventListener(CHRONICLE_ILLUSTRATION_EVENT, () => { if (this.visible) this.render() })
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && this.visible) this.hide() })
@@ -104,7 +110,7 @@ export class GazettePanel {
       ? `font-family:Impact,'Arial Black',sans-serif;text-transform:uppercase;letter-spacing:.02em;line-height:1.05;color:#7a1a12;`
       : `font-weight:bold;line-height:1.1;`
     const notices = fmt === 'notices'
-    return `<article style="margin:0 0 16px;padding-bottom:12px;border-bottom:1px dotted #8a7c5c;overflow:hidden;">
+    return `<article data-moment="${esc(m.id)}" style="margin:0 0 16px;padding-bottom:12px;border-bottom:1px dotted #8a7c5c;overflow:hidden;">
       <div style="font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:${tabloid ? '#7a1a12' : '#6a5d44'};margin-bottom:2px;">${KICKER[fmt] ?? 'News'}</div>
       <h3 style="margin:0 0 3px;font-size:${headSize}px;${headStyle}">${esc(m.headline || m.title)}</h3>
       ${m.deck ? `<div style="font-style:italic;font-size:13.5px;margin-bottom:4px;color:#3b3224;">${esc(m.deck)}</div>` : ''}

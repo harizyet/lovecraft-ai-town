@@ -116,6 +116,11 @@ export interface WorldObject {
 // it is a standing, re-discoverable hazard/lure rather than a one-time
 // narrative beat.
 export interface ForbiddenRelic {
+  // What a god breathed into a villager's relic. Without it (and unless a god made the relic) it is only
+  // scrawling: it can be read, but nothing in it takes hold.
+  blessing?: { deityName: string; words: string; minute: number }
+  // the game day each villager last handled it, once blessed: it works on them again another day
+  handledOn?: Record<string, number>
   id: string
   position: Vector2
   title: string
@@ -412,6 +417,38 @@ export interface CultRequest {
   fulfilledByEventId?: string
 }
 
+export interface ObsessionDeed {
+  action: string
+  target: string | null
+  by: string // agent id: the leader or a follower
+  words: string
+  why: string
+  object?: string // what a relic is: a diary, a carving
+  status: 'waiting' | 'done' | 'failed'
+  outcome?: string
+  since?: number
+  busyUntil?: number
+  accepted?: boolean
+}
+
+export interface VoiceObsession {
+  deityName: string
+  firstHeardMinute: number
+  lastHeardMinute: number
+  words: string
+  timesHeard: number
+  longing: number // 0..100, grows with each silence
+  conviction: string // what they believe will bring the voice back, in the model's own words
+  deeds: ObsessionDeed[]
+  history: { minute: number; conviction: string; tried: string[]; answered: boolean }[]
+  reflectAfterMinute: number
+  lastSacrificeDay?: number
+  lastRelicDay?: number
+  // what the silence has done to them; the model decides
+  mood?: 'seeking' | 'despairing' | 'wrathful' | 'summoning'
+  moodSince?: number
+}
+
 export interface CultAgenda {
   kind: 'power' | 'influence' | 'expansion' | 'purge_nonbelievers'
   description: string
@@ -623,7 +660,7 @@ export interface Rumour {
   timelineSummary?: string
 }
 
-export type StoryMomentKind = 'cult_formed' | 'prophet_appointed' | 'demon_created' | 'priest_corrupted' | 'cult_leader_corrupted' | 'church_corrupted' | 'flock_corrupted' | 'first_cultist_recruited' | 'believer_poached' | 'deity_ability_first_used' | 'land_corrupted' | 'eldritch_blight' | 'forbidden_relic_created' | 'deity_relic_created' | 'alderman_named' | 'investigator_called' | 'examiner_called' | 'investigator_killed' | 'examiner_killed' | 'only_cultists_survive' | 'cult_leader_sole_survivor' | 'cults_extinguished' | 'cult_fallen' | 'cult_scheme_relic_planted' | 'cult_scheme_influence_spread' | 'world_event' | 'faction_plot'
+export type StoryMomentKind = 'cult_formed' | 'prophet_appointed' | 'demon_created' | 'priest_corrupted' | 'cult_leader_corrupted' | 'church_corrupted' | 'flock_corrupted' | 'first_cultist_recruited' | 'believer_poached' | 'deity_ability_first_used' | 'land_corrupted' | 'eldritch_blight' | 'forbidden_relic_created' | 'deity_relic_created' | 'alderman_named' | 'investigator_called' | 'examiner_called' | 'investigator_killed' | 'examiner_killed' | 'only_cultists_survive' | 'cult_leader_sole_survivor' | 'cults_extinguished' | 'cult_fallen' | 'cult_scheme_relic_planted' | 'cult_scheme_influence_spread' | 'cult_obsession' | 'relic_blessed' | 'world_event' | 'faction_plot'
   | 'murder' | 'mob_killing' | 'cult_mob' | 'news_killing' | 'news_council' | 'news_verdict' | 'news_event' | 'news_arrival' | 'news_obituary' | 'news_tabloid' | 'news_notices' | 'news_digest'
 
 export interface StoryMoment {
@@ -829,6 +866,14 @@ export interface AgentState {
   // A cult leader's currently in-flight covert scheme, if any -- see
   // CultScheme. Only ever set on agents with a cult leader/founder role.
   activeCultScheme?: CultScheme
+  // Set once the voice of a god has spoken or whispered to them; it grips them while they lead a cult.
+  voiceObsession?: VoiceObsession
+  // The mark a god's notice has left on a cult leader's sanity, applied once.
+  godTouched?: boolean
+  // A relic has convinced them: they hold to the cult as if they had heard the voice themselves.
+  bloodPaidAt?: number // when their cult last gave a life: a summoning soon after does not wait to be called
+  devoted?: boolean // a cultist whose sanity ran out: given wholly to the cult
+  relicResolve?: boolean
   // Rolling history of this leader's past schemes (resolved or rejected),
   // most recent last, capped at 5. Used for narration/anti-repeat context
   // only, never re-read mechanically.

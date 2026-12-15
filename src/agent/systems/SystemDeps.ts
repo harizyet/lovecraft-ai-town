@@ -216,6 +216,10 @@ export interface SystemDeps {
     sourceText: string,
     insanitySource: NonNullable<AgentState['permanentInsanity']>['source']
   ): void
+  // ObsessionSystem.ts: a god's voice leaves whoever hears it wanting it again.
+  voiceHeard(agent: Agent, deityName: string, words: string): void
+  renounceCult(agent: Agent): void
+  createVoiceRelic(leader: Agent, inscription: string, deityName: string, forbidden: boolean, object?: string): void
   // Cult subsystem (CultSystem.ts).
   promoteCultSuccessor(formerLeader: Agent, preferredSuccessorId: string | undefined, reason: string): void
   isConversionImmune(agent: Agent): boolean

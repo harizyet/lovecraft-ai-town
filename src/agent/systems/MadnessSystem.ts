@@ -1,3 +1,4 @@
+import { isCultist } from '@/utils/Obsession'
 import { Agent } from '@/agent/Agent'
 import { ActionType, BuildingType, EmotionalState } from '@/types'
 import { SystemDeps } from './SystemDeps'
@@ -78,6 +79,11 @@ export class MadnessSystem {
   public afflict(agent: Agent, demon: Agent | undefined, how: string, causationIds: string[] = []): MadnessEntry | null {
     const s = agent.state
     if (!s.alive || s.demon || s.madness) return null
+    // what would break another only binds a cultist closer
+    if (isCultist(s)) {
+      s.sanity = 0
+      return null
+    }
     const entry = this.roll()
     const minute = this.deps.getAbsoluteMinute()
     s.sanity = 0

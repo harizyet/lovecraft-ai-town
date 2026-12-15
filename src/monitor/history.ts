@@ -1,6 +1,7 @@
 import type { AgentState } from '@/types'
 import { RumourLedger } from './rumourTrace'
 import { llmLog } from './llmLog'
+import { Timeline } from './timeline'
 
 // What the village monitor draws over time. A sample is taken every game hour; when there are too many,
 // every other one is dropped and the interval doubled, so a long experiment keeps its whole span.
@@ -46,6 +47,7 @@ export class VillageHistory {
   samples: Sample[] = []
   losses: Loss[] = []
   readonly rumours = new RumourLedger()
+  readonly timeline = new Timeline()
   private interval = 60
   private present = new Set<string>()
 
@@ -77,7 +79,7 @@ export class VillageHistory {
   }
 
   export(): Record<string, unknown> {
-    return { samples: this.samples, losses: this.losses.slice(-200), interval: this.interval, present: [...this.present], rumours: this.rumours.export(), llm: llmLog.export() }
+    return { samples: this.samples, losses: this.losses.slice(-200), interval: this.interval, present: [...this.present], rumours: this.rumours.export(), timeline: this.timeline.export(), llm: llmLog.export() }
   }
 
   restore(saved: any): void {
@@ -86,6 +88,7 @@ export class VillageHistory {
     this.interval = saved?.interval ?? 60
     this.present = new Set(saved?.present ?? [])
     this.rumours.restore(saved?.rumours)
+    this.timeline.restore(saved?.timeline)
     llmLog.restore(saved?.llm)
   }
 }
