@@ -5,6 +5,8 @@ import { rumourView, type RumourSelection } from './rumourView'
 import { llmView, type LlmSelection } from './llmView'
 import { leadsCult } from '@/utils/Obsession'
 import { timelineView, type TimelineSelection } from './timelineView'
+import { sanityView, type SanitySelection } from './sanityView'
+import type { SanityCause } from './sanityLog'
 import type { StoryMoment } from '@/types'
 
 // The village monitor: charts of the simulation's state and social order, opened from the debug panel.
@@ -14,6 +16,8 @@ export interface MonitorSource { agents: () => AgentState[]; history: () => Vill
 type Tab = 'overview' | 'sanity' | 'ties' | 'order' | 'rumours' | 'calls' | 'timeline'
 const TABS: [Tab, string][] = [['overview', 'Overview'], ['sanity', 'Sanity'], ['ties', 'Relationships'], ['order', 'Social order'], ['rumours', 'Rumours'], ['timeline', 'Timeline'], ['calls', 'Model calls']]
 
+// (this file has its own `CSS`, which hides the browser's)
+const CSS_ESCAPE = (v: string): string => window.CSS.escape(v)
 const S1 = 'var(--s1)'
 const S2 = 'var(--s2)'
 const S3 = 'var(--s3)'
@@ -63,6 +67,8 @@ const CSS = `
 #village-monitor .commit>*{overflow:hidden;text-overflow:ellipsis;} #village-monitor .commit time{color:var(--ink2);} #village-monitor .commit.on,#village-monitor .commit:hover{background:var(--mid);}
 #village-monitor .commit i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;}
 #village-monitor a[data-point]{text-decoration:underline;cursor:pointer;}
+#village-monitor .share{height:8px;background:var(--mid);border-radius:4px;margin-top:5px;} #village-monitor .share i{display:block;height:8px;background:var(--s1);border-radius:4px;}
+#village-monitor a[data-pick]{text-decoration:underline;cursor:pointer;}
 #village-monitor ins{text-decoration:none;background:#5a4300;border-radius:2px;padding:0 2px;} #village-monitor del{color:var(--ink2);}
 `
 
@@ -79,6 +85,7 @@ export class MonitorPanel {
   private rumour: RumourSelection = { story: null, filter: 'all' }
   private llm: LlmSelection = { agent: null, problems: false, call: null }
   private timeline: TimelineSelection = { point: null, show: 'all', thread: null, limit: 200 }
+  private sanityPick: SanitySelection = { agent: null, cause: null, limit: 100 }
   private timer = 0
   private hovering = false
 
@@ -120,7 +127,7 @@ export class MonitorPanel {
   }
 
   private click(el: Element): void {
-    const b = el.closest<HTMLElement>('[data-tab],[data-close],[data-pick],[data-colour],[data-show],[data-story],[data-filter],[data-caller],[data-call],[data-problems],[data-point],[data-thread],[data-timeline-show],[data-more],[data-open-story]')
+    const b = el.closest<HTMLElement>('[data-tab],[data-close],[data-pick],[data-colour],[data-show],[data-story],[data-filter],[data-caller],[data-call],[data-problems],[data-point],[data-thread],[data-timeline-show],[data-more],[data-open-story],[data-cause],[data-goto],[data-older]')
     if (!b) return
     const d = b.dataset
     if (d.close !== undefined) return this.close()
@@ -130,6 +137,17 @@ export class MonitorPanel {
       return
     }
     if (d.point) this.timeline.point = d.point
+    if (d.cause) this.sanityPick.cause = this.sanityPick.cause === d.cause ? null : d.cause as SanityCause
+    if (d.older !== undefined) this.sanityPick.limit += 100
+    if (d.pick && this.tab === 'sanity') { this.sanityPick.agent = this.sanityPick.agent === d.pick ? null : d.pick; this.main.scrollTop = 0; this.render(); return }
+    if (d.goto) {
+      // follow a change to the event behind it, with enough of the timeline shown to include it
+      this.tab = 'timeline'
+      this.timeline = { point: d.goto, show: 'all', thread: null, limit: 1200 }
+      this.render()
+      this.main.querySelector(`.commit[data-point="${CSS_ESCAPE(d.goto)}"]`)?.scrollIntoView({ block: 'center' })
+      return
+    }
     if (d.thread) this.timeline.thread = this.timeline.thread === d.thread ? null : d.thread
     if (d.timelineShow) { this.timeline.show = d.timelineShow as TimelineSelection['show']; this.timeline.thread = null }
     if (d.more !== undefined) this.timeline.limit += 200
@@ -151,7 +169,7 @@ export class MonitorPanel {
     const scroll = this.main.scrollTop
     this.tip.style.display = 'none'
     const inner = [...this.main.querySelectorAll('.scroll')].map((el) => [el.scrollLeft, el.scrollTop])
-    this.main.innerHTML = this.tab === 'timeline' ? timelineView(this.source.history().timeline, this.source.stories(), this.source.minute(), this.timeline) : this.tab === 'calls' ? llmView(this.llm) : this.tab === 'rumours' ? rumourView(this.source.history().rumours, this.source.agents(), this.source.minute(), this.rumour) : this.tab === 'overview' ? this.overview(residents) : this.tab === 'sanity' ? this.sanity(residents) : this.tab === 'ties' ? this.ties(residents) : this.order(residents)
+    this.main.innerHTML = this.tab === 'timeline' ? timelineView(this.source.history().timeline, this.source.stories(), this.source.minute(), this.timeline) : this.tab === 'calls' ? llmView(this.llm) : this.tab === 'rumours' ? rumourView(this.source.history().rumours, this.source.agents(), this.source.minute(), this.rumour) : this.tab === 'overview' ? this.overview(residents) : this.tab === 'sanity' ? sanityView(this.source.history(), residents, this.sanityPick) : this.tab === 'ties' ? this.ties(residents) : this.order(residents)
     this.main.querySelectorAll('.scroll').forEach((el, i) => { if (inner[i]) [el.scrollLeft, el.scrollTop] = inner[i] })
     this.main.scrollTop = scroll
   }
@@ -188,23 +206,6 @@ export class MonitorPanel {
       ${chart('Friendships and enmities (pairs)', [{ name: 'Friendly', color: S1, values: s.map((x) => x.warm) }, { name: 'Hostile', color: S2, values: s.map((x) => x.hostile) }])}
       ${chart('Average health and faith', [{ name: 'Health', color: S1, values: s.map((x) => avg(x, 1)) }, { name: 'Faith', color: S2, values: s.map((x) => avg(x, 4)) }], 100)}
       <section class="wide"><h4>Recent losses</h4>${losses.length ? `<table><tr><th>When</th><th>Who</th><th>How</th></tr>${losses.map((l) => `<tr><td>${when(l.t)}</td><td>${esc(l.name)}</td><td>${l.how}</td></tr>`).join('')}</table>` : '<p class="note">No one has been lost since recording began.</p>'}</section>`
-  }
-
-  // ---- sanity -----------------------------------------------------------------------------------
-  private sanity(all: AgentState[]): string {
-    const s = this.source.history().samples
-    const times = s.map((x) => x.t)
-    const of = (id: string, i: number): (number | null)[] => s.map((x) => x.agents[id]?.[i] ?? null)
-    const order = [...all].sort((a, b) => Number(b.alive) - Number(a.alive) || a.sanity - b.sanity)
-    const picked = all.find((a) => a.id === this.picked)
-    const detail = !picked ? '' : `<section class="wide"><h4>${esc(picked.name)}: sanity and health</h4>${legend([['Sanity', S1], ['Health', S2]])}
-      ${lineChart(times, [{ name: 'Sanity', color: S1, values: of(picked.id, 0) }, { name: 'Health', color: S2, values: of(picked.id, 1) }], { max: 100, width: 1100, height: 220 })}
-      <p class="note">${esc(picked.currentJob ?? 'No job')} · ${picked.alive ? 'alive' : picked.exiled ? 'exiled' : 'dead'}${picked.cult ? ` · ${esc(picked.cult.role)} of ${esc(picked.cult.name)}` : ''}${picked.madness ? ' · stricken by madness' : ''}</p></section>`
-    return `${detail}<section class="wide" style="background:none;border:0;padding:0;"><p class="note" style="margin-top:0;">Sanity, 0 to 100, lowest first. Choose a villager for a larger chart.</p><div class="multiples">
-      ${order.map((a) => `<button class="card" data-pick="${esc(a.id)}" aria-pressed="${a.id === this.picked}" style="${a.alive ? '' : 'opacity:.55;'}">
-        <header><span>${esc(a.name)}</span><b>${a.alive ? `${a.sanity < 30 ? '⚠ low ' : ''}${Math.round(a.sanity)}` : a.exiled ? 'exiled' : 'dead'}</b></header>
-        ${lineChart(times, [{ name: 'Sanity', color: S1, values: of(a.id, 0) }], { max: 100, width: 190, height: 56, small: true })}</button>`).join('')}
-      </div></section>`
   }
 
   // ---- relationships ----------------------------------------------------------------------------

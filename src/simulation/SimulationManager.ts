@@ -29,6 +29,7 @@ import { EventBus } from '@/interaction/EventBus'
 import { backend, SaveEnvelope, SaveKind, stamp } from '@/persistence/BackendClient'
 import { autoSaveSetting } from '@/persistence/autoSave'
 import { VillageHistory } from '@/monitor/history'
+import { sanityLog } from '@/monitor/sanityLog'
 import { MonitorPanel } from '@/monitor/MonitorPanel'
 import { llmLog } from '@/monitor/llmLog'
 import { chronicleImages } from '@/rendering/ChronicleImages'
@@ -153,6 +154,7 @@ export class SimulationManager {
     this.debugOverlay = new DebugOverlay(this.eventBus)
     new MonitorPanel({ agents: () => this.getAgentsArray(), history: () => this.history, minute: () => this.gameMinute(), stories: () => this.agentManager?.getStoryMoments() ?? [] })
     llmLog.minute = () => this.gameMinute()
+    sanityLog.minute = () => this.gameMinute()
     this.eventBus.on('*', (event) => this.history.timeline.note(event, this.gameMinute(), {
       nameOf: (id) => this.agentManager?.getAgentState(id)?.name,
       cultOf: (id) => this.agentManager?.getAgentState(id)?.cult?.id,

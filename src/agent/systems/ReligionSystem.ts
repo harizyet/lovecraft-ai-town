@@ -1,3 +1,4 @@
+import { sanityLog } from '@/monitor/sanityLog'
 import { Agent } from '@/agent/Agent'
 import { pronounsOf } from '@/utils/Gender'
 import {
@@ -562,7 +563,7 @@ export class ReligionSystem {
     const nightmareChance = Math.max(10, 100 - previousSanity)
     const isNightmare = Math.random() * 100 < nightmareChance
     if (isNightmare) {
-      target.state.sanity = Math.max(0, previousSanity - (5 + Math.round(Math.random() * 10)))
+      sanityLog.set(target.state, Math.max(0, previousSanity - (5 + Math.round(Math.random() * 10))), 'nightmare', `A nightmare sent by ${deityName}`)
       target.state.emotionalState = EmotionalState.AFRAID
       target.state.lastReasoning = `I dreamed something terrible: "${trimmedBias}" I woke shaking, and I cannot shake the feeling it was true.`
     } else {

@@ -1,6 +1,7 @@
 import type { AgentState } from '@/types'
 import { RumourLedger } from './rumourTrace'
 import { llmLog } from './llmLog'
+import { sanityLog } from './sanityLog'
 import { Timeline } from './timeline'
 
 // What the village monitor draws over time. A sample is taken every game hour; when there are too many,
@@ -79,7 +80,7 @@ export class VillageHistory {
   }
 
   export(): Record<string, unknown> {
-    return { samples: this.samples, losses: this.losses.slice(-200), interval: this.interval, present: [...this.present], rumours: this.rumours.export(), timeline: this.timeline.export(), llm: llmLog.export() }
+    return { samples: this.samples, losses: this.losses.slice(-200), interval: this.interval, present: [...this.present], rumours: this.rumours.export(), timeline: this.timeline.export(), llm: llmLog.export(), sanity: sanityLog.export() }
   }
 
   restore(saved: any): void {
@@ -90,5 +91,6 @@ export class VillageHistory {
     this.rumours.restore(saved?.rumours)
     this.timeline.restore(saved?.timeline)
     llmLog.restore(saved?.llm)
+    sanityLog.restore(saved?.sanity)
   }
 }

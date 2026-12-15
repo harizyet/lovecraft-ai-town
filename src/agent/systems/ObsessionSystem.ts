@@ -6,6 +6,7 @@
 // Long silence can also break someone, leader or follower: the model may answer with despair (which a
 // friend or a priest can lift, and which can end in suicide), a murderous rage, or turning from the faith.
 
+import { sanityLog } from '@/monitor/sanityLog'
 import { Agent } from '@/agent/Agent'
 import { ActionType, EmotionalState, type ObsessionDeed, type VoiceObsession } from '@/types'
 import { isCultist, isDevoted, isGripped, isSteadfast, leadsCult, longingWords, OBSESSION_ACTIONS } from '@/utils/Obsession'
@@ -36,7 +37,7 @@ export class ObsessionSystem {
     const said = words.trim().slice(0, 400)
     if (!agent.state.alive || !said) return
     const now = this.deps.getAbsoluteMinute()
-    this.unsettle(agent, 8 + Math.random() * 8)
+    this.unsettle(agent, 8 + Math.random() * 8, `Heard ${deityName} speak`)
     const o = agent.state.voiceObsession
     if (!o) {
       agent.state.voiceObsession = { deityName, firstHeardMinute: now, lastHeardMinute: now, words: said, timesHeard: 1, longing: 0, conviction: '', deeds: [], history: [], reflectAfterMinute: now + 20 }
@@ -51,9 +52,9 @@ export class ObsessionSystem {
   }
 
   // A mind that has been noticed is worse for it, though not so far gone that it cannot act on it.
-  private unsettle(agent: Agent, loss: number, ceiling = 100): void {
+  private unsettle(agent: Agent, loss: number, why: string, ceiling = 100): void {
     const sanity = agent.state.sanity
-    agent.state.sanity = Math.round(Math.max(Math.min(sanity, 30), Math.min(sanity - loss, ceiling)))
+    sanityLog.set(agent.state, Math.round(Math.max(Math.min(sanity, 30), Math.min(sanity - loss, ceiling))), 'voice', why)
   }
 
   // Sanity gone, a cultist is not lost but given over: whole faith, no doubt, and nothing that would turn them
@@ -93,7 +94,7 @@ export class ObsessionSystem {
       this.devote(agent)
       if (agent.state.alive && !agent.state.godTouched && leadsCult(agent.state)) {
         agent.state.godTouched = true
-        this.unsettle(agent, 10 + Math.random() * 10, 65)
+        this.unsettle(agent, 10 + Math.random() * 10, 'A cult leader, already marked by the touch of a god', 65)
       }
       if (agent.state.alive && agent.state.cult && agent.state.cultDesperation && !agent.state.voiceObsession) this.forsake(agent)
       if (!isGripped(agent.state) || agent.state.madness?.kind === 'catatonia') continue
@@ -129,7 +130,7 @@ export class ObsessionSystem {
       agent.addRecentMemory(this.note(agent, 'comforted', `${friend.state.name} stayed with ${agent.state.name} and the worst of the despair lifted.`))
       return
     }
-    agent.state.sanity = Math.max(10, agent.state.sanity - 2)
+    sanityLog.set(agent.state, Math.max(10, agent.state.sanity - 2), 'voice', 'Sunk in despair at its silence')
     agent.state.emotionalState = EmotionalState.GRIEVING
   }
 
