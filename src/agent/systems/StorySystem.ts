@@ -3,6 +3,7 @@ import { ActionType, BuildingType, IllustrationShot, StoryMoment, StoryMomentKin
 import { ArticleFormat, ShotDirection } from '@/ai/AIProvider'
 import { chronicleImages } from '@/rendering/ChronicleImages'
 import { ShotCandidates, SystemDeps } from './SystemDeps'
+import { llmLog, VILLAGE } from '@/monitor/llmLog'
 
 export interface StoryState {
   storyMoments: StoryMoment[]
@@ -410,7 +411,10 @@ export class StorySystem {
         console.warn('[AgentManager] Story moment narration failed.', error)
       }
       // a failure after the prose arrived (the picture) must not overwrite it
-      if (moment.status === 'pending') this.recordPlainMoment(moment, facts)
+      if (moment.status === 'pending') {
+        this.recordPlainMoment(moment, facts)
+        llmLog.fallback(VILLAGE, 'chronicle entry')
+      }
       const reason = error instanceof Error ? error.message : String(error)
       this.logStoryMomentEvent(moment, agentId, 'failed', `Story moment narration failed: ${moment.kind} (${moment.title}) -- ${reason}`)
     } finally {
@@ -450,6 +454,7 @@ export class StorySystem {
           direction = await this.deps.runLLMRequestWithRetry('chronicle', 'story illustration', () => this.deps.aiProvider!.directIllustration(prompt), 2)
         } catch (error) {
           if (!this.deps.isAgentRefreshCancellation(error)) console.warn('[StorySystem] The picture editor failed; using a default shot.', error)
+          llmLog.fallback(VILLAGE, 'picture direction')
         }
       }
       const shot = this.resolveShot(direction, candidates, moment, agentId)
@@ -522,7 +527,10 @@ export class StorySystem {
         if (!this.deps.isAgentRefreshCancellation(error)) console.warn('[StorySystem] The newspaper could not get this piece from the model; using a plain version.', error)
       }
     }
-    if (!draft) draft = this.plainArticle(moment, facts)
+    if (!draft) {
+      draft = this.plainArticle(moment, facts)
+      llmLog.fallback(VILLAGE, 'gazette article')
+    }
     moment.headline = draft.headline
     moment.deck = draft.deck
     moment.byline = draft.byline

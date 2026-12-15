@@ -8,6 +8,7 @@ import {
   buildProposeAldermanProposal,
 } from '@/utils/PolicyRules'
 import { SystemDeps } from './SystemDeps'
+import { llmLog, VILLAGE } from '@/monitor/llmLog'
 
 export const MIN_BRIBE_WEALTH = 10
 
@@ -241,6 +242,7 @@ export class PoliticalSystem {
     } catch (error) {
       if (!this.deps.isAgentRefreshCancellation(error)) {
         console.warn('[AgentManager] Political event narration failed; keeping default proposal text.', error)
+        llmLog.fallback(VILLAGE, 'political wording')
       }
     } finally {
       this.deps.setLLMRequestInFlight(false)
@@ -384,6 +386,7 @@ export class PoliticalSystem {
       } catch (error) {
         if (this.deps.isAgentRefreshCancellation(error)) return
         console.warn(`[AgentManager] ${voter.state.name}'s policy vote failed; using fallback for this vote only.`, error)
+        llmLog.fallback(voter.state.name, 'policy vote')
         result = this.buildFallbackPolicyVote(voter, session)
       }
       result = this.disciplineAldermanVote(session, voter, result)

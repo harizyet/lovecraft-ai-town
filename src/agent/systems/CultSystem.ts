@@ -23,6 +23,7 @@ import { conversionLean, exposureOf, scandalsAbout } from '@/utils/Society'
 import { PropheticTask } from '@/ai/AIProvider'
 import { SystemDeps } from './SystemDeps'
 import { RawSchemeProposal, validateSchemeProposal } from './SchemeValidator'
+import { llmLog, VILLAGE } from '@/monitor/llmLog'
 
 // Duplicated from AgentManager's module-level ACTION_MAP (kept private there)
 // rather than imported, to avoid a circular import between AgentManager.ts
@@ -1280,6 +1281,7 @@ export class CultSystem {
         return await this.deps.aiProvider.generateCultName(claimText, revelationText)
       } catch (error) {
         console.warn('[AgentManager] Cult name generation failed; using heuristic fallback.', error)
+        llmLog.fallback(VILLAGE, 'cult name')
       }
     }
     return fallback
@@ -2388,6 +2390,7 @@ export class CultSystem {
         }
 
         if (!validated) {
+          llmLog.fallback(agent.state.name, 'cult scheme')
           const fallback = CultSystem.FALLBACK_SCHEMES[job]
           if (!fallback) {
             this.state.lastCultSchemeProposalDay[agent.state.id] = proposalDay

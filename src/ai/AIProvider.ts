@@ -1,12 +1,20 @@
 import { AgentAction, CourtVote, ExistentialReaction, ForbiddenKnowledgeCategory, PolicyVote, ScheduleBlock } from '@/types'
 import { RawSchemeProposal } from '@/agent/systems/SchemeValidator'
 import { englishOnly } from '@/utils/TextHygiene'
+import { llmLog, VILLAGE, type PendingCall } from '@/monitor/llmLog'
 
 // The values the prompts offer. Guided decoding uses these as enums, so a small
 // model cannot invent an action or emotion; normalizeAction/normalizeEmotion
 // stay as the safety net for servers without guided decoding.
 const ACTION_VALUES = ['move', 'talk', 'work', 'investigate', 'interrogate', 'call_examiner', 'rest', 'sleep', 'attack', 'steal', 'destroy', 'help', 'flee', 'gather', 'eat', 'cry', 'idle', 'pray', 'conjure', 'summon', 'resurrect', 'heal', 'bless', 'curse', 'ritual', 'preach', 'invite_cult', 'build_shrine']
 const EMOTION_VALUES = ['happy', 'neutral', 'sad', 'angry', 'afraid', 'excited', 'tired', 'hungry', 'panicked', 'grieving', 'ambivalent', 'determined']
+llmLog.actions = ACTION_VALUES
+llmLog.emotions = EMOTION_VALUES
+
+// Every method that asks the model something, for the call log. Those in VILLAGE_QUERIES speak for
+// no one villager; the rest take the villager's name first.
+const VILLAGE_QUERIES = ['generatePoliticalEventText', 'generateNarrativeText', 'directIllustration', 'writeArticle', 'classifyForbiddenKnowledge', 'generateCultName', 'narrateKeyMoment']
+const QUERIES = [...VILLAGE_QUERIES, 'decide', 'planDay', 'generateConversation', 'voteOnCourt', 'defendAtCourt', 'respondToDeity', 'voteOnPolicy', 'commentOnCourtOutcome', 'interpretDivineRevelation', 'generateDailyPropheticClaim', 'interpretExistentialReaction', 'generateCultScheme']
 
 // Decisions are ~80% of all LLM calls, so every output token counts. The decoder enforces the
 // length cap on reasoning (the prompt's "brief" averaged 158 characters), and justiceResponse
@@ -264,6 +272,8 @@ export class LMStudioProvider implements AIProvider {
   private queryStats: LLMQueryStats
   private consecutiveFailures: number = 0
   private inFlight = 0
+  // the logged query whose request is about to be sent (set only across that synchronous step)
+  private asking: PendingCall | null = null
   // Guided JSON decoding (vLLM / OpenAI response_format). Switched off for good the first
   // time a server rejects it, so LM Studio and other backends keep working unchanged.
   private structuredOutput = true
@@ -292,7 +302,31 @@ export class LMStudioProvider implements AIProvider {
     this.availabilityCheckInFlight = false
     this.lastAvailabilityCheck = 0
     this.queryStats = { made: 0, successful: 0 }
+    this.logQueries()
     void this.checkAvailability()
+  }
+
+  // Each query method sends its request before its first await, which is what lets the request be
+  // matched to the method that made it even with several in flight.
+  private logQueries(): void {
+    const methods = this as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>
+    for (const kind of QUERIES) {
+      const original = methods[kind].bind(this)
+      methods[kind] = (...args) => {
+        const call = llmLog.begin(kind, VILLAGE_QUERIES.includes(kind) ? VILLAGE : String(args[0]))
+        this.asking = call
+        let answer: Promise<unknown>
+        try {
+          answer = original(...args)
+        } finally {
+          this.asking = null
+        }
+        return answer.then(
+          (value) => { llmLog.end(call); return value },
+          (error) => { llmLog.end(call, error); throw error }
+        )
+      }
+    }
   }
 
   private async fetchWithTracking(
@@ -301,9 +335,27 @@ export class LMStudioProvider implements AIProvider {
   ): Promise<Response> {
     const isCompletion = typeof input === 'string' && input.endsWith('/v1/chat/completions')
     const startedAt = performance.now()
+    const call = isCompletion ? this.asking : null
+    if (call) {
+      call.sent = true
+      call.status = 0
+      try {
+        call.prompt = String(JSON.parse(String(init?.body)).messages?.at(-1)?.content ?? '')
+      } catch { /* the log does without the question */ }
+    }
     if (isCompletion) this.inFlight++
     try {
       const response = await fetch(input, init)
+      if (call) {
+        call.status = response.status
+        if (response.ok) {
+          const data = await response.clone().json().catch(() => null)
+          call.content = String(data?.choices?.[0]?.message?.content ?? '')
+          call.finish = String(data?.choices?.[0]?.finish_reason ?? '')
+          call.usage = [Number(data?.usage?.prompt_tokens) || 0, Number(data?.usage?.completion_tokens) || 0]
+          if (englishOnly(call.content) !== call.content) call.issues.push('Chinese or other foreign script')
+        }
+      }
       if (isCompletion) this.recordCompletion(performance.now() - startedAt, response)
       if (!response.ok) {
         this.handleFailure()
@@ -371,11 +423,15 @@ export class LMStudioProvider implements AIProvider {
         signal: AbortSignal.timeout(this.config.timeout),
       })
     if (!this.structuredOutput) return send({})
+    const call = this.asking
     const response = await send({ response_format: { type: 'json_schema', json_schema: { name, schema, strict: true } } })
     if (response.status === 400 || response.status === 422) {
       console.warn(`[AI] Server rejected guided JSON (${response.status}); continuing without it`)
       this.structuredOutput = false
-      return send({})
+      this.asking = call
+      const plain = send({})
+      this.asking = null
+      return plain
     }
     return response
   }

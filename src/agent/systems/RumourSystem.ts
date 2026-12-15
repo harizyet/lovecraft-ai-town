@@ -16,6 +16,7 @@ import { ExistentialReactionResult, ForbiddenKnowledgeClassification } from '@/a
 import { classifyCourtEligibility, isCourtEligibleRumour, isCultRelatedRumour } from '@/utils/RumourRules'
 import { classifyExistentialReactionFallback, classifyForbiddenKnowledgeFallback } from '@/utils/ForbiddenKnowledgeRules'
 import { SystemDeps } from './SystemDeps'
+import { llmLog, VILLAGE } from '@/monitor/llmLog'
 
 export interface RumourState {
   rumourCounter: number
@@ -1807,6 +1808,7 @@ Your private reaction: ${thoughtEvent.description}`,
         classification = await this.deps.aiProvider.classifyForbiddenKnowledge(rumour.text)
       } catch (error) {
         console.warn('[AgentManager] Forbidden knowledge classification failed; using heuristic fallback.', error)
+        llmLog.fallback(VILLAGE, 'forbidden knowledge check')
       }
     }
     if (!classification.forbidden) return
@@ -1880,6 +1882,7 @@ Your private reaction: ${thoughtEvent.description}`,
       )
     } catch (error) {
       if (this.deps.isAgentRefreshCancellation(error)) return
+      llmLog.fallback(recipient.state.name, 'existential reaction')
       interpretation = classifyExistentialReactionFallback(recipient.state, severity)
     }
 

@@ -30,6 +30,7 @@ import { backend, SaveEnvelope, SaveKind, stamp } from '@/persistence/BackendCli
 import { autoSaveSetting } from '@/persistence/autoSave'
 import { VillageHistory } from '@/monitor/history'
 import { MonitorPanel } from '@/monitor/MonitorPanel'
+import { llmLog } from '@/monitor/llmLog'
 import { chronicleImages } from '@/rendering/ChronicleImages'
 import { placeStructures } from '@/world/Structures'
 
@@ -151,6 +152,7 @@ export class SimulationManager {
     this.hudPanel = new HUDPanel(this.world)
     this.debugOverlay = new DebugOverlay(this.eventBus)
     new MonitorPanel({ agents: () => this.getAgentsArray(), history: () => this.history, minute: () => this.gameMinute() })
+    llmLog.minute = () => this.gameMinute()
     this.conversationPanel = new ConversationPanel(this.eventBus)
     this.courtPanel = new CourtPanel()
     this.policyPanel = new PolicyPanel()
