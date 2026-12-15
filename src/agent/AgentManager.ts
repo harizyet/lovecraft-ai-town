@@ -30,6 +30,7 @@ import { JusticeSystem, createCourtState } from '@/agent/systems/JusticeSystem'
 import { RumourSystem, createRumourState } from '@/agent/systems/RumourSystem'
 import { RomanceSystem } from '@/agent/systems/RomanceSystem'
 import { ReligionSystem, createReligionState } from '@/agent/systems/ReligionSystem'
+import { ObsessionSystem } from './systems/ObsessionSystem'
 import { CultSystem, createCultState } from '@/agent/systems/CultSystem'
 import { MadnessSystem } from './systems/MadnessSystem'
 import { NarrativeSystem, createNarrativeState } from './systems/NarrativeSystem'
@@ -40,6 +41,7 @@ import { ScheduleSystem, createScheduleState } from '@/agent/systems/ScheduleSys
 import { DecisionEngine, DecisionEngineSystems, createDecisionEngineState } from '@/agent/systems/DecisionEngine'
 import { EnvironmentSystem, createEnvironmentState } from '@/agent/systems/EnvironmentSystem'
 import { RelicSystem, createRelicState } from '@/agent/systems/RelicSystem'
+import { isPotent } from '@/utils/Obsession'
 import { llmLog, VILLAGE } from '@/monitor/llmLog'
 
 
@@ -72,6 +74,7 @@ export class AgentManager {
   private rumourSystem!: RumourSystem
   private religionSystem!: ReligionSystem
   private cultSystem!: CultSystem
+  private obsessionSystem!: ObsessionSystem
   private environmentSystem!: EnvironmentSystem
   private relicSystem!: RelicSystem
 
@@ -195,6 +198,9 @@ export class AgentManager {
       resolveExistentialReaction: (recipient, interpretation, severity, sourceText, insanitySource) =>
         this.rumourSystem.resolveExistentialReaction(recipient, interpretation, severity, sourceText, insanitySource),
 
+      voiceHeard: (agent, deityName, words) => this.obsessionSystem.voiceHeard(agent, deityName, words),
+      createVoiceRelic: (leader, inscription, deityName, forbidden, object) => { this.relicSystem.createVoiceRelic(leader, inscription, deityName, forbidden, object) },
+      renounceCult: (agent) => this.cultSystem.leaveCultAndBecomeEnemy(agent, 1),
       findProvenCult: () => this.cultSystem.findProvenCult(),
       promoteCultSuccessor: (formerLeader, preferredSuccessorId, reason) =>
         this.cultSystem.promoteCultSuccessor(formerLeader, preferredSuccessorId, reason),
@@ -339,6 +345,7 @@ export class AgentManager {
       (session, passed) => this.narrativeSystem.resolveVote(session, passed),
       (camp) => this.narrativeSystem.getVoteBias(camp)
     )
+    this.obsessionSystem = new ObsessionSystem(deps)
     this.cultSystem = new CultSystem(deps, createCultState())
     this.environmentSystem = new EnvironmentSystem(deps, createEnvironmentState())
     this.relicSystem = new RelicSystem(deps, createRelicState())
@@ -367,6 +374,8 @@ export class AgentManager {
       this.decisionEngine.handleDecisionEvent(event)
       this.newsDesk?.onEvent(event)
       this.religionSystem.registerGodInvocation(event)
+      const given = event.worldStateDelta as { cultSacrifice?: boolean; cultId?: string }
+      if (given.cultSacrifice && event.outcome === 'death' && given.cultId) this.cultSystem.quickenSummoning(given.cultId)
       this.cultSystem.fulfillPunishmentRequestsFromEvent(event)
       this.cultSystem.handleCultLeaderKilled(event)
       this.handleOutsiderKilled(event)
@@ -420,6 +429,7 @@ export class AgentManager {
         `  - ${agent.state.name} (${agent.state.currentJob}, ${agent.state.politicalCamp?.name}, wealth ${agent.state.wealth}) at (${Math.round(agent.state.position.x)}, ${Math.round(agent.state.position.y)})`
       )
     }
+    this.romanceSystem.seed(this.getAbsoluteMinute())
     this.religionSystem.seedInitialChristianCult()
 
     if (this.aiProvider?.isAvailable()) {
@@ -894,6 +904,7 @@ export class AgentManager {
     this.cultSystem.advanceCultMobs()
     this.cultSystem.maybeProposeCultScheme()
     this.cultSystem.advanceCultSchemes()
+    this.obsessionSystem.update()
 
     this.rumourSystem.advanceRumourInvestigations()
     this.socialSystem.detectAgentEncounters()
@@ -1037,6 +1048,25 @@ export class AgentManager {
     this.relicSystem.createDeityForbiddenRelic(tileX, tileY, text, finalDeityName)
     this.religionSystem.state.godInterventionCredits--
     return { success: true, message: `Placed the forbidden relic of ${finalDeityName} on the map!` }
+  }
+
+  // Relics a villager made that no god has yet touched.
+  public getUnblessedRelics(): { id: string; title: string; text: string; authorName: string }[] {
+    return Array.from(this.world.relics.values()).filter((r) => !isPotent(r)).map((r) => ({ id: r.id, title: r.title, text: r.text, authorName: r.authorName }))
+  }
+
+  public blessRelic(relicId: string, words: string, deityNameOverride?: string): { success: boolean; message: string } {
+    const state = this.religionSystem.state
+    if (state.godInterventionCredits <= 0) return { success: false, message: 'No worship or cult rite has invoked a deity.' }
+    const relic = this.world.relics.get(relicId)
+    if (!relic || isPotent(relic)) return { success: false, message: 'Choose a relic that has not yet been blessed.' }
+    const author = this.agents.find((a) => a.state.id === relic.authorAgentId)
+    const deityName = deityNameOverride?.trim() || relic.deityName || author?.state.voiceObsession?.deityName || state.lastInvokedDeityName || (author ? this.religionSystem.chooseDeityName(author) : 'God')
+    state.godInterventionCredits--
+    this.relicSystem.bless(relic, deityName, words)
+    // to the one who made it, this is the voice answering
+    if (author?.state.alive) this.obsessionSystem.voiceHeard(author, deityName, words.trim() || 'I have touched what you made.')
+    return { success: true, message: `${deityName} blesses "${relic.title}". ${state.godInterventionCredits} invocation${state.godInterventionCredits === 1 ? '' : 's'} remain.` }
   }
 
   public getGodInterventionCredits(): number {

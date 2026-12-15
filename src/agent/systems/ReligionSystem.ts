@@ -11,6 +11,7 @@ import {
 } from '@/types'
 import { PropheticInterpretation, PropheticTask } from '@/ai/AIProvider'
 import { SystemDeps } from './SystemDeps'
+import { obsessionLines } from '@/utils/Obsession'
 import { llmLog, VILLAGE } from '@/monitor/llmLog'
 
 export interface ReligionState {
@@ -688,7 +689,7 @@ export class ReligionSystem {
     const transcript = conversation.turns
       .map((turn) => `${turn.speaker}: ${turn.dialogue}`)
       .join('\n')
-    const prompt = `Your religious stance: ${target.state.beliefSystem.religiousStance}. Sanity: ${target.state.sanity}/100.${target.state.beliefSystem.deities.length > 0 ? ` Deity beliefs: ${target.state.beliefSystem.deities.map((deity) => `${deity.name} (${deity.confidence.toFixed(0)}%)`).join(', ')}.` : ' You have no named deity belief yet.'}\nYou hear a voice claiming to be ${conversation.deityName} speaking directly to you.\nConversation so far:\n${transcript}\nRespond to what ${conversation.deityName} just said.`
+    const prompt = `${obsessionLines(target.state, this.deps.getAgents().map((a) => a.state))}Your religious stance: ${target.state.beliefSystem.religiousStance}. Sanity: ${target.state.sanity}/100.${target.state.beliefSystem.deities.length > 0 ? ` Deity beliefs: ${target.state.beliefSystem.deities.map((deity) => `${deity.name} (${deity.confidence.toFixed(0)}%)`).join(', ')}.` : ' You have no named deity belief yet.'}\nYou hear a voice claiming to be ${conversation.deityName} speaking directly to you.\nConversation so far:\n${transcript}\nRespond to what ${conversation.deityName} just said.`
 
     let agentReply: string
     if (!this.deps.aiProvider?.isAvailable()) {
@@ -723,6 +724,7 @@ export class ReligionSystem {
     const target = this.deps.getAgents().find((agent) => agent.state.id === targetAgentId)
     this.state.activeDeityConversations.delete(targetAgentId)
     if (!conversation || !target) return { success: false, message: 'No open deity conversation with this villager.' }
+    this.deps.voiceHeard(target, conversation.deityName, conversation.turns.filter((turn) => turn.speaker === conversation.deityName).map((turn) => turn.dialogue).join(' '))
 
     const deityName = conversation.deityName
     const wasAlreadyInsane = Boolean(target.state.permanentInsanity)

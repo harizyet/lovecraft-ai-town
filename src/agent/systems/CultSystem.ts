@@ -23,6 +23,7 @@ import { conversionLean, exposureOf, scandalsAbout } from '@/utils/Society'
 import { PropheticTask } from '@/ai/AIProvider'
 import { SystemDeps } from './SystemDeps'
 import { RawSchemeProposal, validateSchemeProposal } from './SchemeValidator'
+import { isSteadfast, leadsCult } from '@/utils/Obsession'
 import { llmLog, VILLAGE } from '@/monitor/llmLog'
 
 // Duplicated from AgentManager's module-level ACTION_MAP (kept private there)
@@ -162,6 +163,26 @@ export class CultSystem {
       outlawedIds.push(member.state.id)
     }
     return outlawedIds
+  }
+
+  // A life given calls the others to the rite by itself.
+  public quickenSummoning(cultId: string): void {
+    const now = this.deps.getAbsoluteMinute()
+    const members = this.deps.getAgents().filter((a) => a.state.alive && a.state.cult?.id === cultId)
+    if (!members.length) return
+    for (const member of members) member.state.bloodPaidAt = now
+    const cultName = members[0].state.cult!.name
+    const event = this.deps.eventBus.emit({
+      type: 'cult_blood_call',
+      agentId: members[0].state.id,
+      actionType: ActionType.PRAY,
+      outcome: 'quickened',
+      description: `The blood given for ${cultName} is felt by all of them: a summoning begun now will not wait to be called.`,
+      causationIds: [],
+      worldStateDelta: { cultId, cultName },
+      observers: members.map((a) => a.state.id),
+    })
+    for (const member of members) member.addRecentMemory(event)
   }
 
   public gatherCultForSummoning(leader: Agent, action: AgentAction): void {
@@ -388,6 +409,9 @@ export class CultSystem {
     )
 
     if ((active.summonPhase ?? 'recruiting') === 'recruiting') {
+      // within a day of a sacrifice no one needs seeking out: they make straight for the site
+      const called = leader.state.bloodPaidAt !== undefined && now - leader.state.bloodPaidAt < 1440
+      if (called) active.summonInvitedMemberIds = validMembers.map((member) => member.state.id)
       const nextMember = validMembers.find((member) =>
         !active.summonInvitedMemberIds!.includes(member.state.id)
       )
@@ -429,7 +453,7 @@ export class CultSystem {
       const invitedMembers = validMembers.filter((member) =>
         active.summonInvitedMemberIds!.includes(member.state.id)
       )
-      if (invitedMembers.length >= 2 && invitedMembers.some((member) => leader.distanceTo(member.state) > 4)) {
+      if (!called && invitedMembers.length >= 2 && invitedMembers.some((member) => leader.distanceTo(member.state) > 4)) {
         leader.state.path = []
         leader.state.pathIndex = 0
         leader.state.lastReasoning = 'Waiting for both personally invited cultists to gather before leading them to the ritual site.'
@@ -1772,6 +1796,8 @@ export class CultSystem {
   }
 
   public updateForsakenCultists(): void {
+    // with a model to ask, what forsakenness does to someone is theirs to decide (see ObsessionSystem)
+    if (this.deps.aiProvider?.isAvailable()) return
     const now = this.deps.getAbsoluteMinute()
     for (const cultist of this.deps.getAgents().filter((agent) => agent.state.alive && agent.state.cult && agent.state.cultDesperation)) {
       const desperation = cultist.state.cultDesperation!
@@ -1813,6 +1839,22 @@ export class CultSystem {
     }
   }
 
+  // A member who has neither heard the voice nor held a relic of it has only someone else's word for it, and may simply fall away;
+  // sooner if their faith is thin, and sooner still if their leader is visibly unwell or has taken a life.
+  private maybeDrift(cultist: Agent, now: number): void {
+    const cult = cultist.state.cult!
+    if (cult.id.startsWith('cult_christian_') || isSteadfast(cultist.state)) return
+    if (now - (cult.joinedAtMinute ?? 0) < 6 * 60) return // the newly joined are still keen
+    const leader = this.deps.getAgents().find((a) => a.state.alive && a.state.cult?.id === cult.id && leadsCult(a.state))
+    const obsession = leader?.state.voiceObsession
+    const alarmed = obsession && ((obsession.mood ?? 'seeking') !== 'seeking' || obsession.deeds.some((d) => d.action === 'sacrifice' && d.status === 'done'))
+    const p = cultist.state.personality
+    // per game hour: about one in twelve leaves in a day of ordinary doubt
+    const chance = Math.max(0.0005, 0.004 * (1.5 - cultist.state.beliefSystem.faith / 100) * (1 + p.curiosity * 0.5 + p.caution * 0.5 - p.ambition * 0.5)) * (alarmed ? 4 : 1)
+    if (Math.random() >= chance) return
+    this.leaveCultAndBecomeEnemy(cultist, chance)
+  }
+
   public updateCultDefections(): void {
     const now = this.deps.getAbsoluteMinute()
     const candidates = this.deps.getAgents().filter((agent) =>
@@ -1827,8 +1869,12 @@ export class CultSystem {
       if (now - lastCheck < 60) continue
       cultist.state.cultDefectionLastCheckMinute = now
       const expiredRequests = (cultist.state.cultRequests ?? []).filter((request) => request.status === 'expired').length
+      if (cultist.state.devoted) continue
       const disillusioned = cultist.state.beliefSystem.faith <= 25 || expiredRequests > 0 || Boolean(cultist.state.cultDesperation)
-      if (!disillusioned) continue
+      if (!disillusioned) {
+        this.maybeDrift(cultist, now)
+        continue
+      }
       const leaveChance = Math.max(0.01, Math.min(0.3,
         0.02 + Math.max(0, 30 - cultist.state.beliefSystem.faith) / 100 +
         expiredRequests * 0.04 + cultist.state.personality.curiosity * 0.05 +

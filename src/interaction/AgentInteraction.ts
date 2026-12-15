@@ -93,9 +93,11 @@ export class AgentInteraction {
   public handleCultSacrifice(
     sacrificer: Agent,
     victim: Agent,
-    allAgents: Agent[]
+    allAgents: Agent[],
+    purpose = "to regain God's attention"
   ): { eventId: string; died: boolean } {
     if (!sacrificer.state.alive || !victim.state.alive) return { eventId: '', died: false }
+    const fellow = victim.state.cult?.id === sacrificer.state.cult?.id ? 'fellow cult member ' : ''
     const selfSacrifice = sacrificer.state.id === victim.state.id
     const damage = victim.state.health
     const died = victim.takeDamage(damage, sacrificer.state.id)
@@ -107,8 +109,8 @@ export class AgentInteraction {
       actionType: ActionType.ATTACK,
       outcome: 'death',
       description: selfSacrifice
-        ? `${sacrificer.state.name} sacrificed themselves for ${cultName} to regain God's attention.`
-        : `${sacrificer.state.name} sacrificed fellow cult member ${victim.state.name} for ${cultName} to regain God's attention.`,
+        ? `${sacrificer.state.name} sacrificed themselves for ${cultName} ${purpose}.`
+        : `${sacrificer.state.name} sacrificed ${fellow}${victim.state.name} for ${cultName} ${purpose}.`,
       causationIds: [],
       worldStateDelta: {
         eventClassification: 'violent_incident',
@@ -242,7 +244,8 @@ export class AgentInteraction {
 
   public handleSuicide(
     agent: Agent,
-    allAgents: Agent[]
+    allAgents: Agent[],
+    description = `${agent.state.name} has committed suicide due to severe insanity.`
   ): string {
     agent.state.health = 0
     agent.state.alive = false
@@ -255,7 +258,7 @@ export class AgentInteraction {
       actionType: ActionType.ATTACK,
       targetId: agent.state.id,
       outcome: 'death',
-      description: `${agent.state.name} has committed suicide due to severe insanity.`,
+      description,
       causationIds: [],
       worldStateDelta: { agentHealth: 0, agentAlive: false, suicide: true },
       observers: [],

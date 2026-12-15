@@ -3,13 +3,16 @@ import { HOSTILE, isResident, ties, VillageHistory, WARM, type Sample } from './
 import { bars, esc, legend, lineChart, when, type Series } from './charts'
 import { rumourView, type RumourSelection } from './rumourView'
 import { llmView, type LlmSelection } from './llmView'
+import { leadsCult } from '@/utils/Obsession'
+import { timelineView, type TimelineSelection } from './timelineView'
+import type { StoryMoment } from '@/types'
 
 // The village monitor: charts of the simulation's state and social order, opened from the debug panel.
 
-export interface MonitorSource { agents: () => AgentState[]; history: () => VillageHistory; minute: () => number }
+export interface MonitorSource { agents: () => AgentState[]; history: () => VillageHistory; minute: () => number; stories: () => StoryMoment[] }
 
-type Tab = 'overview' | 'sanity' | 'ties' | 'order' | 'rumours' | 'calls'
-const TABS: [Tab, string][] = [['overview', 'Overview'], ['sanity', 'Sanity'], ['ties', 'Relationships'], ['order', 'Social order'], ['rumours', 'Rumours'], ['calls', 'Model calls']]
+type Tab = 'overview' | 'sanity' | 'ties' | 'order' | 'rumours' | 'calls' | 'timeline'
+const TABS: [Tab, string][] = [['overview', 'Overview'], ['sanity', 'Sanity'], ['ties', 'Relationships'], ['order', 'Social order'], ['rumours', 'Rumours'], ['timeline', 'Timeline'], ['calls', 'Model calls']]
 
 const S1 = 'var(--s1)'
 const S2 = 'var(--s2)'
@@ -55,6 +58,11 @@ const CSS = `
 #village-monitor .version{display:block;box-sizing:border-box;text-align:left;margin-bottom:6px;border-color:var(--ring);}
 #village-monitor .version[aria-pressed="true"]{background:transparent;border-color:var(--ink);}
 #village-monitor .version span{display:block;} #village-monitor .version .claim{font-size:14px;margin:3px 0;}
+#village-monitor .graph{display:flex;gap:6px;max-height:66vh;}
+#village-monitor .commit{display:grid;grid-template-columns:96px minmax(90px,160px) 1fr;gap:8px;height:26px;align-items:center;white-space:nowrap;cursor:pointer;font-size:12px;border-radius:3px;padding:0 4px;}
+#village-monitor .commit>*{overflow:hidden;text-overflow:ellipsis;} #village-monitor .commit time{color:var(--ink2);} #village-monitor .commit.on,#village-monitor .commit:hover{background:var(--mid);}
+#village-monitor .commit i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;}
+#village-monitor a[data-point]{text-decoration:underline;cursor:pointer;}
 #village-monitor ins{text-decoration:none;background:#5a4300;border-radius:2px;padding:0 2px;} #village-monitor del{color:var(--ink2);}
 `
 
@@ -70,6 +78,7 @@ export class MonitorPanel {
   private openTables = false
   private rumour: RumourSelection = { story: null, filter: 'all' }
   private llm: LlmSelection = { agent: null, problems: false, call: null }
+  private timeline: TimelineSelection = { point: null, show: 'all', thread: null, limit: 200 }
   private timer = 0
   private hovering = false
 
@@ -111,10 +120,19 @@ export class MonitorPanel {
   }
 
   private click(el: Element): void {
-    const b = el.closest<HTMLElement>('[data-tab],[data-close],[data-pick],[data-colour],[data-show],[data-story],[data-filter],[data-caller],[data-call],[data-problems]')
+    const b = el.closest<HTMLElement>('[data-tab],[data-close],[data-pick],[data-colour],[data-show],[data-story],[data-filter],[data-caller],[data-call],[data-problems],[data-point],[data-thread],[data-timeline-show],[data-more],[data-open-story]')
     if (!b) return
     const d = b.dataset
     if (d.close !== undefined) return this.close()
+    if (d.openStory) {
+      this.close()
+      window.dispatchEvent(new CustomEvent('show-story', { detail: { id: d.openStory, paper: d.paper === 'true' } }))
+      return
+    }
+    if (d.point) this.timeline.point = d.point
+    if (d.thread) this.timeline.thread = this.timeline.thread === d.thread ? null : d.thread
+    if (d.timelineShow) { this.timeline.show = d.timelineShow as TimelineSelection['show']; this.timeline.thread = null }
+    if (d.more !== undefined) this.timeline.limit += 200
     if (d.tab) { this.tab = d.tab as Tab; this.picked = null; this.openTables = false; this.main.scrollTop = 0 }
     if (d.pick) this.picked = this.picked === d.pick ? null : d.pick
     if (d.story) this.rumour.story = d.story
@@ -133,7 +151,7 @@ export class MonitorPanel {
     const scroll = this.main.scrollTop
     this.tip.style.display = 'none'
     const inner = [...this.main.querySelectorAll('.scroll')].map((el) => [el.scrollLeft, el.scrollTop])
-    this.main.innerHTML = this.tab === 'calls' ? llmView(this.llm) : this.tab === 'rumours' ? rumourView(this.source.history().rumours, this.source.agents(), this.source.minute(), this.rumour) : this.tab === 'overview' ? this.overview(residents) : this.tab === 'sanity' ? this.sanity(residents) : this.tab === 'ties' ? this.ties(residents) : this.order(residents)
+    this.main.innerHTML = this.tab === 'timeline' ? timelineView(this.source.history().timeline, this.source.stories(), this.source.minute(), this.timeline) : this.tab === 'calls' ? llmView(this.llm) : this.tab === 'rumours' ? rumourView(this.source.history().rumours, this.source.agents(), this.source.minute(), this.rumour) : this.tab === 'overview' ? this.overview(residents) : this.tab === 'sanity' ? this.sanity(residents) : this.tab === 'ties' ? this.ties(residents) : this.order(residents)
     this.main.querySelectorAll('.scroll').forEach((el, i) => { if (inner[i]) [el.scrollLeft, el.scrollTop] = inner[i] })
     this.main.scrollTop = scroll
   }
@@ -295,10 +313,24 @@ export class MonitorPanel {
     const table = (title: string, groups: [string, AgentState[]][], empty: string, leader = false): string =>
       `<section class="wide"><h4>${title}</h4>${groups.length ? `<div class="scroll"><table><tr><th>Name</th><th>Size</th>${leader ? '<th>Led by</th>' : ''}<th>Wealth</th><th>Reputation</th><th>Sanity</th><th>Members</th></tr>${groups.map(([name, list]) =>
         `<tr><td>${esc(name)}</td><td>${list.length}</td>${leader ? `<td>${esc(list.filter((a) => a.cult?.role === 'leader' || a.cult?.role === 'founder').map((a) => a.name).join(', ') || 'no one')}</td>` : ''}<td>${mean(list, (a) => a.wealth)}</td><td>${mean(list, (a) => a.reputation)}</td><td>${mean(list, (a) => a.sanity)}</td><td>${esc(list.map((a) => a.name).join(', '))}</td></tr>`).join('')}</table></div>` : `<p class="note">${empty}</p>`}</section>`
-    return `${table('Factions (averages)', groupsOf((a) => a.politicalCamp?.name ?? 'No faction'), 'No one is left.')}
+    return `${this.obsessions(all)}${table('Factions (averages)', groupsOf((a) => a.politicalCamp?.name ?? 'No faction'), 'No one is left.')}
       ${table('Cults and congregations (averages)', groupsOf((a) => a.cult?.name), 'No cult has formed.', true)}
       ${rank('Reputation', (a) => a.reputation)}${rank('Wealth', (a) => a.wealth)}${rank('Regard: how others feel towards them', liked)}${rank('Faith', (a) => a.beliefSystem.faith)}
       ${this.matrix(living)}`
+  }
+
+  // Who is waiting on the voice, what they have concluded, and what they have done about it.
+  private obsessions(all: AgentState[]): string {
+    // (these times count from minute 0 on day 1, so a day is added to show them)
+    const held = all.filter((a) => a.voiceObsession && (leadsCult(a) || a.voiceObsession.conviction))
+    const name = (id: string): string => all.find((a) => a.id === id)?.name ?? 'someone'
+    return `<section class="wide"><h4>The voice: what the longing have come to believe</h4>${held.length ? held.map((a) => {
+      const o = a.voiceObsession!
+      return `<p><b>${esc(a.name)}</b>${a.alive ? '' : ' (lost)'}${a.cult ? `, ${esc(a.cult.name)}` : ''} · ${o.timesHeard ? `${esc(o.deityName)}, heard ${o.timesHeard} time${o.timesHeard === 1 ? '' : 's'}, last ${when(o.lastHeardMinute + 1440)}: “${esc(o.words)}”` : `${esc(o.deityName)} has never answered`} · longing ${o.longing}/100 · sanity ${Math.round(a.sanity)}${o.mood && o.mood !== 'seeking' ? ` · <b>${o.mood}</b>` : ''}</p>
+        <p>${o.conviction ? esc(o.conviction) : '<span class="note">Not yet decided what to do.</span>'}</p>
+        ${o.deeds.length ? `<table><tr><th>Deed</th><th>By</th><th>For</th><th>So far</th></tr>${o.deeds.map((d) => `<tr><td>${esc(d.action)}${d.target ? ` ${esc(d.target)}` : ''}</td><td>${esc(name(d.by))}</td><td>${esc(d.why)}</td><td>${d.status === 'waiting' ? 'still to do' : esc(d.outcome ?? d.status)}</td></tr>`).join('')}</table>` : ''}
+        ${o.history.length ? `<details><summary>What was believed before (${o.history.length})</summary>${[...o.history].reverse().map((h) => `<p class="note">${when(h.minute + 1440)} · ${h.answered ? '<b>the voice came back</b>' : 'silence'} · ${esc(h.conviction)}${h.tried.length ? ` Tried: ${esc(h.tried.join('; '))}.` : ''}</p>`).join('')}</details>` : ''}`
+    }).join('') : '<p class="note">No one is waiting on the voice. Speak or whisper to a cult leader.</p>'}</section>`
   }
 
   // Everyone against everyone, sorted by faction then cult, so that blocs and feuds show as patches.

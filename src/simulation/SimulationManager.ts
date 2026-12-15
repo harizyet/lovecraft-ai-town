@@ -151,8 +151,14 @@ export class SimulationManager {
     this.eventBus = new EventBus()
     this.hudPanel = new HUDPanel(this.world)
     this.debugOverlay = new DebugOverlay(this.eventBus)
-    new MonitorPanel({ agents: () => this.getAgentsArray(), history: () => this.history, minute: () => this.gameMinute() })
+    new MonitorPanel({ agents: () => this.getAgentsArray(), history: () => this.history, minute: () => this.gameMinute(), stories: () => this.agentManager?.getStoryMoments() ?? [] })
     llmLog.minute = () => this.gameMinute()
+    this.eventBus.on('*', (event) => this.history.timeline.note(event, this.gameMinute(), {
+      nameOf: (id) => this.agentManager?.getAgentState(id)?.name,
+      cultOf: (id) => this.agentManager?.getAgentState(id)?.cult?.id,
+      relic: (id) => { const r = this.world.relics.get(id); return r && { title: r.title, authorId: r.authorAgentId, cultId: r.cultId } },
+      rumour: (id) => this.agentManager?.getRumours().find((r) => r.id === id)?.text,
+    }))
     this.conversationPanel = new ConversationPanel(this.eventBus)
     this.courtPanel = new CourtPanel()
     this.policyPanel = new PolicyPanel()
@@ -550,6 +556,13 @@ export class SimulationManager {
         window.dispatchEvent(new CustomEvent('debug-god-ability-result', {
           detail: { success: true, message: 'Relic ready. Click on the map to place it.' }
         }))
+        this.updateDebugOverlay()
+        return
+      }
+
+      if (detail?.ability === 'bless_relic') {
+        const blessed = this.agentManager?.blessRelic(detail.relicId, detail.relicText ?? '', detail.deityName) ?? { success: false, message: 'Deity ability could not be performed.' }
+        window.dispatchEvent(new CustomEvent('debug-god-ability-result', { detail: blessed }))
         this.updateDebugOverlay()
         return
       }
@@ -952,7 +965,8 @@ export class SimulationManager {
     )
     this.debugOverlay.updateGodControls(
       this.getAgentsArray(),
-      this.agentManager.getGodInterventionState()
+      this.agentManager.getGodInterventionState(),
+      this.agentManager.getUnblessedRelics()
     )
 
     this.conversationPanel.update(this.agentManager.getAgents())

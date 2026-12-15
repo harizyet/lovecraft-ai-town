@@ -2,6 +2,7 @@ import { AgentAction, CourtVote, ExistentialReaction, ForbiddenKnowledgeCategory
 import { RawSchemeProposal } from '@/agent/systems/SchemeValidator'
 import { englishOnly } from '@/utils/TextHygiene'
 import { llmLog, VILLAGE, type PendingCall } from '@/monitor/llmLog'
+import { OBSESSION_ACTIONS } from '@/utils/Obsession'
 
 // The values the prompts offer. Guided decoding uses these as enums, so a small
 // model cannot invent an action or emotion; normalizeAction/normalizeEmotion
@@ -14,7 +15,7 @@ llmLog.emotions = EMOTION_VALUES
 // Every method that asks the model something, for the call log. Those in VILLAGE_QUERIES speak for
 // no one villager; the rest take the villager's name first.
 const VILLAGE_QUERIES = ['generatePoliticalEventText', 'generateNarrativeText', 'directIllustration', 'writeArticle', 'classifyForbiddenKnowledge', 'generateCultName', 'narrateKeyMoment']
-const QUERIES = [...VILLAGE_QUERIES, 'decide', 'planDay', 'generateConversation', 'voteOnCourt', 'defendAtCourt', 'respondToDeity', 'voteOnPolicy', 'commentOnCourtOutcome', 'interpretDivineRevelation', 'generateDailyPropheticClaim', 'interpretExistentialReaction', 'generateCultScheme']
+const QUERIES = [...VILLAGE_QUERIES, 'decide', 'planDay', 'generateConversation', 'voteOnCourt', 'defendAtCourt', 'respondToDeity', 'voteOnPolicy', 'commentOnCourtOutcome', 'interpretDivineRevelation', 'generateDailyPropheticClaim', 'interpretExistentialReaction', 'generateCultScheme', 'concludeObsession']
 
 // Decisions are ~80% of all LLM calls, so every output token counts. The decoder enforces the
 // length cap on reasoning (the prompt's "brief" averaged 158 characters), and justiceResponse
@@ -87,6 +88,39 @@ export interface ArticleDraft {
   byline: string
   paragraphs: string[]
   pullQuote: string
+}
+
+const obsessionSchema = (feelings: string[]) => ({
+  type: 'object',
+  properties: {
+    feeling: { type: 'string', enum: feelings },
+    conviction: { type: 'string', maxLength: 300 },
+    deeds: {
+      type: 'array',
+      maxItems: 3,
+      items: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: [...OBSESSION_ACTIONS] },
+          target: { type: ['string', 'null'] },
+          by: { type: ['string', 'null'] },
+          words: { type: 'string', maxLength: 400 },
+          object: { type: ['string', 'null'] },
+          why: { type: 'string', maxLength: 160 },
+        },
+        required: ['action', 'target', 'by', 'words', 'object', 'why'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['feeling', 'conviction', 'deeds'],
+  additionalProperties: false,
+})
+
+export interface ObsessionConclusion {
+  feeling: string
+  conviction: string
+  deeds: { action: string; target: string | null; by: string | null; words: string; object?: string; why: string }[]
 }
 
 const ARTICLE_SCHEMA = {
@@ -242,6 +276,7 @@ export interface AIProvider {
   generateCultName(claimText: string, revelationText: string): Promise<string>
   generateCultScheme(agentName: string, job: string, prompt: string): Promise<RawSchemeProposal>
   narrateKeyMoment(prompt: string): Promise<{ title: string; narrative: string }>
+  concludeObsession(agentName: string, prompt: string, feelings: string[]): Promise<ObsessionConclusion>
   getLastTransaction(agentName: string): { query: string; response: string } | undefined
   isAvailable(): boolean
   getQueryStats(): LLMQueryStats
@@ -1136,6 +1171,48 @@ Return ONLY valid JSON: {"forbidden": true|false, "severity": 0-100, "category":
       return truncated.slice(0, lastSentenceEnd + 1).trim()
     }
     return truncated.trim()
+  }
+
+  public async concludeObsession(agentName: string, prompt: string, feelings: string[]): Promise<ObsessionConclusion> {
+    if (!this.available) throw new Error('LLM not available')
+    this.queryStats.made++
+    const response = await this.postStructured(
+      {
+        model: this.config.model,
+        messages: [
+          {
+            role: 'system',
+            content: `You are voicing a character in a work of weird fiction set in a 1920s New England village: a cultist who longs to hear their god. Decide how they feel, what they have come to believe and what they will do about it. Be inventive and particular to this person. Return ONLY valid JSON: {"feeling":"${feelings.join('|')}","conviction":"one or two sentences, first person","deeds":[{"action":"...","target":null,"by":null,"words":"...","object":null,"why":"..."}]}.
+Your name is ${agentName}.`,
+          },
+          { role: 'user', content: prompt },
+        ],
+        temperature: this.config.dialogueTemperature,
+        stream: false,
+      },
+      'obsession',
+      obsessionSchema(feelings)
+    )
+    if (!response.ok) throw new Error(`LLM error: ${response.status}`)
+    const data = await response.json()
+    const parsed = this.parseJSONObject(String(data.choices?.[0]?.message?.content ?? '{}'))
+    const conviction = String(parsed.conviction ?? '').trim()
+    const deeds = (Array.isArray(parsed.deeds) ? parsed.deeds : [])
+      .map((d: any) => ({
+        action: String(d?.action ?? '').toLowerCase().trim(),
+        target: d?.target ? String(d.target) : null,
+        by: d?.by ? String(d.by) : null,
+        words: String(d?.words ?? ''),
+        object: d?.object ? String(d.object) : undefined,
+        why: String(d?.why ?? ''),
+      }))
+      .filter((d) => (OBSESSION_ACTIONS as readonly string[]).includes(d.action))
+    const said = String(parsed.feeling ?? '').toLowerCase().trim()
+    const feeling = feelings.includes(said) ? said : 'seeking'
+    // a mind that is giving up, one way or another, may have nothing left to do
+    if (!conviction || (deeds.length === 0 && (feeling === 'seeking' || feeling === 'wrathful'))) throw new Error('[AI] Obsession conclusion incomplete')
+    this.queryStats.successful++
+    return { feeling, conviction, deeds }
   }
 
   public async voteOnCourt(

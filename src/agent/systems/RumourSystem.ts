@@ -1795,6 +1795,11 @@ Your private reaction: ${thoughtEvent.description}`,
     )
     for (const recipient of recipients) {
       this.deliverRumour(rumour, recipient, 'chaos', [], true)
+      // Only some whispers are heard as the voice: any meant for one cultist alone, one plainly divine to
+      // anyone else, and those shouted to the whole village only by the leaders.
+      const role = recipient.state.cult?.role
+      const personal = recipients.length === 1 ? Boolean(recipient.state.cult) || provenance.kind === 'divine' : role === 'leader' || role === 'founder'
+      if (personal) this.deps.voiceHeard(recipient, provenance.deityName ?? recipient.state.beliefSystem.deities[0]?.name ?? this.deps.chooseDeityName(recipient), cleaned)
     }
     console.log(`[Chaos] Whispered rumour to ${targetAgentId}: ${cleaned}`)
     void this.classifyAndApplyForbiddenKnowledge(rumour, recipients)

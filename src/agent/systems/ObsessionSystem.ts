@@ -1,0 +1,427 @@
+// The leader's purpose. Once a cult leader has been spoken or whispered to, they want to be spoken to again.
+// What would bring the voice back is for the model to decide, in its own words: converting the town, a death,
+// a building, a silence, anything. The game only carries out the deeds it names, tells it what came of them,
+// and, if the voice does return, lets the leader believe that whatever they did is what worked.
+// A god's notice costs sanity: leaders start out unsettled, and each hearing takes more.
+// Long silence can also break someone, leader or follower: the model may answer with despair (which a
+// friend or a priest can lift, and which can end in suicide), a murderous rage, or turning from the faith.
+
+import { Agent } from '@/agent/Agent'
+import { ActionType, EmotionalState, type ObsessionDeed, type VoiceObsession } from '@/types'
+import { isCultist, isDevoted, isGripped, isSteadfast, leadsCult, longingWords, OBSESSION_ACTIONS } from '@/utils/Obsession'
+import type { ObsessionConclusion } from '@/ai/AIProvider'
+import { llmLog } from '@/monitor/llmLog'
+import type { SystemDeps } from './SystemDeps'
+
+// deeds done to someone, which need the doer to be beside them
+const AT_SOMEONE = new Set(['talk', 'invite_cult', 'sacrifice', 'attack', 'curse', 'bless', 'heal', 'steal'])
+const VIOLENT = new Set(['sacrifice', 'attack', 'destroy', 'steal'])
+const DURATION: Record<string, number> = { summon: 60, preach: 45, ritual: 45, build_shrine: 45, pray: 30 }
+const DEED_PATIENCE = 6 * 60 // game minutes before an unreachable deed is given up
+const RECONSIDER_AFTER = 4 * 60
+const RECONSIDER_REGARDLESS = 12 * 60
+const FORSAKEN_AFTER = 8 * 60 // of silence, once something has been tried
+const DESPAIR_BEFORE_END = 6 * 60 // nobody goes from hope to the end in one step
+const WRATH_LASTS = 4 * 60
+
+export class ObsessionSystem {
+  private lastMinute = -1
+  private reflecting = new Set<string>()
+  private lastHour = -1
+
+  constructor(private deps: SystemDeps) {}
+
+  // The voice has spoken to this villager.
+  public voiceHeard(agent: Agent, deityName: string, words: string): void {
+    const said = words.trim().slice(0, 400)
+    if (!agent.state.alive || !said) return
+    const now = this.deps.getAbsoluteMinute()
+    this.unsettle(agent, 8 + Math.random() * 8)
+    const o = agent.state.voiceObsession
+    if (!o) {
+      agent.state.voiceObsession = { deityName, firstHeardMinute: now, lastHeardMinute: now, words: said, timesHeard: 1, longing: 0, conviction: '', deeds: [], history: [], reflectAfterMinute: now + 20 }
+      return
+    }
+    if (o.conviction) {
+      this.remember(o, true)
+      this.note(agent, 'answered', `The voice has returned to ${agent.state.name}, who is sure it came because of what was done: ${o.conviction}`)
+    }
+    Object.assign(o, { deityName, lastHeardMinute: now, words: said, timesHeard: o.timesHeard + 1, longing: 0, deeds: [], reflectAfterMinute: now + 20, mood: 'seeking', moodSince: now })
+    agent.state.cultDesperation = undefined
+  }
+
+  // A mind that has been noticed is worse for it, though not so far gone that it cannot act on it.
+  private unsettle(agent: Agent, loss: number, ceiling = 100): void {
+    const sanity = agent.state.sanity
+    agent.state.sanity = Math.round(Math.max(Math.min(sanity, 30), Math.min(sanity - loss, ceiling)))
+  }
+
+  // Sanity gone, a cultist is not lost but given over: whole faith, no doubt, and nothing that would turn them
+  // against themselves.
+  private devote(agent: Agent): void {
+    const s = agent.state
+    if (s.devoted || !s.alive || !isCultist(s) || s.sanity > 0) return
+    s.devoted = true
+    s.relicResolve = true
+    s.cultDesperation = undefined
+    s.madness = undefined
+    s.permanentInsanity = undefined
+    s.beliefSystem.faith = 100
+    s.emotionalState = EmotionalState.DETERMINED
+    if (s.voiceObsession) s.voiceObsession.mood = 'seeking'
+    const event = this.deps.eventBus.emit({
+      type: 'cult_devotion',
+      agentId: s.id,
+      actionType: ActionType.PRAY,
+      outcome: 'devoted',
+      description: `There is nothing left in ${s.name} but ${s.cult!.name}.`,
+      causationIds: [],
+      worldStateDelta: { cultId: s.cult!.id, cultName: s.cult!.name },
+      observers: [s.id],
+    })
+    agent.addRecentMemory(event)
+  }
+
+  public update(): void {
+    const now = this.deps.getAbsoluteMinute()
+    if (Math.floor(now) === this.lastMinute) return
+    this.lastMinute = Math.floor(now)
+    if (this.deps.isCourtActive() || this.deps.isPolicyVoteActive()) return
+    const hourly = Math.floor(now / 60) !== this.lastHour
+    this.lastHour = Math.floor(now / 60)
+    for (const agent of this.deps.getAgents()) {
+      this.devote(agent)
+      if (agent.state.alive && !agent.state.godTouched && leadsCult(agent.state)) {
+        agent.state.godTouched = true
+        this.unsettle(agent, 10 + Math.random() * 10, 65)
+      }
+      if (agent.state.alive && agent.state.cult && agent.state.cultDesperation && !agent.state.voiceObsession) this.forsake(agent)
+      if (!isGripped(agent.state) || agent.state.madness?.kind === 'catatonia') continue
+      const o = agent.state.voiceObsession!
+      if (o.mood === 'despairing' && hourly) this.despair(agent, o)
+      if (o.mood === 'wrathful' && now - (o.moodSince ?? now) > WRATH_LASTS) {
+        this.note(agent, 'spent', `The rage has gone out of ${agent.state.name}.`)
+        o.mood = 'seeking'
+        o.deeds = []
+      }
+      const deed = o.deeds.find((d) => d.status === 'waiting')
+      if (deed) this.pursue(agent, o, deed)
+      const stillBusy = o.deeds.some((d) => d.status === 'waiting')
+      if (now >= o.reflectAfterMinute && (!stillBusy || now >= o.reflectAfterMinute + RECONSIDER_REGARDLESS - RECONSIDER_AFTER)) this.reflect(agent, o)
+    }
+  }
+
+  // A cultist whose prayers went unanswered waits on a voice they have never heard.
+  private forsake(agent: Agent): void {
+    const now = this.deps.getAbsoluteMinute()
+    const deityName = agent.state.beliefSystem.deities[0]?.name ?? 'God'
+    agent.state.voiceObsession = { deityName, firstHeardMinute: now, lastHeardMinute: now, words: '', timesHeard: 0, longing: 40, conviction: '', deeds: [], history: [], reflectAfterMinute: now + 30 }
+  }
+
+  // Despair wears the mind down hour by hour, unless someone near cares enough to reach them.
+  private despair(agent: Agent, o: VoiceObsession): void {
+    const friend = agent.getNearbyAgents(this.deps.getAgents()).find((other) =>
+      other.state.currentJob === 'Priest' || (agent.state.relationships.find((r) => r.agentId === other.state.id)?.strength ?? 50) >= 65)
+    if (friend && Math.random() < 0.2) {
+      o.mood = 'seeking'
+      o.longing = Math.max(0, o.longing - 30)
+      agent.state.cultDesperation = undefined
+      agent.addRecentMemory(this.note(agent, 'comforted', `${friend.state.name} stayed with ${agent.state.name} and the worst of the despair lifted.`))
+      return
+    }
+    agent.state.sanity = Math.max(10, agent.state.sanity - 2)
+    agent.state.emotionalState = EmotionalState.GRIEVING
+  }
+
+  private forsaken(agent: Agent, o: VoiceObsession): boolean {
+    return o.longing >= 40 || Boolean(agent.state.cultDesperation) || (o.conviction !== '' && this.deps.getAbsoluteMinute() - o.lastHeardMinute >= FORSAKEN_AFTER)
+  }
+
+  private feelings(agent: Agent, o: VoiceObsession): string[] {
+    if (isDevoted(agent.state) || !this.forsaken(agent, o)) return ['seeking']
+    const long = o.mood === 'despairing' && this.deps.getAbsoluteMinute() - (o.moodSince ?? 0) >= DESPAIR_BEFORE_END
+    // the rite is a leader's to begin
+    return ['seeking', 'despairing', 'wrathful', ...(leadsCult(agent.state) ? ['summoning'] : []), 'renouncing', ...(long ? ['ending'] : [])]
+  }
+
+  // ---- what will bring it back ------------------------------------------------------------------
+  private reflect(leader: Agent, o: VoiceObsession): void {
+    const feelings = this.feelings(leader, o)
+    const id = leader.state.id
+    if (this.reflecting.has(id) || !this.deps.aiProvider?.isAvailable() || !this.deps.canStartSharedLLMRequest() || this.deps.story.hasPendingNarrations()) return
+    if (this.deps.pendingDecisions.has(id)) return
+    // a command in the voice's own words is being interpreted: let that happen first
+    if (this.deps.decisionQueue.get(id)?.some((t) => t.type === 'prophecy' || t.type === 'prophetic_task')) return
+    const asked = o.lastHeardMinute
+    const promise = (async () => {
+      const prompt = this.buildPrompt(leader, o, feelings)
+      const answer = await this.deps.runLLMRequestWithRetry(id, `${leader.state.name} obsession`, () => this.deps.aiProvider!.concludeObsession(leader.state.name, prompt, feelings), 2)
+      // the voice spoke again while they were brooding, or they are no longer what they were
+      if (o.lastHeardMinute !== asked || !isGripped(leader.state)) return
+      this.adopt(leader, o, answer)
+    })()
+    this.reflecting.add(id)
+    this.deps.beginSharedLLMRequest()
+    this.deps.pendingDecisions.set(id, promise)
+    this.deps.pendingActivityLabels.set(id, 'brooding over the silence')
+    promise
+      .catch((error) => {
+        if (this.deps.isAgentRefreshCancellation(error)) return
+        console.warn(`[Obsession] ${leader.state.name} could not settle on anything; they will brood again.`, error)
+        llmLog.fallback(leader.state.name, 'obsession, put off')
+        o.reflectAfterMinute = this.deps.getAbsoluteMinute() + 60
+      })
+      .finally(() => {
+        this.reflecting.delete(id)
+        if (this.deps.pendingDecisions.get(id) === promise) this.deps.pendingDecisions.delete(id)
+        this.deps.pendingActivityLabels.delete(id)
+        this.deps.endSharedLLMRequest()
+      })
+  }
+
+  private adopt(leader: Agent, o: VoiceObsession, answer: ObsessionConclusion): void {
+    const now = this.deps.getAbsoluteMinute()
+    const first = !o.conviction
+    if (o.conviction && o.deeds.length) this.remember(o, false)
+    if (!first) o.longing = Math.min(100, o.longing + 20)
+    else o.longing = Math.max(o.longing, 20)
+    const leads = leadsCult(leader.state)
+    const flock = leads ? this.flock(leader) : []
+    const was = o.mood ?? 'seeking'
+    o.conviction = answer.conviction.replace(/\s+/g, ' ').trim().slice(0, 300).replace(/([^.!?])$/, '$1.')
+    o.deeds = answer.deeds.slice(0, 3).map((d): ObsessionDeed => {
+      const follower = d.by ? this.deps.findAgentByName(d.by, flock) : undefined
+      return { action: d.action, target: d.target, by: follower?.state.id ?? leader.state.id, words: d.words.slice(0, 400), object: d.object?.slice(0, 40), why: d.why.slice(0, 160), status: 'waiting' }
+    })
+    if (answer.feeling === 'summoning') this.prepareSummoning(leader, o, flock)
+    o.reflectAfterMinute = now + RECONSIDER_AFTER
+    leader.state.lastReasoning = o.conviction
+
+    if (answer.feeling === 'ending') return this.end(leader, o)
+    if (answer.feeling === 'renouncing') return this.renounce(leader, o)
+    o.mood = answer.feeling as VoiceObsession['mood']
+    if (o.mood !== was) o.moodSince = now
+    const turned = o.mood !== was && o.mood !== 'seeking'
+    const event = turned
+      ? this.note(leader, o.mood!, o.mood === 'despairing'
+        ? `${leader.state.name} has sunk into despair, believing ${o.deityName} has forsaken them.`
+        : o.mood === 'summoning'
+        ? `${leader.state.name}, forsaken by ${o.deityName}, has resolved to begin the summoning ritual: ${o.conviction}`
+        : `${leader.state.name}'s longing for ${o.deityName} has turned to murderous rage: ${o.conviction}`)
+      : this.note(leader, 'conviction', `${leader.state.name} has become convinced of how to make ${o.deityName} speak again: ${o.conviction}`)
+    // a leader whose promises keep failing loses some of the flock's faith
+    if (leads && !first) {
+      for (const member of flock) {
+        if (!member.state.cultDesperation && member.state.beliefSystem.faith < 60 && Math.random() < 0.3) {
+          member.state.cultDesperation = { reason: `${leader.state.name}'s promises have not brought ${o.deityName} back`, feltForsakenAtMinute: now, lastConsideredMinute: now }
+        }
+      }
+    }
+    if ((first && leads) || turned || o.deeds.some((d) => d.action === 'sacrifice' || d.action === 'summon' || d.action === 'make_relic')) {
+      this.tell(leader, o, `${o.mood === 'despairing' ? 'They have fallen into despair.' : o.mood === 'wrathful' ? 'They are in a murderous rage.' : o.mood === 'summoning' ? 'Forsaken, they mean to begin the summoning ritual.' : 'They have concluded:'} ${o.conviction} What they mean to do: ${o.deeds.map((d) => d.why).filter(Boolean).join('; ') || 'nothing'}.`, event.id)
+    }
+  }
+
+  // Whatever else they chose, the rite is among their deeds; with too few to stand in it, they gather more first.
+  private prepareSummoning(leader: Agent, o: VoiceObsession, flock: Agent[]): void {
+    const deed = (action: string, why: string): ObsessionDeed => ({ action, target: null, by: leader.state.id, words: '', why, status: 'waiting' })
+    const rite = o.deeds.find((d) => d.action === 'summon') ?? deed('summon', 'To call what will answer when my god will not')
+    rite.by = leader.state.id
+    const others = o.deeds.filter((d) => d.action !== 'summon').slice(0, 2)
+    if (flock.length < 2 && !others.some((d) => d.action === 'invite_cult')) {
+      const outsider = this.deps.getAgents().find((a) => a.state.alive && !a.state.cult && !a.state.demon && !a.state.outsider)
+      others.unshift({ ...deed('invite_cult', 'Three must stand in the rite'), target: outsider?.state.name ?? null })
+    }
+    o.deeds = [...others.slice(0, 2), rite]
+  }
+
+  private tell(agent: Agent, o: VoiceObsession, what: string, eventId: string): void {
+    const heard = o.timesHeard > 0 ? `once heard ${o.deityName} say "${o.words}" and longs to hear it again` : `has prayed to ${o.deityName} and never been answered`
+    this.deps.story.queueStoryMoment(
+      'cult_obsession',
+      `${agent.state.name}'s longing`,
+      `${agent.state.name}, ${leadsCult(agent.state) ? 'who secretly leads' : 'who secretly belongs to'} ${agent.state.cult?.name ?? 'a cult'}, ${heard}. ${what}`,
+      agent.state.id,
+      eventId
+    )
+  }
+
+  private end(agent: Agent, o: VoiceObsession): void {
+    o.deeds = []
+    const description = `${agent.state.name}, believing ${o.deityName} had forsaken them, took their own life.`
+    this.tell(agent, o, 'Believing themselves forsaken, they took their own life. Tell it with restraint and do not describe the manner of the death.', `obsession_end_${agent.state.id}`)
+    this.deps.activeBlocks.delete(agent.state.id)
+    this.deps.agentInteraction.handleSuicide(agent, this.deps.getAgents(), description)
+  }
+
+  private renounce(agent: Agent, o: VoiceObsession): void {
+    const cult = agent.state.cult!
+    const led = leadsCult(agent.state)
+    o.deeds = []
+    o.mood = 'seeking'
+    const event = this.note(agent, 'renounced', led
+      ? `${agent.state.name} has turned from ${o.deityName} and broken up ${cult.name}: ${o.conviction}`
+      : `${agent.state.name} has turned from ${o.deityName} and left ${cult.name}: ${o.conviction}`)
+    this.tell(agent, o, `They have renounced it all: ${o.conviction}`, event.id)
+    if (led) this.deps.disbandCult(cult.id, cult.name)
+    else this.deps.renounceCult(agent)
+    agent.state.cultDesperation = undefined
+  }
+
+  private buildPrompt(leader: Agent, o: VoiceObsession, feelings: string[]): string {
+    const s = leader.state
+    const now = this.deps.getAbsoluteMinute()
+    const flock = this.flock(leader)
+    const feels = (id: string): number => Math.round(s.relationships.find((r) => r.agentId === id)?.strength ?? 50)
+    const others = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon && a.state.id !== s.id && a.state.cult?.id !== s.cult!.id)
+    const places = Array.from(this.deps.world.buildings.values(), (b) => b.name)
+    const latest = o.conviction && o.deeds.length ? [{ conviction: o.conviction, tried: this.tried(o), answered: false }] : []
+    const past = [...o.history, ...latest].map((h) => `- You believed: ${h.conviction} You did: ${h.tried.join('; ') || 'nothing that could be done'}. ${h.answered ? 'THE VOICE CAME BACK.' : 'The voice stayed silent.'}`).join('\n')
+    return `You are ${s.name}, ${s.currentJob ?? 'a villager'}, secretly ${leadsCult(s) ? 'the leader' : 'a member'} of "${s.cult!.name}" in a small 1920s New England hill village.
+Sanity ${Math.round(s.sanity)}/100. Faith ${Math.round(s.beliefSystem.faith)}/100. Personality: aggression ${s.personality.aggression.toFixed(1)}, friendliness ${s.personality.friendliness.toFixed(1)}, caution ${s.personality.caution.toFixed(1)}, ambition ${s.personality.ambition.toFixed(1)}, creativity ${s.personality.creativity.toFixed(1)}.
+
+${o.timesHeard > 0
+  ? `${o.deityName} spoke to you ${Math.max(0, Math.round((now - o.lastHeardMinute) / 60))} hours ago, ${o.timesHeard === 1 ? 'the only time it ever has' : `one of ${o.timesHeard} times`}. The last words were: "${o.words}"\nYou want, more than anything, to be spoken to again: ${longingWords(o.longing)}.`
+  : `${o.deityName} has never spoken to you. ${s.cultDesperation?.reason ?? 'Your prayers go unanswered'}. You want, more than anything, to be answered.`}${o.mood === 'despairing' ? '\nYou have been sunk in despair.' : ''}
+${past ? `\nWhat you have already tried:\n${past}\n` : ''}
+${leadsCult(s) ? 'Your followers' : 'Your fellows in the cult'}: ${flock.map((a) => `${a.state.name} (faith ${Math.round(a.state.beliefSystem.faith)})`).join(', ') || 'none yet'}
+Others in the village: ${others.map((a) => `${a.state.name} (${a.state.currentJob ?? 'no job'}, ${a.state.beliefSystem.religiousStance}, your regard ${feels(a.state.id)}/100)`).join(', ')}
+Places: ${places.join(', ')}
+
+Decide for yourself why it is silent and what would make it speak to you again. Nobody will tell you: reason as this particular person would, from its words, your nature and what has or has not worked. It may be anything at all, gentle or terrible, patient or desperate, plain or very strange. Do not repeat a belief the silence has already disproved without changing it.
+"feeling" is how this has left you: ${feelings.join(', ')}.${feelings.length > 1 ? ' You may be forsaken now; answer as this person truly would. despairing = hollow, hopeless, withdrawn (deeds such as cry, rest, pray, or none). summoning (leaders only) = if your god will not speak, begin the summoning ritual and call something that will come (include a summon deed; you need two of your people with you, so recruit first if you have fewer; a life given just before will bring them to the rite at once). wrathful = a murderous rampage (deeds are attack or destroy; name who). renouncing = you turn from it and leave the faith (no deeds).' : ''}${feelings.includes('ending') ? ' ending = you cannot go on living (no deeds).' : ''}
+
+Then name one to three deeds toward it, in order. Each deed is one of: ${OBSESSION_ACTIONS.join(', ')}.
+spread = put a story of your own making about into the village (words = the story). sacrifice = a life is given; target is who, and it may be yourself. preach, ritual, pray = your rite. invite_cult = draw one outsider in. make_relic = make a thing to carry the voice: a diary, a carving, a stitched hide (object = what it is; words = what you set down in it, in your own fevered hand, as strange and broken as your mind now is; target = a place to leave it, or null). It stays only scrawling unless your god blesses it. build_shrine needs no target. summon needs a place as target and three of your people.
+"by" is yourself (leave it null)${leadsCult(s) ? ' or the name of a follower you order to do it' : ''}. "words" is what is said aloud while doing it, or the story to spread. "why" is one short line on what this deed is for.`
+  }
+
+  // ---- carrying it out --------------------------------------------------------------------------
+  private pursue(leader: Agent, o: VoiceObsession, deed: ObsessionDeed): void {
+    const now = this.deps.getAbsoluteMinute()
+    const actor = this.deps.getAgents().find((a) => a.state.id === deed.by)
+    if (!actor?.state.alive) return this.finish(deed, 'failed', 'the one meant to do it was gone')
+    deed.since ??= now
+    if (now - deed.since > DEED_PATIENCE) return this.finish(deed, 'failed', 'it could not be brought about')
+    const id = actor.state.id
+    const block = this.deps.activeBlocks.get(id)
+    // wait out sleep, rites already under way, and whatever they were sent to do last
+    if (this.deps.pendingDecisions.has(id) || block?.action.action === 'sleep' || block?.action.action === 'summon' || block?.schemeId || block?.propheticTask || block?.summonLeaderId) return
+    if (deed.busyUntil && now < deed.busyUntil) return
+
+    if (actor !== leader && !deed.accepted) {
+      const faith = actor.state.beliefSystem.faith / 100
+      const willing = (isSteadfast(actor.state) ? 0.45 : 0.25) + faith * 0.55 - (VIOLENT.has(deed.action) ? actor.state.personality.caution * 0.5 : 0)
+      if (Math.random() >= willing) {
+        actor.addRecentMemory(this.note(actor, 'refused', `${actor.state.name} would not do what ${leader.state.name} asked: ${deed.why}`))
+        leader.addRecentMemory(this.note(leader, 'refused', `${actor.state.name} refused ${leader.state.name}: ${deed.why}`))
+        return this.finish(deed, 'failed', `${actor.state.name} refused`)
+      }
+      deed.accepted = true
+    }
+
+    if (deed.action === 'spread') {
+      const text = deed.words.trim() || deed.why
+      const event = this.note(actor, 'story', `${actor.state.name} set a story going: ${text}`)
+      const rumour = this.deps.createRumour(text, 'natural', id, event.id, 0.55, undefined, { kind: 'event', description: `${actor.state.name} began telling it` })
+      this.deps.registerAgentCreatedRumour(rumour, actor, 'invented')
+      return this.finish(deed, 'done', 'the story is out')
+    }
+
+    if (deed.action === 'make_relic') {
+      // goes to the place first, if one is named
+      const place = deed.target ? this.deps.resolveTarget(deed.target) : null
+      if (place && Math.hypot(actor.state.position.x - place.x, actor.state.position.y - place.y) > 3) {
+        deed.busyUntil = now + 20
+        this.deps.startBlock(actor, this.order('move', deed.target, deed, '', 20))
+        return
+      }
+      const day = Math.floor(now / 1440)
+      if (o.lastRelicDay !== undefined && day - o.lastRelicDay < 2) return this.finish(deed, 'failed', 'there was nothing left worth making it from')
+      o.lastRelicDay = day
+      this.deps.createVoiceRelic(actor, deed.words.trim() || o.words || o.conviction, o.deityName, o.timesHeard > 0, deed.object)
+      return this.finish(deed, 'done', 'made, and waiting for a blessing')
+    }
+
+    let target = deed.target
+    if (AT_SOMEONE.has(deed.action)) {
+      const found = deed.target ? this.deps.findAgentByName(deed.target, this.deps.getAgents()) : undefined
+      if (found && !found.state.alive && deed.action === 'attack' && deed.busyUntil) return this.finish(deed, 'done', `${found.state.name} was killed`)
+      if (!found?.state.alive) return this.finish(deed, 'failed', `${deed.target ?? 'no one'} could not be found`)
+      target = found.state.name
+      if (found !== actor && actor.distanceTo(found.state) > 3) {
+        deed.busyUntil = now + 20
+        this.deps.startBlock(actor, this.order('move', target, deed, '', 20))
+        return
+      }
+      if (deed.action === 'sacrifice') {
+        const day = Math.floor(now / 1440)
+        if (o.lastSacrificeDay === day) return // one life a day is as much as anyone can bring themselves to
+        o.lastSacrificeDay = day
+        const result = this.deps.agentInteraction.handleCultSacrifice(actor, found, this.deps.getAgents(), `to make ${o.deityName} speak again`)
+        if (result.eventId) this.deps.fulfillCultRequests(actor.state.cult?.id ?? '', (r) => r.kind === 'leader_power', result.eventId)
+        return this.finish(deed, result.died ? 'done' : 'failed', result.died ? `${found.state.name} was given` : 'the offering lived')
+      }
+    }
+
+    // a rampage does not stop at one blow
+    if (o.mood === 'wrathful' && deed.action === 'attack') {
+      const victim = this.deps.findAgentByName(target ?? '', this.deps.getAgents())
+      if (victim?.state.alive) {
+        deed.busyUntil = now + 5
+        this.deps.startBlock(actor, this.order('attack', target, deed, deed.words, 5))
+        if (!victim.state.alive) this.finish(deed, 'done', `${victim.state.name} was killed`)
+        return
+      }
+    }
+
+    // the rite waits until there are three to stand in it
+    if (deed.action === 'summon' && this.flock(leader).length < 2) return
+
+    const minutes = DURATION[deed.action] ?? 20
+    deed.busyUntil = now + minutes
+    this.deps.startBlock(actor, this.order(deed.action, target, deed, deed.words, minutes))
+    if (deed.action === 'summon') {
+      // the schedule system turns it into an ordinary rite if it cannot be held
+      const began = this.deps.activeBlocks.get(actor.state.id)?.action.action === 'summon'
+      return this.finish(deed, began ? 'done' : 'failed', began ? 'the summoning has begun' : 'it could not be held')
+    }
+    this.finish(deed, 'done', 'done')
+  }
+
+  private order(action: string, target: string | null, deed: ObsessionDeed, dialogue: string, durationMinutes: number) {
+    return { action, target, reasoning: deed.why || 'So that the voice will return', dialogue, emotionalState: 'determined', durationMinutes }
+  }
+
+  private finish(deed: ObsessionDeed, status: 'done' | 'failed', outcome: string): void {
+    deed.status = status
+    deed.outcome = outcome
+  }
+
+  private remember(o: VoiceObsession, answered: boolean): void {
+    o.history = [...o.history, { minute: this.deps.getAbsoluteMinute(), conviction: o.conviction, tried: this.tried(o), answered }].slice(-6)
+  }
+
+  private tried(o: VoiceObsession): string[] {
+    return o.deeds.filter((d) => d.status !== 'waiting').map((d) => `${d.action}${d.target ? ` ${d.target}` : ''} (${d.outcome})`)
+  }
+
+  private flock(leader: Agent): Agent[] {
+    return this.deps.getAgents().filter((a) => a.state.alive && a.state.id !== leader.state.id && a.state.cult?.id === leader.state.cult?.id)
+  }
+
+  private note(agent: Agent, outcome: string, description: string) {
+    const event = this.deps.eventBus.emit({
+      type: 'obsession',
+      agentId: agent.state.id,
+      actionType: ActionType.PRAY,
+      outcome,
+      description,
+      causationIds: [],
+      worldStateDelta: {},
+      observers: [agent.state.id],
+    })
+    agent.addRecentMemory(event)
+    return event
+  }
+}

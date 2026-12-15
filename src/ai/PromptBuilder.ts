@@ -2,6 +2,7 @@ import { Agent, JobSchemeAffordance } from '@/agent/Agent'
 import { MADNESS_TABLE } from '@/agent/systems/MadnessSystem'
 import { pronounsOf } from '@/utils/Gender'
 import { AgentState, DailySchedule, DecisionTrigger, SimulationEvent, RelationshipType, StoryMomentKind, Job } from '@/types'
+import { obsessionLines } from '@/utils/Obsession'
 
 interface LastActionInfo {
   action: string
@@ -36,6 +37,8 @@ const KEY_MOMENT_LABELS: Record<StoryMomentKind, string> = {
   land_corrupted: "the moment the village's own ground first bears witness to what has been summoned or worshipped in secret -- a well gone brackish, a field's crop blackening in a single night, a fog that does not lift -- write this as the land itself keeping quiet, physical account of a sin no villager has yet confessed, noticed first by ordinary people going about ordinary chores who have no language for what they are seeing",
   eldritch_blight: "the first patch of ground in the village's history to stop being ordinary ground entirely -- not a passing taint that might yet lift, but grass or water that has sat too long beneath a shrine's rites or a bound thing's presence and has now crossed over into something that will never again be simply grass or water, no matter what becomes of whatever corrupted it; write this as a permanent, geological fact settling into the village's landscape, the way a plague pit or a cursed grove enters local memory forever",
   forbidden_relic_created: "an investigator setting their own findings down in ink and leaving them behind as a physical relic -- and, in this telling, the findings themselves brushing against something that was never meant to be written; write this as the quiet horror of committing a dangerous truth to a page that will outlast its author, an object now left in the world for any other soul to stumble on and read, unknowing, what it cost the writer to learn",
+  cult_obsession: 'a secret leader who once heard their god and, in the long silence after, has persuaded themselves of what must be done to hear it again; write the longing and the terrible or tender logic of it',
+  relic_blessed: 'a villager\'s mad scrawlings that a god has now touched, so that what was only raving has become something that works on whoever reads it; write the moment the page changes and what it may set loose',
   deity_relic_created: "not a mortal's confession but a deity's own hand reaching down to leave something behind -- a relic manifested directly onto the earth by divine will, its words never filtered through a frightened human author; write this as an act of the numinous intruding physically on the ordinary village, an object that did not exist a moment ago and now simply is, waiting for whichever unlucky soul finds it first",
   alderman_named: "a village assembly voting, unanimously and without a single dissent, to grant one of its own binding authority over every future court verdict and assembly question -- and the unspoken irony that the one now entrusted with that office secretly leads a cult the villagers who just elevated him know nothing about; write this as a quiet civic ceremony curdling into dramatic irony, the crowd's trust misplaced in a way only the chronicle's reader can see",
   investigator_called: "an Investigator arriving from beyond the village's borders, drawn by word of a death toll grown too high to ignore -- write this as the moment a stranger in a rain-dark trench coat steps off the evening coach into a 1920s New England village that has already lost too many of its own, an outsider with a notebook, a revolver and a lantern come to answer what the villagers could not explain or contain themselves",
@@ -283,7 +286,7 @@ Your hunger: ${state.needs.hunger.toFixed(0)}/100 (0 is full, 100 is starving)
 Your energy: ${state.needs.energy.toFixed(0)}/100
 Your social need: ${state.needs.social.toFixed(0)}/100
 Your current emotional state: ${state.emotionalState}
-${this.mythosLine(state)}${this.lifeLine(state, agent)}${agent.isInsane() ? `${this.madnessLine(state)}
+${this.mythosLine(state)}${obsessionLines(state, allAgents.map((a) => a.state))}${this.lifeLine(state, agent)}${agent.isInsane() ? `${this.madnessLine(state)}
 INSANITY: You are insane (severe low sanity or permanent insanity). Your thoughts are fractured, panicked, erratic, or obsessive. Your schedule must reflect this mental instability. You should NOT plan routine tasks like working, eating, or sleeping normally. Instead, schedule actions that reflect your madness, such as wandering, praying/preaching obsessively, ranting, talking to yourself, or idling in confusion. Self-destruction/suicide (attacking yourself) is a potential, though rare, outcome you might contemplate.` : `NIGHTTIME SLEEP: Nighttime is between 20:00 and 06:00. Unless you are insane, you MUST prioritize and schedule a continuous block of at least 5-6 hours (300-360 minutes) of sleep (action "sleep") at your home (${homeName}) during these hours (e.g. from 23:00 to 05:00, or 00:00 to 06:00). Do not plan secular work or active chores during late night hours.`}
 ${this.formatSanity(state)}
 ${this.identityLine(state)}
@@ -457,7 +460,7 @@ Your spiritual beliefs:
 - Faith: ${state.beliefSystem.faith.toFixed(0)}/100
 - Deities: ${state.beliefSystem.deities.length > 0 ? state.beliefSystem.deities.map((deity) => `${deity.name} (${deity.confidence.toFixed(0)}% confidence, ${deity.revelationCount} attributed messages)`).join('; ') : 'none'}
 - Treat claimed divine origins according to your own faith and rumour stance. Do not assume divine attribution proves the factual claim.
-${this.mythosLine(state)}${this.lifeLine(state, agent)}${agent.isInsane() ? `${this.madnessLine(state)}
+${this.mythosLine(state)}${obsessionLines(state, allAgents.map((a) => a.state))}${this.lifeLine(state, agent)}${agent.isInsane() ? `${this.madnessLine(state)}
 - INSANITY: You are insane (severe low sanity or permanent insanity). Respond in an unstable, panicked, obsessive, fearful, or erratic manner. Your mind rejects normal needs, so you cannot successfully rest, sleep, or eat. You may wander, rant/talk to others, or perform chaotic actions. Self-destruction/suicide (attacking yourself) is a potential, though rare, outcome you might contemplate.` : this.formatExistentialSchedule(state)}
 ${this.formatSanity(state)}
 ${state.wealth >= 10 ? `- Bribery: with at least 10 wealth, you may use bribe with the exact name of any other living villager to offer them coin in exchange for a personal favor. They may refuse. This does not buy a vote outright, but a villager who accepts your gift may feel obliged to support you later, including in a village assembly vote.` : ''}

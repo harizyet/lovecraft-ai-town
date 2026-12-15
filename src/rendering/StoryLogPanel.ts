@@ -46,6 +46,12 @@ export class StoryLogPanel {
     this.list = this.container.querySelector<HTMLDivElement>('#story-log-list')!
     this.container.querySelector<HTMLButtonElement>('#story-log-close')!.addEventListener('click', () => this.hide())
     window.addEventListener('debug-toggle-story-log', () => this.toggle())
+    window.addEventListener('show-story', (event) => {
+      const { id, paper } = (event as CustomEvent<{ id: string; paper: boolean }>).detail
+      if (paper) return
+      this.show()
+      this.list.querySelector(`[data-moment="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' })
+    })
     this.list.addEventListener('click', (event) => {
       const button = (event.target as HTMLElement).closest<HTMLElement>('[data-retry-picture]')
       if (button?.dataset.retryPicture) window.dispatchEvent(new CustomEvent('debug-retry-illustration', { detail: { id: button.dataset.retryPicture } }))
@@ -88,7 +94,7 @@ export class StoryLogPanel {
 
     this.list.innerHTML = readyMoments.length
       ? readyMoments.map((moment) => `
-        <div style="padding:10px 0;border-bottom:1px solid #2a3222;">
+        <div data-moment="${this.escapeHtml(moment.id)}" style="padding:10px 0;border-bottom:1px solid #2a3222;">
           <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:1px;">
             <span style="color:#c9c19a;font-weight:bold;font-style:italic;">${this.escapeHtml(moment.headline || moment.title)}</span>
             <span style="color:#6f7a5f;font-size:10px;font-family:'Consolas','Monaco',monospace;white-space:nowrap;">minute ${moment.createdAtMinute}</span>
