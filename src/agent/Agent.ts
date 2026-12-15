@@ -338,6 +338,8 @@ export class Agent {
     if (!this.state.alive) return false
 
     const destination = this.resolveUnoccupiedDestination(Math.floor(targetX), Math.floor(targetY))
+    // while the Entity is loose nobody goes indoors, however much they would like to
+    this.pathfinder.outdoorsOnly = Boolean(this.state.demon) || this.simManager.getAgentsArray().some((a) => a.alive && a.demon)
     const path = this.pathfinder.findPath(
       { x: Math.round(this.state.position.x), y: Math.round(this.state.position.y) },
       destination

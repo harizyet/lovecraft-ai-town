@@ -13,6 +13,7 @@ import {
 import { PropheticInterpretation, PropheticTask } from '@/ai/AIProvider'
 import { SystemDeps } from './SystemDeps'
 import { obsessionLines } from '@/utils/Obsession'
+import { doorOf, isClosedBuilding } from '@/utils/AStarPathfinder'
 import { llmLog, VILLAGE } from '@/monitor/llmLog'
 
 export interface ReligionState {
@@ -210,6 +211,7 @@ export class ReligionSystem {
     this.deps.llmRequestStatuses.set(demon.state.id, 'idle')
     this.state.demonSummonCredits--
     this.deps.saturateMapCorruption()
+    const ejected = this.ejectFromBuildings(demon)
 
     const witnesses = this.deps.getAgents().filter((witness) =>
       witness.state.alive &&
@@ -227,6 +229,7 @@ export class ReligionSystem {
       worldStateDelta: {
         demonId: demon.state.id,
         remainingDemonSummonCredits: this.state.demonSummonCredits,
+        ejectedIds: ejected,
         witnessIds: witnesses.map((witness) => witness.state.id),
       },
       observers: witnesses.map((witness) => witness.state.id),
@@ -243,6 +246,86 @@ export class ReligionSystem {
     for (const witness of witnesses) this.deps.afflictMadness(witness, demon, `saw ${demon.state.name} manifest`, [event.id])
     const result = this.commandDemon(demon.state.id, prompt)
     return { success: result.success, message: `${demon.state.name} was created. ${result.message}`, demonId: demon.state.id }
+  }
+
+  // The Entity cannot enter a building, and the moment it appears everyone indoors is driven out onto
+  // the doorstep. Returns the ids of those put out.
+  private ejectFromBuildings(demon: Agent): string[] {
+    const world = this.deps.world
+    const taken = new Set<string>()
+    const out: string[] = []
+    // the Entity itself, if it was conjured indoors, is put out first
+    const own = this.buildingAt(demon)
+    if (own) {
+      const spot = this.spotOutside(own, taken)
+      if (spot) {
+        taken.add(`${spot.x},${spot.y}`)
+        demon.state.position.x = spot.x
+        demon.state.position.y = spot.y
+        demon.state.path = []
+        demon.state.pathIndex = 0
+      }
+    }
+    for (const agent of this.deps.getAgents()) {
+      if (!agent.state.alive || agent.state.demon) continue
+      const building = this.buildingAt(agent)
+      if (!building) {
+        // someone still on their way indoors turns back where they are
+        const end = agent.state.path[agent.state.path.length - 1]
+        const t = end && this.deps.world.getTile(Math.round(end.x), Math.round(end.y))
+        const b = t && t.buildingId ? this.deps.world.buildings.get(t.buildingId) : undefined
+        if (b && isClosedBuilding(b)) { agent.state.path = []; agent.state.pathIndex = 0; this.deps.activeBlocks.delete(agent.state.id) }
+        continue
+      }
+      const spot = this.spotOutside(building, taken)
+      if (!spot) continue
+      taken.add(`${spot.x},${spot.y}`)
+      agent.closeActiveConversation()
+      this.deps.activeBlocks.delete(agent.state.id)
+      this.deps.decisionQueue.delete(agent.state.id)
+      agent.state.position.x = spot.x
+      agent.state.position.y = spot.y
+      agent.state.path = []
+      agent.state.pathIndex = 0
+      agent.state.currentBuilding = undefined
+      agent.state.emotionalState = EmotionalState.AFRAID
+      out.push(agent.state.id)
+      this.deps.eventBus.emit({
+        type: 'leave_building',
+        agentId: agent.state.id,
+        actionType: ActionType.MOVE,
+        outcome: 'ejected',
+        description: `${agent.state.name} was driven out of ${building.name} as ${demon.state.name} appeared.`,
+        causationIds: [],
+        worldStateDelta: { currentBuilding: null, demonId: demon.state.id },
+        observers: [],
+      })
+    }
+    return out
+  }
+
+  // The closed building a villager is standing in, if any.
+  private buildingAt(agent: Agent): ReturnType<typeof this.deps.world.buildings.get> {
+    const world = this.deps.world
+    const tile = world.getTile(Math.round(agent.state.position.x), Math.round(agent.state.position.y))
+    const building = tile?.buildingId ? world.buildings.get(tile.buildingId) : undefined
+    return building && isClosedBuilding(building) ? building : undefined
+  }
+
+  // The doorstep first, then the nearest open ground around it.
+  private spotOutside(building: NonNullable<ReturnType<typeof this.buildingAt>>, taken: Set<string>): { x: number; y: number } | undefined {
+    const world = this.deps.world
+    const door = doorOf(building)
+    const free = (x: number, y: number): boolean => {
+      const t = world.getTile(x, y)
+      return Boolean(t) && world.isWalkable(x, y) && !t!.buildingId && !taken.has(`${x},${y}`)
+    }
+    for (let r = 0; r <= 4; r++) {
+      for (let dy = 0; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) if (free(door.ax + dx, door.ay + dy)) return { x: door.ax + dx, y: door.ay + dy }
+      }
+    }
+    return undefined
   }
 
   public commandDemon(demonId: string | undefined, command: string): { success: boolean; message: string } {

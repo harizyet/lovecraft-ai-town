@@ -45,6 +45,9 @@ const SQRT2 = Math.SQRT2
 const ROAD_COST = 0.65
 
 export class AStarPathfinder {
+  // Set for the Entity, and for everyone while it walks the village: nobody can go into a building,
+  // though anyone already inside can still walk out.
+  public outdoorsOnly = false
   private W: number
   private H: number
 
@@ -76,6 +79,7 @@ export class AStarPathfinder {
     if (!this.world.isWalkable(ax, ay) || !this.world.isWalkable(bx, by)) return false
     const za = this.zoneAt(ax, ay)
     const zb = this.zoneAt(bx, by)
+    if (this.outdoorsOnly && zb && za !== zb) return false
     const diagonal = ax !== bx && ay !== by
     if (diagonal) {
       // no cutting corners: all four tiles around the move must be in the same zone and open
@@ -108,6 +112,8 @@ export class AStarPathfinder {
     const ey = end.y
     if (!this.world.getTile(sx, sy) || !this.world.getTile(ex, ey)) return []
     if (!this.world.isWalkable(ex, ey)) return []
+    // no route into a closed building: say so now rather than searching the whole map for one
+    if (this.outdoorsOnly && this.zoneAt(ex, ey) && this.zoneAt(sx, sy) !== this.zoneAt(ex, ey)) return []
     if (sx === ex && sy === ey) return [{ x: sx, y: sy }]
 
     const idx = (x: number, y: number): number => y * W + x
