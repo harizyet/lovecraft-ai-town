@@ -303,7 +303,7 @@ export class WorldInteraction {
     }
   }
 
-  private destroyBuilding(
+  public destroyBuilding(
     agent: Agent,
     building: import('@/types').Building
   ): void {

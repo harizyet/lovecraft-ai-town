@@ -443,6 +443,7 @@ export class ScheduleSystem {
       }
       const movementFinished =
         active.action.action === 'move' &&
+        !(active.demonRetryAt !== undefined && now < active.demonRetryAt) &&
         (agent.state.path.length === 0 || agent.state.pathIndex >= agent.state.path.length)
       const stillTravellingHome =
         active.action.action === 'sleep' &&
@@ -510,7 +511,15 @@ export class ScheduleSystem {
             durationMinutes: agent.distanceTo(target.state) <= 4 ? 10 : 60,
           })
           const pursuit = this.state.activeBlocks.get(agentId)
-          if (pursuit?.action.action === 'move') pursuit.demonAttackTargetId = target.state.id
+          if (pursuit?.action.action === 'move') {
+            pursuit.demonAttackTargetId = target.state.id
+            // no route (the quarry is walled in, cut off by the corruption, or indoors): don't
+            // restart the pursuit every tick, wait and look again later
+            if (agent.state.path.length === 0 && agent.distanceTo(target.state) > 4) {
+              pursuit.demonRetryAt = now + 30
+              pursuit.endsAt = now + 30
+            }
+          }
           continue
         }
       }

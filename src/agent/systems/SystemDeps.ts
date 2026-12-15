@@ -51,6 +51,8 @@ export type ActiveBlockEntry = {
   religiousFervour?: boolean
   propheticTask?: PropheticTask
   demonAttackTargetId?: string
+  // the Entity found no route to its quarry: hold until this minute, then look again
+  demonRetryAt?: number
   summonLeaderId?: string
   summonSite?: { x: number; y: number }
   summonedMemberIds?: string[]

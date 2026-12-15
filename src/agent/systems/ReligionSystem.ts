@@ -304,6 +304,43 @@ export class ReligionSystem {
     return out
   }
 
+  // The Entity walks through buildings and tears them down. Whoever is inside is thrown out onto the
+  // doorstep, then the building is gone. Called every tick while it lives.
+  public crushBuildingsUnder(): void {
+    const demon = this.deps.getAgents().find((a) => a.state.alive && a.state.demon)
+    if (!demon) return
+    const building = this.buildingAt(demon)
+    if (!building) return
+    const taken = new Set<string>()
+    for (const agent of this.deps.getAgents()) {
+      if (!agent.state.alive || agent.state.demon || this.buildingAt(agent)?.id !== building.id) continue
+      const spot = this.spotOutside(building, taken)
+      if (spot) {
+        taken.add(`${spot.x},${spot.y}`)
+        agent.state.position.x = spot.x
+        agent.state.position.y = spot.y
+      }
+      agent.closeActiveConversation()
+      this.deps.activeBlocks.delete(agent.state.id)
+      this.deps.decisionQueue.delete(agent.state.id)
+      agent.state.path = []
+      agent.state.pathIndex = 0
+      agent.state.currentBuilding = undefined
+      agent.state.emotionalState = EmotionalState.AFRAID
+      this.deps.eventBus.emit({
+        type: 'leave_building',
+        agentId: agent.state.id,
+        actionType: ActionType.MOVE,
+        outcome: 'ejected',
+        description: `${agent.state.name} fled as ${demon.state.name} tore through ${building.name}.`,
+        causationIds: [],
+        worldStateDelta: { currentBuilding: null, demonId: demon.state.id },
+        observers: [],
+      })
+    }
+    this.deps.worldInteraction.destroyBuilding(demon, building)
+  }
+
   // The closed building a villager is standing in, if any.
   private buildingAt(agent: Agent): ReturnType<typeof this.deps.world.buildings.get> {
     const world = this.deps.world
@@ -368,7 +405,17 @@ export class ReligionSystem {
     if (active && attackCommand && target && action.action === 'move') {
       active.demonAttackTargetId = target.state.id
     }
-    return { success: true, message: `${demon.state.name} accepted the command: “${prompt}”` }
+    const noRoute = action.action === 'move' && target && demon.state.path.length === 0 && demon.distanceTo(target.state) > 4
+    if (active && noRoute) {
+      active.demonRetryAt = this.deps.getAbsoluteMinute() + 30
+      active.endsAt = active.demonRetryAt
+    }
+    return {
+      success: true,
+      message: noRoute
+        ? `${demon.state.name} accepted the command, but can find no way to ${target!.state.name} — it will keep looking.`
+        : `${demon.state.name} accepted the command: “${prompt}”`,
+    }
   }
 
   // What actually happened (the mechanical effect) and what a given
