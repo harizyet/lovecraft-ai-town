@@ -1,5 +1,5 @@
 import { Agent } from '@/agent/Agent'
-import { ActionType, AgentAction } from '@/types'
+import { ActionType, AgentAction, AgentState, RelationshipType, EmotionalState } from '@/types'
 import { SystemDeps } from './SystemDeps'
 import { llmLog } from '@/monitor/llmLog'
 
@@ -22,8 +22,76 @@ export function createSocialState(): SocialState {
   }
 }
 
+const cultOf = (s: AgentState): string | undefined => (s.cult && !s.cult.id.startsWith('cult_christian_') ? s.cult.id : undefined)
+
+const low = (s: AgentState): boolean => s.voiceObsession?.mood === 'despairing' || s.madness?.kind === 'despair' ||
+  s.existentialState?.reaction === 'nihilism' || s.emotionalState === EmotionalState.GRIEVING
+
+// What wears on how `a` feels about `b`: the chance each hour of losing a point, and how far it can go.
+function strains(a: AgentState, b: AgentState): { why: string; chance: number; floor: number }[] {
+  const out: { why: string; chance: number; floor: number }[] = []
+  const mine = cultOf(a)
+  const theirs = cultOf(b)
+  if (mine !== theirs) {
+    const opposed = (mine && theirs) || (mine && b.antiCultGroup?.opposedCultId === mine) || (theirs && a.antiCultGroup?.opposedCultId === theirs)
+    // an unshared secret alone only cools things
+    out.push(opposed ? { why: 'divided loyalty', chance: 0.4, floor: 10 } : { why: 'a secret that is not shared', chance: 0.15, floor: 30 })
+  }
+  if (low(a) || low(b)) out.push({ why: 'a heavy melancholy', chance: 0.3, floor: 20 })
+  if (a.politicalCamp && b.politicalCamp && a.politicalCamp.id !== b.politicalCamp.id) out.push({ why: 'politics', chance: 0.12, floor: 35 })
+  return out
+}
+
 export class SocialSystem {
   constructor(private deps: SystemDeps, public readonly state: SocialState) {}
+
+  private strainedHour = -1
+
+  // Ties wear: under low spirits, a cult that stands between two people, and politics. A point at a time, on
+  // game hours, and each cause only so far: politics cools a friendship but makes no enemies.
+  public strainRelationships(): void {
+    const hour = Math.floor(this.deps.getAbsoluteMinute() / 60)
+    if (hour === this.strainedHour) return
+    this.strainedHour = hour
+    const folk = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon && !a.state.outsider && !a.state.exiled)
+    const byId = new Map(folk.map((a) => [a.state.id, a]))
+    for (const agent of folk) {
+      for (const tie of agent.state.relationships) {
+        const other = byId.get(tie.agentId)
+        if (!other || other === agent) continue
+        const before = tie.strength
+        // those closest hold on longer
+        const close = agent.state.marriedTo === other.state.id || agent.state.lover?.partnerId === other.state.id
+        const causes = strains(agent.state, other.state)
+        for (const { chance, floor } of causes) {
+          if (tie.strength > floor && Math.random() < (close ? chance / 2 : chance)) tie.strength--
+        }
+        if (tie.strength === before) continue
+        const lost = tie.type === RelationshipType.FRIEND && tie.strength < 50
+        const soured = tie.type !== RelationshipType.ENEMY && tie.strength < 30
+        if (lost) tie.type = RelationshipType.NEUTRAL
+        if (soured) tie.type = RelationshipType.ENEMY
+        if (lost || soured) this.noteEstrangement(agent, other, soured, causes[0].why)
+      }
+    }
+  }
+
+  private noteEstrangement(agent: Agent, other: Agent, soured: boolean, why: string): void {
+    const event = this.deps.eventBus.emit({
+      type: 'estrangement',
+      agentId: agent.state.id,
+      targetId: other.state.id,
+      actionType: ActionType.TALK,
+      outcome: soured ? 'enemy' : 'drifted',
+      description: soured
+        ? `${agent.state.name} has turned against ${other.state.name}: ${why} has come between them.`
+        : `${agent.state.name} no longer counts ${other.state.name} a friend: ${why} has come between them.`,
+      causationIds: [],
+      worldStateDelta: {},
+      observers: [agent.state.id],
+    })
+    agent.addRecentMemory(event)
+  }
 
   public suppressEncounters(agentIds: string[], minutes: number): void {
     const until = this.deps.getAbsoluteMinute() + minutes
