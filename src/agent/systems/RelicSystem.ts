@@ -1,3 +1,4 @@
+import { sanityLog } from '@/monitor/sanityLog'
 import type { SimulationEvent } from '@/types'
 import { isCultist, isPotent } from '@/utils/Obsession'
 import { Agent } from '@/agent/Agent'
@@ -255,7 +256,7 @@ export class RelicSystem {
     const roll = 1 + Math.floor(Math.random() * 100)
     const held = roll <= target
     const loss = held ? 1 : 2 + Math.floor(Math.random() * 4)
-    agent.state.sanity = Math.max(0, Math.round(agent.state.sanity - loss))
+    sanityLog.set(agent.state, Math.max(0, Math.round(agent.state.sanity - loss)), 'relic', `Looked into "${relic.title}"`)
     const event = this.deps.eventBus.emit({
       type: 'sanity_check',
       agentId: agent.state.id,
@@ -277,7 +278,7 @@ export class RelicSystem {
     const roll = 1 + Math.floor(Math.random() * 100)
     const held = roll <= target
     const loss = held ? 1 + Math.floor(Math.random() * 3) : 6 + Math.floor(Math.random() * 10) + (forbidden ? 4 : 0)
-    agent.state.sanity = Math.max(0, Math.round(agent.state.sanity - loss))
+    sanityLog.set(agent.state, Math.max(0, Math.round(agent.state.sanity - loss)), 'relic', `Handled "${relic.title}"`)
     if (!held) agent.state.emotionalState = EmotionalState.AFRAID
     const event = this.deps.eventBus.emit({
       type: 'sanity_check',

@@ -1,3 +1,4 @@
+import { sanityLog } from '@/monitor/sanityLog'
 import { isCultist } from '@/utils/Obsession'
 import { rollAncestry, rollOrientation, rollAttitudes } from '@/utils/Society'
 import { worldConditions, MS_PER_GAME_HOUR } from './WorldConditions'
@@ -276,7 +277,7 @@ export class Agent {
         this.state.health = Math.max(Math.min(this.state.health, 5), this.state.health - (deltaMs / MS_PER_GAME_HOUR) * worldConditions.drainPerHour)
       }
       if (worldConditions.sanityDrainPerHour > 0 && !this.state.permanentInsanity) {
-        this.state.sanity = Math.max(Math.min(this.state.sanity, 25), this.state.sanity - (deltaMs / MS_PER_GAME_HOUR) * worldConditions.sanityDrainPerHour)
+        sanityLog.set(this.state, Math.max(Math.min(this.state.sanity, 25), this.state.sanity - (deltaMs / MS_PER_GAME_HOUR) * worldConditions.sanityDrainPerHour), 'hardship', 'The trouble gripping the village wears at them')
       }
     }
     this.state.needs.social = Math.max(
@@ -501,7 +502,7 @@ export class Agent {
     )
     if (quality >= 1) this.heal(deltaMs * 0.000005)
     else if (!this.state.permanentInsanity) {
-      this.state.sanity = Math.max(Math.min(this.state.sanity, 25), this.state.sanity - (deltaMs / MS_PER_GAME_HOUR) * 0.8)
+      sanityLog.set(this.state, Math.max(Math.min(this.state.sanity, 25), this.state.sanity - (deltaMs / MS_PER_GAME_HOUR) * 0.8), 'hardship', 'A broken night, sleeping rough')
     }
     this.state.emotionalState = this.state.needs.energy >= 90
       ? EmotionalState.NEUTRAL

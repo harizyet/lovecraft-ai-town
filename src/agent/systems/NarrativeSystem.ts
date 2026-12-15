@@ -1,3 +1,4 @@
+import { sanityLog } from '@/monitor/sanityLog'
 import { Agent } from '@/agent/Agent'
 import { ActionType, CampStance, PolicyProposal, PolicySession, RelationshipType } from '@/types'
 import { NarrativeText } from '@/ai/AIProvider'
@@ -602,7 +603,7 @@ export class NarrativeSystem {
       if (i.wealth) a.state.wealth = Math.max(0, Math.min(100, a.state.wealth + i.wealth))
       if (i.hunger) a.state.needs.hunger = Math.max(0, Math.min(100, a.state.needs.hunger + i.hunger))
       if (i.social) a.state.needs.social = Math.max(0, Math.min(100, a.state.needs.social + i.social))
-      if (i.sanity && !a.state.permanentInsanity) a.state.sanity = Math.max(25, Math.min(100, a.state.sanity + i.sanity))
+      if (i.sanity && !a.state.permanentInsanity) sanityLog.set(a.state, Math.max(25, Math.min(100, a.state.sanity + i.sanity)), 'world', i.sanity > 0 ? 'Heartened by how the village answered its trouble' : 'Shaken by how the village answered its trouble')
     }
   }
 

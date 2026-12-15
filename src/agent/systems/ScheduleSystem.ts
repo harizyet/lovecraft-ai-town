@@ -1,3 +1,4 @@
+import { sanityLog } from '@/monitor/sanityLog'
 import { Agent } from '@/agent/Agent'
 import { ActionType, AgentAction, Building, BuildingType, DailySchedule, EmotionalState, ScheduleBlock } from '@/types'
 import { PropheticTask } from '@/ai/AIProvider'
@@ -988,7 +989,7 @@ export class ScheduleSystem {
 
     const flavor = SPONTANEOUS_NIGHTMARE_FLAVORS[Math.floor(Math.random() * SPONTANEOUS_NIGHTMARE_FLAVORS.length)]
     const previousSanity = agent.state.sanity
-    agent.state.sanity = Math.max(0, previousSanity - (3 + Math.round(Math.random() * 7)))
+    sanityLog.set(agent.state, Math.max(0, previousSanity - (3 + Math.round(Math.random() * 7))), 'nightmare', 'A nightmare out of the tainted land')
     agent.state.emotionalState = EmotionalState.AFRAID
     agent.state.lastReasoning = `I dreamed of ${flavor}. I woke shaking, and I do not know why it felt so real.`
     agent.state.dream = {

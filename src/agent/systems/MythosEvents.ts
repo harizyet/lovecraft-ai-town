@@ -1,3 +1,4 @@
+import { sanityLog } from '@/monitor/sanityLog'
 import { Agent } from '@/agent/Agent'
 import { ActionType, ALL_JOBS, BuildingType, RelationshipType, TileType, WeatherCondition } from '@/types'
 import type { NarrativeEvent } from './NarrativeSystem'
@@ -243,7 +244,7 @@ export class MythosEvents {
         if (fate === 'futile') this.emit('answer_futile', 'The vigil was kept, the whole village asleep in the church side by side, and every one of them dreamed it again.')
         else if (e.data?.louder) {
           this.emit('answer_backfired', 'Together in one room, the dreamers dreamed louder. Several woke screaming the same word, and none will say what it was.')
-          for (const a of this.living()) if (!a.state.permanentInsanity) a.state.sanity = Math.max(25, a.state.sanity - 6)
+          for (const a of this.living()) if (!a.state.permanentInsanity) sanityLog.set(a.state, Math.max(25, a.state.sanity - 6), 'world', 'The shared dream grew louder in the church')
         }
         break
       case 'the_stranger': {
@@ -343,7 +344,7 @@ export class MythosEvents {
     switch (e.kind) {
       case 'shared_dreams':
         if (e.data?.vigil) {
-          for (const a of this.living()) if (!a.state.permanentInsanity) a.state.sanity = Math.min(100, a.state.sanity + 8)
+          for (const a of this.living()) if (!a.state.permanentInsanity) sanityLog.set(a.state, Math.min(100, a.state.sanity + 8), 'world', 'The dreaming stopped and they slept')
           this.emit('dream_ends', 'The dreaming stops. The village slept, for once, until morning.')
         } else this.convertDreamers(e.data?.louder ? 0.6 : 0.4)
         break
@@ -373,7 +374,7 @@ export class MythosEvents {
       if (a.state.cult || a.state.permanentInsanity) continue
       const haunted = a.state.sanity < 65 || e.outcome === 'rejected'
       a.state.dream = { plantedBy: 'spontaneous', deityName: SLEEPER, biasText: DREAM_TEXT, isNightmare: haunted, plantedAtMinute: this.deps.getAbsoluteMinute() }
-      a.state.sanity = Math.max(25, a.state.sanity - 3)
+      sanityLog.set(a.state, Math.max(25, a.state.sanity - 3), 'nightmare', 'The same dream as their neighbours')
       a.state.lastReasoning = `I dreamed of ${DREAM_TEXT} I woke knowing the others had dreamed it too.`
       count++
     }
@@ -470,7 +471,7 @@ export class MythosEvents {
     a.state.warpCount = (a.state.warpCount ?? 0) + 1
     a.state.needs.hunger = Math.min(100, a.state.needs.hunger + 12)
     a.state.needs.energy = Math.max(0, a.state.needs.energy - 12)
-    a.state.sanity = Math.max(25, a.state.sanity - 3)
+    sanityLog.set(a.state, Math.max(25, a.state.sanity - 3), 'world', 'Found themselves somewhere they had not walked to')
     this.emit('gate_displacement', `${a.state.name} was somewhere else a moment ago. Now they are standing in a place they did not walk to, hours older, with no memory of the road.`, [a])
   }
 
@@ -486,7 +487,7 @@ export class MythosEvents {
     for (const a of this.living()) {
       if (Math.hypot(a.state.position.x - site.x, a.state.position.y - site.y) > radius + 1) continue
       a.state.health = Math.max(1, a.state.health - 3)
-      a.state.sanity = Math.max(25, a.state.sanity - 2)
+      sanityLog.set(a.state, Math.max(25, a.state.sanity - 2), 'world', 'Lingered near the colour from the sky')
       a.state.needs.energy = Math.max(0, a.state.needs.energy - 4)
     }
   }
@@ -537,7 +538,7 @@ export class MythosEvents {
     s.personality.friendliness = d.originalPersonality.friendliness
     s.relationships = d.originalRelationships
     s.displaced = undefined
-    s.sanity = Math.max(25, s.sanity - 5)
+    sanityLog.set(s, Math.max(25, s.sanity - 5), 'world', 'Came back to themselves with time missing')
     s.memory.recent = []
     const logged = this.emit('wrong_mind_ends', `${s.name} is themselves again, and remembers nothing of the days between, only a dream of vast halls and endless books.`, [victim])
     this.deps.story.queueStoryMoment('world_event', 'The Mind Returned', `${s.name} spent days as someone else entirely, then woke as themselves with the days gone from them, only a dream of vast halls full of books.`, s.id, logged.id)

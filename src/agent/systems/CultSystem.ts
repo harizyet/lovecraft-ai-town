@@ -1,3 +1,4 @@
+import { sanityLog } from '@/monitor/sanityLog'
 import { Agent, JOB_AFFORDANCES } from '@/agent/Agent'
 import {
   ActionType,
@@ -1348,11 +1349,11 @@ export class CultSystem {
     switch (action.action) {
       case 'pray':
         agent.state.beliefSystem.faith = Math.min(100, agent.state.beliefSystem.faith + 8)
-        agent.state.sanity = Math.min(100, agent.state.sanity + 6)
+        sanityLog.set(agent.state, Math.min(100, agent.state.sanity + 6), 'rite', `Led a prayer of ${cult.name}`)
         agent.state.needs.energy = Math.max(0, agent.state.needs.energy - 4)
         for (const member of this.deps.getAgents().filter((candidate) => candidate.state.alive && candidate.state.cult?.id === cult.id)) {
           member.state.beliefSystem.faith = Math.min(100, member.state.beliefSystem.faith + 2)
-          member.state.sanity = Math.min(100, member.state.sanity + 2)
+          sanityLog.set(member.state, Math.min(100, member.state.sanity + 2), 'rite', `Shared in a prayer of ${cult.name}`)
         }
         description = `${agent.state.name} led ${cult.name} in prayer, strengthening its members' faith and calming their minds.`
         break

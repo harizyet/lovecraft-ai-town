@@ -1,3 +1,4 @@
+import { sanityLog } from '@/monitor/sanityLog'
 import { isCultist } from '@/utils/Obsession'
 import { Agent } from '@/agent/Agent'
 import { ActionType, BuildingType, EmotionalState } from '@/types'
@@ -81,12 +82,12 @@ export class MadnessSystem {
     if (!s.alive || s.demon || s.madness) return null
     // what would break another only binds a cultist closer
     if (isCultist(s)) {
-      s.sanity = 0
+      sanityLog.set(s, 0, 'entity', `${how}, and it only bound them closer`)
       return null
     }
     const entry = this.roll()
     const minute = this.deps.getAbsoluteMinute()
-    s.sanity = 0
+    sanityLog.set(s, 0, 'entity', `${how}: ${entry.label.toLowerCase()}`)
     s.permanentInsanity = {
       causedAtMinute: minute,
       source: 'demon_manifestation',

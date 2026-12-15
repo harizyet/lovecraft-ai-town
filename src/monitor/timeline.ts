@@ -11,6 +11,7 @@ export interface Point {
   thread: string
   text: string
   type: string
+  who?: string[] // villagers it concerns
   cause?: string // the point that led to this one
   from?: string // for the first step of a branch: the point of the branch it grew out of
 }
@@ -60,7 +61,7 @@ export class Timeline {
     thread.ended = ends ? t : undefined
     const from = this.threads.has(key) ? undefined : this.parent(event, kind, str, village, cause)
     this.threads.set(key, thread)
-    this.points.push({ id: event.id, t, thread: key, text: clip(event.description, 400), type: event.type, cause, from })
+    this.points.push({ id: event.id, t, thread: key, text: clip(event.description, 400), type: event.type, cause, from, who: [event.agentId, event.targetId].filter((x): x is string => Boolean(x)) })
 
     // a death also closes what the dead were living through alone
     const dead = event.type === 'attack' ? event.targetId : event.type === 'death' ? event.agentId : undefined
