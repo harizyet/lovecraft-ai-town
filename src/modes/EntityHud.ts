@@ -49,7 +49,7 @@ export class EntityHud {
           <div class="eh-row"><span>Manifestation</span><b data-k="entity">none</b></div>
         </div>
       </div>
-      <div class="eh-inv">
+      <div class="eh-inv" hidden>
         <div class="eh-row"><span data-k="invLabel">Investigator</span><b data-k="invValue">none yet</b></div>
         <div class="eh-bar eh-suspicion"><i data-k="invFill"></i></div>
         <div class="eh-note" data-k="invNote"></div>
@@ -118,6 +118,11 @@ export class EntityHud {
 
   // The suspicion bar: how much of a case the investigator has, and when they give up.
   private updateInvestigator(inv?: InvestigatorInfo): void {
+    // nothing to show until an investigator has come
+    const none = !inv || ('none' in inv && inv.arrivals === 0)
+    const section = this.root.querySelector<HTMLElement>('.eh-inv')
+    if (section) section.hidden = none
+    if (none) return
     let label = 'Investigator', value = 'none yet', pct = 0, note = '', danger = false
     if (inv && 'name' in inv) {
       label = inv.name
