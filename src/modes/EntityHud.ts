@@ -56,6 +56,7 @@ export class EntityHud {
       </div>
       <div class="eh-buttons">
         <button class="eh-tree" type="button">Upgrade tree</button>
+        <button class="eh-case casebook-btn" type="button">Casebook</button>
         <button class="eh-powers" type="button">Show powers</button>
       </div>`
     // First section of the top-centre controls panel, so it reflows with the other deity sections.
@@ -70,6 +71,7 @@ export class EntityHud {
     }
     this.root.querySelector('.eh-powers')?.addEventListener('click', () => this.openPowers())
     this.root.querySelector('.eh-tree')?.addEventListener('click', () => this.tree.open())
+    this.root.querySelector('.eh-case')?.addEventListener('click', () => window.dispatchEvent(new CustomEvent('open-casebook')))
   }
 
   // Opens the deity ability and entity summon sections in the sidebar.

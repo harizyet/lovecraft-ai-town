@@ -515,3 +515,35 @@ html.mobile #world-hud {
 #upgrade-tree .ut-unlocked .ut-cost { color: #8fcfb9; }
 #upgrade-tree .ut-locked, #upgrade-tree .ut-unaffordable { opacity: .55; }
 @media (max-width: 900px) { #upgrade-tree .ut-branches { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* The Casebook: the investigators' story (Cosmic Entity mode) */
+#casebook { position: fixed; inset: 0; z-index: 3500; display: flex; align-items: center; justify-content: center; background: rgba(8, 4, 8, .72); }
+#casebook[hidden] { display: none; }
+#casebook .cb-card { width: min(860px, 96vw); max-height: 92vh; overflow-y: auto; padding: 20px 24px 24px; background: var(--walnut); color: var(--paper); border: 1px solid #6b3b52; border-radius: 8px; font-family: var(--serif); }
+#casebook .cb-head { display: flex; align-items: baseline; }
+#casebook h2 { margin: 0; flex: 1; font-family: var(--display); font-weight: 400; font-size: 28px; color: #d9a6c4; }
+#casebook .cb-close { cursor: pointer; font-size: 26px; line-height: 1; color: var(--paper); background: transparent; border: 0; padding: 2px 8px; }
+#casebook .cb-sub { margin: 6px 0 12px; color: var(--paper-dim); font-size: 15px; }
+#casebook .cb-empty, #casebook .cb-none { font-style: italic; color: var(--paper-dim); margin: 4px 0; }
+#casebook .cb-case { margin-bottom: 16px; padding: 12px 14px; background: var(--walnut-2); border: 1px solid var(--brass-dim); border-radius: 6px; }
+#casebook .cb-case.cb-dead, #casebook .cb-case.cb-left { opacity: .8; }
+#casebook .cb-case header { display: flex; align-items: baseline; gap: 12px; }
+#casebook .cb-case h3 { margin: 0; flex: 1; font-family: var(--display); font-weight: 400; font-size: 21px; color: var(--brass-hi); }
+#casebook .cb-status { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--brass); }
+#casebook .cb-dead .cb-status { color: #ef9a9a; }
+#casebook .cb-meta { font-size: 13px; color: var(--paper-dim); margin: 2px 0 8px; }
+#casebook .cb-bar { height: 6px; background: #1a1218; border: 1px solid #4a2c3c; border-radius: 3px; overflow: hidden; }
+#casebook .cb-bar i { display: block; height: 100%; background: linear-gradient(90deg, #8a7a3a, #d9a441); }
+#casebook .cb-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 10px 0; }
+#casebook h4 { margin: 0 0 4px; font-family: var(--display); font-weight: 400; font-size: 15px; color: var(--brass); }
+#casebook .cb-row { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+#casebook .cb-row b { font-weight: 400; color: var(--paper-dim); }
+#casebook .cb-row.cb-convinced span { color: #ef9a9a; }
+#casebook .cb-asked { margin: 0; font-size: 14px; color: var(--paper-dim); }
+#casebook .cb-story { list-style: none; margin: 8px 0 0; padding: 0; border-left: 2px solid #4a2c3c; }
+#casebook .cb-story li { display: flex; flex-direction: column; gap: 1px; padding: 5px 0 5px 12px; font-size: 14px; line-height: 1.35; }
+#casebook .cb-story time { font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--brass); }
+#casebook .cb-k-threat span { color: #ef9a9a; } #casebook .cb-k-fire span { color: #ffb74d; } #casebook .cb-k-end span { font-style: italic; }
+@media (max-width: 700px) { #casebook .cb-grid { grid-template-columns: 1fr; } }
+/* the Casebook stays out of sight until the chronicle or the Gazette has reported an investigator's coming */
+body[data-casebook="locked"] .casebook-btn { display: none !important; }

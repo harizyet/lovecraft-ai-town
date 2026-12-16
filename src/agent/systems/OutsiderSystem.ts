@@ -27,6 +27,21 @@ export interface InvestigatorStatus {
   note?: string // the latest line in their notebook
 }
 
+export interface CaseFile {
+  id: string
+  name: string
+  role?: string
+  relation?: string
+  predecessorName?: string
+  status: 'investigating' | 'dead' | 'left'
+  arrivedMinute: number
+  suspicion: number
+  suspects: { name: string; level: number; convinced: boolean }[]
+  places: { name: string; confirmed: boolean }[]
+  asked: string[]
+  story: { minute: number; text: string; kind: string }[]
+}
+
 const DAY = 1440
 const STAY_DAYS = 3 // how long a first look lasts before, with nothing found, they leave
 const SUCCESSOR_ATTEMPTS = 3 // successors after the first investigator
@@ -167,6 +182,7 @@ export class OutsiderSystem {
       observers: witnesses.map((agent) => agent.state.id),
     })
     for (const witness of witnesses) witness.addRecentMemory(event)
+    if (kind === 'investigator') this.log(outsider, successor ? `${event.description} ${successor.backstory}` : event.description, 'arrival')
     if (!successor?.quietStory) this.deps.story.queueStoryMoment(
       successor ? 'investigator_successor' : kind === 'investigator' ? 'investigator_called' : 'examiner_called',
       outsider.state.name,
@@ -402,6 +418,7 @@ export class OutsiderSystem {
     for (const a of this.deps.getAgents()) {
       if (a.state.outsider?.kind !== 'investigator' || a.state.alive || a.state.exiled || this.state.handledDead.includes(a.state.id)) continue
       this.state.handledDead.push(a.state.id)
+      this.log(a, `${a.state.name} did not survive the village. The inquiry ends here.`, 'end')
       if (this.state.arrivals <= SUCCESSOR_ATTEMPTS && !this.state.dueSuccessor) {
         this.state.dueSuccessor = {
           dueMinute: now + 2 * DAY + Math.floor(Math.random() * DAY),
@@ -548,9 +565,38 @@ export class OutsiderSystem {
       causationIds: [], worldStateDelta: { suspicion: agent.state.investigatorPatrol?.suspicionLevel ?? 0 },
       observers: this.deps.getAgents().filter((a) => a.state.alive).map((a) => a.state.id),
     })
+    this.log(agent, event.description, 'end')
     for (const a of this.deps.getAgents()) if (a.state.alive) a.addRecentMemory(event)
     this.deps.story.queueStoryMoment('investigator_left', name, event.description, agent.state.id, event.id)
     return true
+  }
+
+  // Everything the player's casebook shows: each investigator who has come, how their inquiry stands, and its story.
+  getCasebook(): CaseFile[] {
+    const name = (id: string): string => this.deps.getAgents().find((a) => a.state.id === id)?.state.name ?? 'someone'
+    return this.deps.getAgents()
+      .filter((a) => a.state.outsider?.kind === 'investigator')
+      .sort((x, y) => (x.state.outsider!.enteredAtMinute - y.state.outsider!.enteredAtMinute))
+      .map((a) => {
+        const p = a.state.investigatorPatrol
+        const o = a.state.outsider!
+        const status: CaseFile['status'] = a.state.alive ? 'investigating' : a.state.exiled ? 'left' : 'dead'
+        const bname = (id: string): string | undefined => this.deps.world.buildings.get(id)?.name
+        return {
+          id: a.state.id,
+          name: a.state.name,
+          role: o.role,
+          relation: o.relation,
+          predecessorName: o.predecessorName,
+          status,
+          arrivedMinute: o.enteredAtMinute,
+          suspicion: p?.suspicionLevel ?? 0,
+          suspects: Object.entries(p?.suspicion ?? {}).filter(([, v]) => v >= 15).sort((x, y) => y[1] - x[1]).map(([id, v]) => ({ name: name(id), level: Math.round(v), convinced: (p?.confirmedCultists ?? []).includes(id) })),
+          places: [...new Set([...(p?.suspectedSites ?? []), ...(p?.confirmedSites ?? [])])].map((id) => ({ name: bname(id) ?? 'a building that is gone', confirmed: (p?.confirmedSites ?? []).includes(id) })),
+          asked: Object.keys(p?.interviewed ?? {}).map(name),
+          story: (p?.notebook ?? []).map((n) => ({ minute: n.minute, text: n.text, kind: n.kind ?? 'note' })),
+        }
+      })
   }
 
   // What the Entity HUD shows.
@@ -645,6 +691,7 @@ export class OutsiderSystem {
           causationIds: [], worldStateDelta: { buildingId: site.id, cultId: site.cultId }, observers: [],
         })
         agent.addRecentMemory(ev)
+        this.log(agent, ev.description, 'note')
       }
     }
     // who decides to silence the Investigator: someone questioned and suspected, someone whose site is being
@@ -670,6 +717,7 @@ export class OutsiderSystem {
         })
         c.addRecentMemory(ev)
         agent.addRecentMemory(ev)
+        this.log(agent, `${c.state.name} has taken against ${agent.state.name} and is coming for them.`, 'threat')
       }
     }
   }
@@ -688,9 +736,15 @@ export class OutsiderSystem {
     }
   }
 
+  // One line in the investigator's casebook (shown to the player in Entity mode).
+  private log(agent: Agent, text: string, kind: 'arrival' | 'note' | 'threat' | 'fire' | 'end'): void {
+    const p = (agent.state.investigatorPatrol ??= { visitedBuildingIds: [] })
+    ;(p.notebook ??= []).push({ minute: this.deps.getAbsoluteMinute(), text, kind })
+    if (p.notebook.length > 80) p.notebook.shift()
+  }
+
   private note(agent: Agent, p: NonNullable<Agent['state']['investigatorPatrol']>, text: string, targetId?: string): void {
-    ;(p.notebook ??= []).push({ minute: this.deps.getAbsoluteMinute(), text })
-    if (p.notebook.length > 20) p.notebook.shift()
+    this.log(agent, text, 'note')
     const ev = this.deps.eventBus.emit({
       type: 'investigator_suspicion', agentId: agent.state.id, actionType: ActionType.INVESTIGATE, targetId, outcome: 'notebook',
       description: text, causationIds: [], worldStateDelta: { suspicion: p.suspicionLevel ?? 0 }, observers: [],
@@ -877,6 +931,7 @@ export class OutsiderSystem {
         causationIds: [], worldStateDelta: { buildingId: b.id }, observers: [],
       })
       agent.addRecentMemory(ev)
+      this.log(agent, ev.description, 'fire')
       return
     }
   }
@@ -911,6 +966,7 @@ export class OutsiderSystem {
       causationIds: [], worldStateDelta: { buildingId: b.id, cultId: b.cultId, brokenRite: summoners.length > 0 }, observers: [],
     })
     this.deps.story.queueStoryMoment('world_event', `${b.name} Burned`, `${agent.state.name}, having confirmed that ${b.name} was a cult's meeting place, set it ablaze${summoners.length ? ' in the middle of a summoning rite, scattering those gathered there' : ''}.`, agent.state.id, ev.id)
+    this.log(agent, ev.description, 'fire')
     p.confirmedSites = p.confirmedSites!.filter((x) => x !== b.id)
     p.burnTargetId = undefined
     return false

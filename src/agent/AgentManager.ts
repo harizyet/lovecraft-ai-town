@@ -1105,6 +1105,10 @@ export class AgentManager {
     return this.religionSystem.getGodInterventionState()
   }
 
+  public getCasebook() {
+    return this.outsiderSystem.getCasebook()
+  }
+
   public getInvestigatorStatus() {
     return this.outsiderSystem.getInvestigatorStatus()
   }
