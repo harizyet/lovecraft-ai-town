@@ -1,6 +1,7 @@
 import { sanityLog } from '@/monitor/sanityLog'
 import { Agent } from '@/agent/Agent'
-import { ActionType, CampStance, PolicyProposal, PolicySession, RelationshipType } from '@/types'
+import { isClosedBuilding } from '@/utils/AStarPathfinder'
+import { ActionType, Building, CampStance, PolicyProposal, PolicySession, RelationshipType } from '@/types'
 import { NarrativeText } from '@/ai/AIProvider'
 import { MS_PER_GAME_HOUR, resetWorldConditions, worldConditions, WorldConditionMods } from '@/agent/WorldConditions'
 import type { PoliticalSystem } from './PoliticalSystem'
@@ -15,7 +16,7 @@ import { llmLog, VILLAGE } from '@/monitor/llmLog'
 // scheme against one another. The game fixes the *mechanics* of each event and plot; the LLM
 // (when available) writes the story around them, and plain templates stand in when it is not.
 
-export type NarrativeKind = 'famine' | 'drought' | 'plague' | 'harsh_winter' | 'omen' | 'bountiful_harvest' | MythosKind
+export type NarrativeKind = 'famine' | 'drought' | 'plague' | 'harsh_winter' | 'omen' | 'bountiful_harvest' | 'fire' | MythosKind
 export type PlotKind = 'smear' | 'sabotage' | 'vote_rigging'
 type Camp = 'gentry' | 'commons'
 
@@ -118,6 +119,21 @@ const TEMPLATES: Record<NarrativeKind, Template> = {
     rejectedInstant: { sanity: -6 },
     stances: { gentry: 'split', commons: 'support' },
     weight: 1,
+  },
+  fire: {
+    title: 'The Fire',
+    description: 'A fire, begun by accident, has burned a building to the ground. The village stands in the smoke wondering what to do.',
+    question: 'Shall the village raise the burnt building again at common expense?',
+    passText: 'Everyone gives what they can; timber is cut and the building will stand again.',
+    failText: 'Nothing is rebuilt. The blackened ruin is left where it fell.',
+    days: [2, 3],
+    active: { sanityDrainPerHour: 0.3 },
+    ifPassed: {},
+    ifRejected: { sanityDrainPerHour: 0.6 },
+    passedInstant: { wealth: -6, social: 12 },
+    rejectedInstant: { sanity: -4 },
+    stances: { gentry: 'split', commons: 'support' },
+    weight: 2,
   },
   bountiful_harvest: {
     title: 'A Rare Plenty',
@@ -252,6 +268,8 @@ export interface NarrativeEvent {
   revealAtMinute?: number
   revealed?: boolean
   noVote?: boolean
+  // The Fire: the building that burned, kept so it can be put back if the assembly votes to rebuild.
+  fire?: { building: Building }
 }
 
 export interface FactionPlot {
@@ -469,6 +487,7 @@ export class NarrativeSystem {
         w *= 1 - 0.5 * dread
       }
       if (k === 'famine' && avgHunger > 50) w += 3
+      if (k === 'fire' && (day < 4 || !this.pickFireVictim())) w = 0
       if (k === 'omen') w += this.deps.getTownCorruptionLevel() * 6
       if (k === 'bountiful_harvest' && this.state.lastHardTimeEndDay > 0 && day - this.state.lastHardTimeEndDay <= 4) w = 4
       // do not repeat the previous kind straight away
@@ -489,8 +508,21 @@ export class NarrativeSystem {
   private async startEvent(kind: NarrativeKind): Promise<void> {
     this.state.generating = true
     try {
-      const tpl = TEMPLATES[kind]
+      let tpl = TEMPLATES[kind]
       const day = this.deps.getCurrentDay()
+      let burnt: Building | undefined
+      if (kind === 'fire') {
+        burnt = this.pickFireVictim()
+        if (!burnt) return
+        tpl = {
+          ...tpl,
+          title: `The Fire at ${burnt.name}`,
+          description: `An accidental fire has burned ${burnt.name} to the ground. Those inside got out, singed and frightened, and the village stands in the smoke wondering what to do.`,
+          question: `Shall the village rebuild ${burnt.name} at common expense?`,
+          passText: `Everyone gives what they can; timber is cut and ${burnt.name} will stand again.`,
+          failText: `Nothing is rebuilt. The ruin of ${burnt.name} is left where it fell.`,
+        }
+      }
       const days = tpl.days[0] + Math.floor(Math.random() * (tpl.days[1] - tpl.days[0] + 1))
       let text: Partial<NarrativeText> = {}
       if (this.deps.aiProvider?.isAvailable() && !this.deps.isLLMRequestInFlight()) {
@@ -527,6 +559,10 @@ export class NarrativeSystem {
         proposalId: '',
       }
       event.proposalId = event.id
+      if (burnt) {
+        event.fire = { building: JSON.parse(JSON.stringify(burnt)) }
+        this.deps.worldInteraction.burnBuilding(burnt, this.deps.getAgents(), null)
+      }
       this.state.events.push(event)
       if (tpl.weather) this.deps.simManager.setWeatherByDivineIntervention(tpl.weather)
       if (isMythos(kind)) this.mythos.begin(event)
@@ -603,6 +639,37 @@ export class NarrativeSystem {
     return passed ? event.passText : event.failText
   }
 
+  // An accidental fire: a building that is not open ground, and not while the Entity walks.
+  private pickFireVictim(): Building | undefined {
+    if (this.deps.getAgents().some((a) => a.state.alive && a.state.demon)) return undefined
+    const all = Array.from(this.deps.world.buildings.values()).filter((b) => isClosedBuilding(b))
+    if (all.length < 5) return undefined
+    return all[Math.floor(Math.random() * all.length)]
+  }
+
+  // When the assembly voted to rebuild, the building is raised again as the event ends.
+  private rebuildAfterFire(e: NarrativeEvent): void {
+    if (e.outcome !== 'passed' || !e.fire) return
+    const b = e.fire.building
+    if (this.deps.world.buildings.has(b.id)) return
+    const blocked = Array.from(this.deps.world.buildings.values()).some((o) =>
+      o.position.x < b.position.x + b.size.x && o.position.x + o.size.x > b.position.x &&
+      o.position.y < b.position.y + b.size.y && o.position.y + o.size.y > b.position.y)
+    if (blocked) return
+    this.deps.world.restoreBuilding(b)
+    const logged = this.deps.eventBus.emit({
+      type: 'world_event',
+      agentId: 'world',
+      actionType: ActionType.BUILD,
+      outcome: 'fire_rebuilt',
+      description: `${b.name} was rebuilt where it burned, raised again by the whole village.`,
+      causationIds: [],
+      worldStateDelta: { kind: 'fire', buildingId: b.id },
+      observers: this.deps.getAgents().filter((a) => a.state.alive).map((a) => a.state.id),
+    })
+    this.deps.story.queueStoryMoment('world_event', `${b.name} Rebuilt`, `${b.name} was rebuilt where it burned, raised again by the whole village.`, 'narrative', logged.id)
+  }
+
   private applyInstant(i: Instant): void {
     for (const a of this.deps.getAgents()) {
       if (!a.state.alive || a.state.demon) continue
@@ -615,6 +682,7 @@ export class NarrativeSystem {
 
   private endEvent(e: NarrativeEvent): void {
     e.status = 'resolved'
+    if (e.kind === 'fire' && e.fire) this.rebuildAfterFire(e)
     if (isMythos(e.kind)) this.mythos.end(e)
     if (e.kind !== 'bountiful_harvest' && e.kind !== 'omen' && !isMythos(e.kind)) this.state.lastHardTimeEndDay = this.deps.getCurrentDay()
     this.deps.eventBus.emit({

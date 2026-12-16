@@ -984,15 +984,10 @@ export class DecisionEngine {
               (b) => b.name.toLowerCase() === decision.target!.toLowerCase()
             )
           : null
+        // arson: only a named building, and only from its doorstep (handleDestroy walks them there first)
         if (targetBuilding) {
           this.deps.worldInteraction.handleDestroy(agent, targetBuilding.id, this.deps.getAgents())
-          description = `Destroyed ${targetBuilding.name}`
-        } else {
-          const nearby = agent.getNearbyAgents(this.deps.getAgents())
-          if (nearby.length > 0) {
-            this.deps.worldInteraction.handleDestroy(agent, null, this.deps.getAgents())
-            description = 'Attempting to destroy something nearby'
-          }
+          description = `Set fire to ${targetBuilding.name}`
         }
         break
       }

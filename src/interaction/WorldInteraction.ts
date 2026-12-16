@@ -1,7 +1,8 @@
 import { worldConditions } from '@/agent/WorldConditions'
 import { Agent } from '@/agent/Agent'
 import { World } from '@/world/World'
-import { ActionType, BuildingType, SimulationEvent, TileType } from '@/types'
+import { ActionType, BuildingType, EmotionalState, SimulationEvent, TileType } from '@/types'
+import { doorOf } from '@/utils/AStarPathfinder'
 import { EventBus } from '@/interaction/EventBus'
 
 const JOB_BUILDING_TYPES: Record<string, string> = {
@@ -22,6 +23,8 @@ const JOB_BUILDING_TYPES: Record<string, string> = {
 export class WorldInteraction {
   private world: World
   private eventBus: EventBus
+  // the game minute, so a ruin knows when it began to burn
+  public nowMinute: () => number = () => 0
 
   constructor(world: World, eventBus: EventBus) {
     this.world = world
@@ -115,23 +118,70 @@ export class WorldInteraction {
     })
   }
 
+  // Arson: a villager sets a building alight (to settle a grudge, or to burn the evidence inside it).
   public handleDestroy(
     agent: Agent,
     targetId: string | null,
     allAgents: Agent[]
   ): void {
-    if (targetId) {
-      const building = this.world.buildings.get(targetId)
-      if (building) {
-        this.destroyBuilding(agent, building)
-        return
+    const building = (targetId ? this.world.buildings.get(targetId) : undefined) ?? this.getCurrentBuilding(agent)
+    if (!building || !isFlammable(building)) return
+    // they have to be at the door with the torch
+    const door = doorOf(building)
+    if (Math.hypot(agent.state.position.x - door.ax, agent.state.position.y - door.ay) > 4) {
+      agent.moveTo(door.ax, door.ay + 1)
+      return
+    }
+    const result = this.burnBuilding(building, allAgents, agent)
+    const witnesses = allAgents.filter((a) => a.state.alive && a.state.id !== agent.state.id && !a.state.demon && agent.distanceTo(a.state) <= 12)
+    const lostEvidence = result.relicsLost.length > 0
+    const event = this.eventBus.emit({
+      type: 'destroy_building',
+      agentId: agent.state.id,
+      actionType: ActionType.DESTROY,
+      outcome: 'destroyed',
+      description: `${agent.state.name} set fire to ${building.name}${lostEvidence ? ', and what was hidden inside it burned too' : ''}`,
+      causationIds: [],
+      worldStateDelta: { destroyedBuilding: building.id, arson: true, burnedRelics: result.relicsLost, trapped: result.insideIds },
+      observers: witnesses.map((a) => a.state.id),
+    })
+    agent.addRecentMemory(event)
+    agent.state.reputation = Math.max(-100, agent.state.reputation - 15)
+    for (const w of witnesses) {
+      w.addRecentMemory(event)
+      w.state.emotionalState = EmotionalState.AFRAID
+    }
+  }
+
+  // The building is gone and its footprint left as burning rubble. Whoever is inside is driven out
+  // (singed, never killed); relics lying in it are lost. `culprit` is only used to keep them out of it.
+  public burnBuilding(building: import('@/types').Building, allAgents: Agent[], culprit: Agent | null): { insideIds: string[]; relicsLost: string[] } {
+    const door = doorOf(building)
+    const inside = (x: number, y: number): boolean =>
+      x >= building.position.x - 0.5 && x < building.position.x + building.size.x + 0.5 &&
+      y >= building.position.y - 0.5 && y < building.position.y + building.size.y + 0.5
+    const insideIds: string[] = []
+    for (const a of allAgents) {
+      if (!a.state.alive || a.state.demon || a === culprit || !inside(a.state.position.x, a.state.position.y)) continue
+      a.closeActiveConversation()
+      a.state.position.x = door.ax + (Math.random() - 0.5) * 2
+      a.state.position.y = door.ay + 1 + Math.random()
+      a.state.path = []
+      a.state.pathIndex = 0
+      a.state.currentBuilding = undefined
+      a.state.health = Math.max(1, a.state.health - (5 + Math.random() * 10))
+      a.state.emotionalState = EmotionalState.PANICKED
+      insideIds.push(a.state.id)
+    }
+    const relicsLost: string[] = []
+    for (const [id, r] of Array.from(this.world.relics.entries())) {
+      if (inside(r.position.x, r.position.y)) {
+        relicsLost.push(r.title)
+        this.world.relics.delete(id)
       }
     }
-
-    const currentBuilding = this.getCurrentBuilding(agent)
-    if (currentBuilding) {
-      this.destroyBuilding(agent, currentBuilding)
-    }
+    this.destroyBuilding(culprit ?? allAgents[0], building, true)
+    return { insideIds, relicsLost }
   }
 
   public handleGather(
@@ -305,7 +355,8 @@ export class WorldInteraction {
 
   public destroyBuilding(
     agent: Agent,
-    building: import('@/types').Building
+    building: import('@/types').Building,
+    quiet = false // a mass collapse reports itself once instead of building by building
   ): void {
     const buildingName = building.name
 
@@ -323,7 +374,11 @@ export class WorldInteraction {
     }
 
     this.world.buildings.delete(building.id)
+    this.world.ruins.set(building.id, { id: building.id, name: buildingName, x: building.position.x, y: building.position.y, w: building.size.x, h: building.size.y })
 
+    const ruin = this.world.ruins.get(building.id)
+    if (ruin) ruin.at = this.nowMinute()
+    if (quiet) return
     this.eventBus.emit({
       type: 'destroy_building',
       agentId: agent.state.id,
@@ -335,4 +390,9 @@ export class WorldInteraction {
       observers: [],
     })
   }
+}
+
+// Open ground (a market, a park, a farm) has nothing to burn.
+function isFlammable(building: import('@/types').Building): boolean {
+  return ![BuildingType.TOWN_SQUARE, BuildingType.PARK, BuildingType.MARKET, BuildingType.FARM].includes(building.type)
 }

@@ -812,6 +812,14 @@ export interface AgentState {
   investigatorPatrol?: {
     currentBuildingId?: string
     visitedBuildingIds: string[]
+    // The Investigator's case against the cults (see OutsiderSystem.cultConflict).
+    suspicion?: Record<string, number> // per villager, 0-100
+    confirmedCultists?: string[]
+    siteWatch?: Record<string, number> // minutes spent snooping near a cult site
+    confirmedSites?: string[] // buildings confirmed as cult sites
+    burnTargetId?: string // a confirmed site the Investigator has resolved to burn
+    hunters?: string[] // cultists who have resolved to silence the Investigator
+    lastCultCheck?: number
   }
   memory: AgentMemory
   relationships: AgentRelationship[]
