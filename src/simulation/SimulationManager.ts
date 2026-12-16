@@ -564,6 +564,12 @@ export class SimulationManager {
           }))
           return
         }
+        if (this.agentManager && !this.agentManager.getGodInterventionState().tree.unlocked.includes('create_relic') && getMode() === 'entity') {
+          window.dispatchEvent(new CustomEvent('debug-god-ability-result', {
+            detail: { success: false, message: 'Forbidden Relic is locked. Spend Influence on it in the Upgrade tree.' }
+          }))
+          return
+        }
         if (this.agentManager && this.agentManager.getGodInterventionCredits() <= 0) {
           window.dispatchEvent(new CustomEvent('debug-god-ability-result', {
             detail: { success: false, message: 'No worship or cult rite has invoked a deity.' }
@@ -591,6 +597,13 @@ export class SimulationManager {
         ? this.agentManager.performGodAbility(detail.ability as 'bless' | 'heal' | 'smite' | 'resurrect' | 'manifest' | 'weather', detail.targetAgentId, detail.weatherCondition, detail.deityName)
         : { success: false, message: 'Deity ability could not be performed.' }
       window.dispatchEvent(new CustomEvent('debug-god-ability-result', { detail: result }))
+      this.updateDebugOverlay()
+    })
+
+    window.addEventListener('entity-unlock', (event) => {
+      const id = (event as CustomEvent<{ id?: string }>).detail?.id ?? ''
+      const result = this.agentManager?.unlockUpgrade(id) ?? { success: false, message: 'The upgrade could not be bought.' }
+      window.dispatchEvent(new CustomEvent('entity-unlock-result', { detail: { ...result, id } }))
       this.updateDebugOverlay()
     })
 
@@ -835,6 +848,11 @@ export class SimulationManager {
 
   stop(): void {
     this.running = false
+  }
+
+  // A new Cosmic Entity village: give it something to react to straight away.
+  beginEntityOpening(): void {
+    this.agentManager?.beginEntityOpening()
   }
 
   private gameLoop = (): void => {

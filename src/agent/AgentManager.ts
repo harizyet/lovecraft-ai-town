@@ -374,6 +374,7 @@ export class AgentManager {
       this.decisionEngine.handleDecisionEvent(event)
       this.newsDesk?.onEvent(event)
       this.religionSystem.registerGodInvocation(event)
+      this.religionSystem.registerInfluence(event)
       const given = event.worldStateDelta as { cultSacrifice?: boolean; cultId?: string }
       if (given.cultSacrifice && event.outcome === 'death' && given.cultId) this.cultSystem.quickenSummoning(given.cultId)
       this.cultSystem.fulfillPunishmentRequestsFromEvent(event)
@@ -484,6 +485,9 @@ export class AgentManager {
       interpretedProphecyRumourIds: Array.from(this.religionSystem.state.interpretedProphecyRumourIds),
       lastDailyPropheticClaimDay: this.religionSystem.state.lastDailyPropheticClaimDay,
       godInterventionCredits: this.religionSystem.state.godInterventionCredits,
+      influence: this.religionSystem.state.influence,
+      unlockedNodes: this.religionSystem.state.unlockedNodes,
+      lastTideDay: this.religionSystem.state.lastTideDay,
       lastGodInvocation: this.religionSystem.state.lastGodInvocation,
       lastInvokedDeityName: this.religionSystem.state.lastInvokedDeityName,
       lastCultMobCheckMinute: Array.from(this.cultSystem.state.lastCultMobCheckMinute.entries()),
@@ -652,6 +656,9 @@ export class AgentManager {
     this.religionSystem.state.interpretedProphecyRumourIds = new Set(snapshot.interpretedProphecyRumourIds ?? [])
     this.religionSystem.state.lastDailyPropheticClaimDay = snapshot.lastDailyPropheticClaimDay ?? 0
     this.religionSystem.state.godInterventionCredits = snapshot.godInterventionCredits ?? 0
+    this.religionSystem.state.influence = snapshot.influence ?? 0
+    this.religionSystem.state.unlockedNodes = Array.isArray(snapshot.unlockedNodes) ? [...snapshot.unlockedNodes] : []
+    this.religionSystem.state.lastTideDay = snapshot.lastTideDay ?? 0
     this.religionSystem.state.lastGodInvocation = snapshot.lastGodInvocation
     this.religionSystem.state.lastInvokedDeityName = snapshot.lastInvokedDeityName
     this.cultSystem.state.lastCultMobCheckMinute = new Map(snapshot.lastCultMobCheckMinute ?? [])
@@ -924,6 +931,7 @@ export class AgentManager {
     }
 
     this.religionSystem.crushBuildingsUnder()
+    this.religionSystem.tick()
     this.madnessSystem.update()
     this.narrativeSystem.update()
     this.newsDesk.checkRumours(this.getAbsoluteMinute())
@@ -1061,6 +1069,28 @@ export class AgentManager {
     return this.rumourSystem.getRumourImpactCounts()
   }
 
+  // What happens when a new Cosmic Entity village begins, so the player is not left watching a quiet town:
+  // the first prayers reach them, an omen is seen over the village, and a rumour starts to travel.
+  public beginEntityOpening(): void {
+    const rs = this.religionSystem.state
+    rs.godInterventionCredits = Math.max(rs.godInterventionCredits, 2)
+    rs.lastGodInvocation = 'The first prayers reached you.'
+    this.narrativeSystem.beginOpeningOmen()
+    const rumours = [
+      'The dogs howled until dawn, and someone swears a light was moving under the water off the pier.',
+      'Something stood at the edge of the churchyard last night and was gone by morning. The grass where it stood has not stood up again.',
+      'The tide went out further than anyone has seen it go, and left things on the sand that nobody will describe.',
+    ]
+    const text = rumours[Math.floor(Math.random() * rumours.length)]
+    const pool = this.agents.filter((a) => a.state.alive && !a.state.demon && !a.state.outsider)
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]] }
+    for (const a of pool.slice(0, 2)) this.whisperRumour(text, a.state.id, 0.55, 'someone who was out on the water that night')
+  }
+
+  public unlockUpgrade(id: string): { success: boolean; message: string } {
+    return this.religionSystem.unlockNode(id)
+  }
+
   public getGodInterventionState(): ReturnType<ReligionSystem['getGodInterventionState']> {
     return this.religionSystem.getGodInterventionState()
   }
@@ -1096,6 +1126,7 @@ export class AgentManager {
     text: string,
     deityName?: string
   ): { success: boolean; message: string } {
+    if (!this.religionSystem.powerOpen('create_relic')) return { success: false, message: this.religionSystem.lockedMessage('create_relic') }
     if (this.religionSystem.state.godInterventionCredits <= 0) {
       return { success: false, message: 'No worship or cult rite has invoked a deity.' }
     }
@@ -1112,6 +1143,7 @@ export class AgentManager {
 
   public blessRelic(relicId: string, words: string, deityNameOverride?: string): { success: boolean; message: string } {
     const state = this.religionSystem.state
+    if (!this.religionSystem.powerOpen('bless_relic')) return { success: false, message: this.religionSystem.lockedMessage('bless_relic') }
     if (state.godInterventionCredits <= 0) return { success: false, message: 'No worship or cult rite has invoked a deity.' }
     const relic = this.world.relics.get(relicId)
     if (!relic || isPotent(relic)) return { success: false, message: 'Choose a relic that has not yet been blessed.' }
