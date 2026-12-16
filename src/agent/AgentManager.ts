@@ -114,6 +114,7 @@ export class AgentManager {
     const decisionEngineState = createDecisionEngineState()
     const deps: SystemDeps = {
       announceArrival: (outsider, caller) => this.newsDesk.outsiderArrived(outsider, caller),
+      getPublicKillings: () => this.newsDesk?.publicKillings() ?? [],
       getIllustrator: () => this.illustrator,
       getShotCandidates: () => this.buildShotCandidates(),
       getAgents: () => this.agents,
@@ -497,6 +498,7 @@ export class AgentManager {
       cultShrineCommandIssued: Array.from(this.cultSystem.state.cultShrineCommandIssued),
       investigatorOutsiderSpawned: this.outsiderSystem.state.investigatorOutsiderSpawned,
       examinerOutsiderSpawned: this.outsiderSystem.state.examinerOutsiderSpawned,
+      outsiderExtra: { arrivals: this.outsiderSystem.state.arrivals, handledDead: this.outsiderSystem.state.handledDead, dueSuccessor: this.outsiderSystem.state.dueSuccessor },
       demonSummonCredits: this.religionSystem.state.demonSummonCredits,
       demonSummonSites: this.religionSystem.state.demonSummonSites,
       environmentCorruption: Array.from(this.environmentSystem.state.corruption.entries()),
@@ -670,6 +672,9 @@ export class AgentManager {
       this.agents.some((agent) => agent.state.outsider?.kind === 'investigator')
     this.outsiderSystem.state.examinerOutsiderSpawned = snapshot.examinerOutsiderSpawned ??
       this.agents.some((agent) => agent.state.outsider?.kind === 'examiner')
+    this.outsiderSystem.state.arrivals = snapshot.outsiderExtra?.arrivals ?? this.agents.filter((a) => a.state.outsider?.kind === 'investigator').length
+    this.outsiderSystem.state.handledDead = snapshot.outsiderExtra?.handledDead ?? []
+    this.outsiderSystem.state.dueSuccessor = snapshot.outsiderExtra?.dueSuccessor ? { ...snapshot.outsiderExtra.dueSuccessor, generating: false } : undefined
     this.religionSystem.state.demonSummonCredits = snapshot.demonSummonCredits ?? 0
     this.religionSystem.state.demonSummonSites = snapshot.demonSummonSites ?? []
     this.environmentSystem.state.corruption = new Map(snapshot.environmentCorruption ?? [])
@@ -1098,6 +1103,10 @@ export class AgentManager {
 
   public getGodInterventionState(): ReturnType<ReligionSystem['getGodInterventionState']> {
     return this.religionSystem.getGodInterventionState()
+  }
+
+  public getInvestigatorStatus() {
+    return this.outsiderSystem.getInvestigatorStatus()
   }
 
   public createDemon(command: string): { success: boolean; message: string; demonId?: string } {

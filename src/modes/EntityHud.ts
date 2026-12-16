@@ -20,10 +20,15 @@ interface GodState {
   }
 }
 
+export type InvestigatorInfo =
+  | { name: string; party?: number; note?: string; suspicion: number; daysLeft: number; leaving: boolean; relation?: string; predecessorName?: string }
+  | { pending: true }
+  | { none: true; arrivals: number }
+
 export class EntityHud {
   private root: HTMLElement
   private tree = new UpgradeTreeView()
-  private el: Record<'invocations' | 'influence' | 'faithful' | 'resolve' | 'resolveFill' | 'ritual' | 'ritualFill' | 'entity', HTMLElement>
+  private el: Record<'invocations' | 'influence' | 'faithful' | 'resolve' | 'resolveFill' | 'ritual' | 'ritualFill' | 'entity' | 'invLabel' | 'invValue' | 'invFill' | 'invNote', HTMLElement>
 
   constructor() {
     this.root = document.createElement('div')
@@ -44,6 +49,11 @@ export class EntityHud {
           <div class="eh-row"><span>Manifestation</span><b data-k="entity">none</b></div>
         </div>
       </div>
+      <div class="eh-inv">
+        <div class="eh-row"><span data-k="invLabel">Investigator</span><b data-k="invValue">none yet</b></div>
+        <div class="eh-bar eh-suspicion"><i data-k="invFill"></i></div>
+        <div class="eh-note" data-k="invNote"></div>
+      </div>
       <div class="eh-buttons">
         <button class="eh-tree" type="button">Upgrade tree</button>
         <button class="eh-powers" type="button">Show powers</button>
@@ -56,6 +66,7 @@ export class EntityHud {
     this.el = {
       invocations: k('invocations'), influence: k('influence'), faithful: k('faithful'), resolve: k('resolve'), resolveFill: k('resolveFill'),
       ritual: k('ritual'), ritualFill: k('ritualFill'), entity: k('entity'),
+      invLabel: k('invLabel'), invValue: k('invValue'), invFill: k('invFill'), invNote: k('invNote'),
     }
     this.root.querySelector('.eh-powers')?.addEventListener('click', () => this.openPowers())
     this.root.querySelector('.eh-tree')?.addEventListener('click', () => this.tree.open())
@@ -70,7 +81,7 @@ export class EntityHud {
     document.getElementById('god-abilities-toggle')?.scrollIntoView({ block: 'nearest' })
   }
 
-  update(agents: AgentState[], god: GodState): void {
+  update(agents: AgentState[], god: GodState, inv?: InvestigatorInfo): void {
     const villagers = agents.filter((a) => a.alive && !a.demon && !a.outsider)
     // the Church of Christ is not the player's flock: only the cults that answer to the Entity count
     const flock = villagers.filter((a) => isCultist(a))
@@ -99,7 +110,36 @@ export class EntityHud {
     }
     this.el.ritual.textContent = ritual
     this.el.ritualFill.style.width = `${percent}%`
+    this.updateInvestigator(inv)
     this.el.entity.textContent = live ? live.name : god.demonSummonCredits > 0 ? 'can be called' : god.demons.length ? 'destroyed' : 'none'
+  }
+
+  // The suspicion bar: how much of a case the investigator has, and when they give up.
+  private updateInvestigator(inv?: InvestigatorInfo): void {
+    let label = 'Investigator', value = 'none yet', pct = 0, note = '', danger = false
+    if (inv && 'name' in inv) {
+      label = inv.name
+      value = inv.leaving ? 'leaving' : `${inv.suspicion}% suspicious`
+      pct = inv.suspicion
+      danger = pct >= 60
+      note = inv.leaving ? 'Found nothing. They are leaving the village.'
+        : inv.party ? `Friends and colleagues of the late ${inv.predecessorName}, come together. They give up in ${inv.daysLeft.toFixed(1)} days if nothing is found.`
+        : inv.predecessorName ? `${inv.relation ? inv.relation.replace(/^an? /, '') : 'a friend'} of the late ${inv.predecessorName}. Gives up in ${inv.daysLeft.toFixed(1)} days if nothing is found.`
+        : `Gives up in ${inv.daysLeft.toFixed(1)} days if nothing is found.`
+    } else if (inv && 'pending' in inv) {
+      value = 'another is coming'
+      note = 'Word of the death has reached someone who knew them.'
+    } else if (inv && inv.arrivals > 0) {
+      value = 'gone'
+      note = 'No one is watching the village now.'
+    } else {
+      note = 'Someone will come if the village starts to look wrong.'
+    }
+    this.el.invLabel.textContent = label
+    this.el.invValue.textContent = value
+    this.el.invFill.style.width = `${pct}%`
+    this.el.invFill.parentElement?.classList.toggle('eh-danger', danger)
+    this.el.invNote.textContent = inv && 'name' in inv && inv.note ? `“${inv.note}” ${note}` : note
   }
 
   destroy(): void { this.root.remove(); this.tree.destroy() }

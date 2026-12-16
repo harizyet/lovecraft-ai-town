@@ -174,6 +174,19 @@ export class NewsDesk {
   }
 
   /** Deaths seen but not yet written up (the village's end waits for the last of them). */
+  /** Killings the Gazette has printed with the killer named (an obituary and a news report): all the public record holds. */
+  public publicKillings(): { victimId: string; victimName: string; killerId: string; killerName: string }[] {
+    const out: { victimId: string; victimName: string; killerId: string; killerName: string }[] = []
+    for (const [victimId, k] of this.killings) {
+      if (!this.obituaried.has(victimId) || k.sacrifice) continue
+      const killer = this.agent(k.killerId)
+      const victim = this.agent(victimId)
+      if (!killer || !victim || killer.state.demon || killer.state.outsider) continue
+      out.push({ victimId, victimName: victim.state.name, killerId: k.killerId, killerName: killer.state.name })
+    }
+    return out
+  }
+
   public hasPendingDeaths(): boolean { return this.pendingDeaths.length > 0 }
 
   /** Reports the deaths that were seen last tick, by which time the killing (if there was one) is on record. */

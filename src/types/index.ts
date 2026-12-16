@@ -660,7 +660,7 @@ export interface Rumour {
   timelineSummary?: string
 }
 
-export type StoryMomentKind = 'cult_formed' | 'prophet_appointed' | 'demon_created' | 'entity_killed_all' | 'entity_remains' | 'priest_corrupted' | 'cult_leader_corrupted' | 'church_corrupted' | 'flock_corrupted' | 'first_cultist_recruited' | 'believer_poached' | 'deity_ability_first_used' | 'land_corrupted' | 'eldritch_blight' | 'forbidden_relic_created' | 'deity_relic_created' | 'alderman_named' | 'investigator_called' | 'examiner_called' | 'investigator_killed' | 'examiner_killed' | 'only_cultists_survive' | 'cult_leader_sole_survivor' | 'cults_extinguished' | 'cult_fallen' | 'cult_scheme_relic_planted' | 'cult_scheme_influence_spread' | 'cult_obsession' | 'relic_blessed' | 'world_event' | 'faction_plot'
+export type StoryMomentKind = 'cult_formed' | 'prophet_appointed' | 'demon_created' | 'entity_killed_all' | 'entity_remains' | 'priest_corrupted' | 'cult_leader_corrupted' | 'church_corrupted' | 'flock_corrupted' | 'first_cultist_recruited' | 'believer_poached' | 'deity_ability_first_used' | 'land_corrupted' | 'eldritch_blight' | 'forbidden_relic_created' | 'deity_relic_created' | 'alderman_named' | 'investigator_called' | 'investigator_left' | 'investigator_successor' | 'investigator_party' | 'examiner_called' | 'investigator_killed' | 'examiner_killed' | 'only_cultists_survive' | 'cult_leader_sole_survivor' | 'cults_extinguished' | 'cult_fallen' | 'cult_scheme_relic_planted' | 'cult_scheme_influence_spread' | 'cult_obsession' | 'relic_blessed' | 'world_event' | 'faction_plot'
   | 'murder' | 'mob_killing' | 'cult_mob' | 'news_killing' | 'news_council' | 'news_verdict' | 'news_event' | 'news_arrival' | 'news_obituary' | 'news_tabloid' | 'news_notices' | 'news_digest'
 
 export interface StoryMoment {
@@ -803,6 +803,11 @@ export interface AgentState {
     kind: 'investigator' | 'examiner'
     enteredAtMinute: number
     calledByAgentId?: string
+    // a successor: who they are to the investigator who died, and why they came
+    relation?: string
+    predecessorName?: string
+    backstory?: string
+    role?: string // in the final party: the Antiquarian, the Doctor of Medicine...
   }
   demon?: {
     createdAtMinute: number
@@ -819,7 +824,24 @@ export interface AgentState {
     confirmedSites?: string[] // buildings confirmed as cult sites
     burnTargetId?: string // a confirmed site the Investigator has resolved to burn
     hunters?: string[] // cultists who have resolved to silence the Investigator
+    suspicionLevel?: number // 0-100: how much of a case they have (the bar the player sees)
+    deadline?: number // game minute at which, with nothing found, they give up and leave
+    leaving?: boolean
+    exit?: { x: number; y: number } // where they are walking out of the village
+    leavingSince?: number
+    deathsAtArrival?: number
     lastCultCheck?: number
+    // Casework: what they know, who they have asked, and what they make of it. They start knowing only what the
+    // Gazette has printed, and learn the rest by asking.
+    suspectedSites?: string[] // buildings someone has pointed them at
+    gazetteRead?: string[] // killings they have taken from the Gazette
+    interviewed?: Record<string, number> // villager id -> game minute last questioned
+    interview?: { targetId: string; stage: 'approach' | 'asked'; startedAt: number; askedAt?: number; question: string }
+    assessing?: boolean
+    casePause?: number
+    nextTarget?: string // whom the model chose to ask next
+    nextQuestion?: string
+    notebook?: { minute: number; text: string }[]
   }
   memory: AgentMemory
   relationships: AgentRelationship[]

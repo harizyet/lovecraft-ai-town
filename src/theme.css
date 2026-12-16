@@ -471,6 +471,10 @@ html.mobile #world-hud {
 #entity-hud .eh-bar { height: 6px; margin-top: 3px; background: #1a1218; border: 1px solid #4a2c3c; border-radius: 3px; overflow: hidden; }
 #entity-hud .eh-bar i { display: block; height: 100%; width: 0; background: var(--verdigris); transition: width .3s linear; }
 #entity-hud .eh-ritual i { background: linear-gradient(90deg, #7f1d2d, #d9534f); }
+#entity-hud .eh-inv { margin-top: 8px; padding-top: 6px; border-top: 1px solid #4a2c3c; }
+#entity-hud .eh-suspicion i { background: linear-gradient(90deg, #8a7a3a, #d9a441); }
+#entity-hud .eh-suspicion.eh-danger i { background: linear-gradient(90deg, #b8742a, #d9534f); }
+#entity-hud .eh-note { font-size: 11px; opacity: .7; margin-top: 3px; line-height: 1.3; }
 #entity-hud .eh-powers { margin-top: 10px; width: 100%; padding: 5px 0; cursor: pointer; font: inherit; color: var(--paper); background: #4a2c3c; border: 1px solid #6b3b52; border-radius: 4px; }
 #entity-hud .eh-powers:hover { background: #5b3649; }
 #entity-intro { position: fixed; inset: 0; z-index: 4000; display: flex; align-items: center; justify-content: center; background: rgba(8, 4, 8, .72); transition: opacity .25s; }

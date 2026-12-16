@@ -1003,7 +1003,7 @@ export class SimulationManager {
     )
     const godState = this.agentManager.getGodInterventionState()
     this.debugOverlay.updateGodControls(this.getAgentsArray(), godState, this.agentManager.getUnblessedRelics())
-    this.entityHud?.update(this.getAgentsArray(), godState)
+    this.entityHud?.update(this.getAgentsArray(), godState, this.agentManager.getInvestigatorStatus())
 
     this.conversationPanel.update(this.agentManager.getAgents())
     this.courtPanel.update(this.agentManager.getRumours(), this.getAgentsArray())
