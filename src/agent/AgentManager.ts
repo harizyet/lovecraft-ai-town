@@ -173,6 +173,7 @@ export class AgentManager {
       getMinuteOfDay: () => this.getMinuteOfDay(),
       getTownCorruptionLevel: () => this.getTownCorruptionLevel(),
       raiseMapCorruption: (floor) => this.environmentSystem.raiseWholeMap(floor),
+      recordInvestigatorEffect: (key, amount) => { const t = this.religionSystem.state.telemetry; (t.investigator ??= {})[key] = (t.investigator[key] ?? 0) + amount },
       recordSummonRitual: (participants, cultId) => { this.religionSystem.state.summonRitual = { participants, cultId } },
       setCorruptionAnomaly: (id, x, y, radius, intensity, name) => this.environmentSystem.setAnomaly(id, x, y, radius, intensity, name),
       clearCorruptionAnomaly: (id) => this.environmentSystem.clearAnomaly(id),

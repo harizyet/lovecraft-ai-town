@@ -66,6 +66,7 @@ export interface Telemetry {
   influenceBySource: Record<string, number>
   influenceByDay: Record<string, number>
   summonings: SummoningRecord[]
+  investigator?: Record<string, number>
 }
 export const emptyTelemetry = (): Telemetry => ({ influenceBySource: {}, influenceByDay: {}, summonings: [] })
 
@@ -324,6 +325,14 @@ export class ReligionSystem {
     // how fully it arrives depends on the village it arrives in, read before anything is destroyed
     const reading = this.readSummoningState(demon)
     demon.state.demon.tier = reading.tier
+    const callers = this.state.summonRitual?.cultId
+    if (callers) {
+      demon.state.demon.anchor = {
+        cultId: callers,
+        members: this.anchorMembers(callers).length,
+        shrine: Boolean(this.shrineOf(callers)),
+      }
+    }
     if (reading.lifetimeMinutes !== null) demon.state.demon.withdrawsAtMinute = this.deps.getAbsoluteMinute() + reading.lifetimeMinutes
     this.deps.raiseMapCorruption(reading.mapCorruption)
     const ejected = this.ejectFromBuildings(demon)
@@ -388,7 +397,9 @@ export class ReligionSystem {
   // Everyone has already been driven out (ejectFromBuildings), so no one is buried. Open ground (market,
   // park, farm) is untouched.
   private earthquake(demon: Agent, causeEventId: string, reading: SummoningReading): void {
-    const closed = Array.from(this.deps.world.buildings.values()).filter((b) => isClosedBuilding(b))
+    // the shrine that holds it here stands through its coming
+    const held = demon.state.demon?.anchor?.cultId
+    const closed = Array.from(this.deps.world.buildings.values()).filter((b) => isClosedBuilding(b) && !(held && b.type === BuildingType.CULT_SHRINE && b.cultId === held))
     const centre = (b: { position: { x: number; y: number }; size: { x: number; y: number } }) => ({ x: b.position.x + b.size.x / 2, y: b.position.y + b.size.y / 2 })
     const here = demon.state.position
     closed.sort((a, b) => Math.hypot(centre(a).x - here.x, centre(a).y - here.y) - Math.hypot(centre(b).x - here.x, centre(b).y - here.y))
@@ -437,6 +448,46 @@ export class ReligionSystem {
       buildingsFallen: fallen.length,
       buildingsStanding: total - fallen.length,
       livingBefore: survivors.length,
+    })
+  }
+
+  private anchorMembers(cultId: string): Agent[] {
+    return this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon && a.state.cult?.id === cultId)
+  }
+
+  private shrineOf(cultId: string) {
+    return Array.from(this.deps.world.buildings.values()).find((b) => b.type === BuildingType.CULT_SHRINE && b.cultId === cultId)
+  }
+
+  // What enabled the manifestation also limits it. A shrine lost, or worshippers lost (dead, turned away),
+  // shortens the stay; with neither left it cannot hold on at all, however strongly it came.
+  private checkAnchors(demon: Agent): void {
+    const info = demon.state.demon
+    const anchor = info?.anchor
+    if (!info || !anchor) return
+    const now = this.deps.getAbsoluteMinute()
+    const members = this.anchorMembers(anchor.cultId).length
+    const shrine = Boolean(this.shrineOf(anchor.cultId))
+    const lostShrine = anchor.shrine && !shrine
+    const lostMembers = members < anchor.members
+    if (!lostShrine && !lostMembers) return
+    const left = info.withdrawsAtMinute === undefined ? undefined : Math.max(0, info.withdrawsAtMinute - now)
+    let next = left
+    if (lostShrine) next = next === undefined ? 1440 : next / 2
+    // an overwhelming manifestation shrugs off losses until half its worshippers are gone
+    if (lostMembers) {
+      if (next !== undefined) next = next * (members / Math.max(1, anchor.members))
+      else if (members * 2 <= anchor.members) next = 1440
+    }
+    if (members === 0 && !shrine) next = 0
+    if (next !== undefined) info.withdrawsAtMinute = now + next
+    info.anchor = { cultId: anchor.cultId, members: Math.min(members, anchor.members), shrine }
+    const t = this.state.telemetry
+    ;(t.investigator ??= {}).anchorsBroken = (t.investigator.anchorsBroken ?? 0) + 1
+    this.deps.eventBus.emit({
+      type: 'entity_weakened', agentId: demon.state.id, actionType: ActionType.IDLE, outcome: lostShrine ? 'shrine_lost' : 'worshippers_lost',
+      description: `${demon.state.name}'s hold on the world weakens: ${lostShrine ? 'the shrine that called it is gone' : `only ${members} of those who worship it ${members === 1 ? 'remains' : 'remain'}`}.`,
+      causationIds: [], worldStateDelta: { members, shrine, minutesLeft: next ?? null }, observers: [],
     })
   }
 
@@ -2222,6 +2273,7 @@ export class ReligionSystem {
   // A user command still takes priority (commandDemon clears the block), and the Entity resumes afterwards.
   public updateDemonAutonomousBehavior(agent: Agent): void {
     if (!agent.state.alive || !agent.state.demon) return
+    this.checkAnchors(agent)
     const leaves = agent.state.demon.withdrawsAtMinute
     if (leaves !== undefined && this.deps.getAbsoluteMinute() >= leaves) { this.withdrawEntity(agent); return }
     if (this.deps.activeBlocks.has(agent.state.id)) return
@@ -2232,12 +2284,14 @@ export class ReligionSystem {
         return Math.hypot(pa.x - agent.state.position.x, pa.y - agent.state.position.y) -
           Math.hypot(pb.x - agent.state.position.x, pb.y - agent.state.position.y)
       })
+    // it does not turn on those whose worship holds it here
+    const held = agent.state.demon.anchor?.cultId
     const living = nearest(
-      this.deps.getAgents().filter((o) => o.state.alive && !o.state.demon),
+      this.deps.getAgents().filter((o) => o.state.alive && !o.state.demon && !(held && o.state.cult?.id === held)),
       (o) => o.state.position
     )
     const buildings = nearest(
-      Array.from(this.deps.world.buildings.values()).filter((b) => isClosedBuilding(b)),
+      Array.from(this.deps.world.buildings.values()).filter((b) => isClosedBuilding(b) && !(held && b.type === BuildingType.CULT_SHRINE && b.cultId === held)),
       (b) => ({ x: b.position.x + b.size.x / 2, y: b.position.y + b.size.y / 2 })
     )
     // one of the few nearest, so it sweeps through the town instead of dithering on one spot
