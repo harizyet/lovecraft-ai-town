@@ -1,5 +1,6 @@
 import { AgentState } from '@/types'
 import { UpgradeTreeView } from '@/modes/UpgradeTreeView'
+import { isCultist } from '@/utils/Obsession'
 
 // What the Entity mode shows the player: how much of the village answers to them. It reads the same state
 // the deity controls in the sidebar read, and the powers themselves stay where they are.
@@ -71,8 +72,10 @@ export class EntityHud {
 
   update(agents: AgentState[], god: GodState): void {
     const villagers = agents.filter((a) => a.alive && !a.demon && !a.outsider)
-    const faithful = villagers.filter((a) => a.cult).length
-    const cults = new Set(villagers.filter((a) => a.cult).map((a) => a.cult!.id)).size
+    // the Church of Christ is not the player's flock: only the cults that answer to the Entity count
+    const flock = villagers.filter((a) => isCultist(a))
+    const faithful = flock.length
+    const cults = new Set(flock.map((a) => a.cult!.id)).size
     const sane = villagers.length
       ? Math.round(villagers.reduce((s, a) => s + (typeof a.sanity === 'number' ? a.sanity : 100), 0) / villagers.length)
       : 0
