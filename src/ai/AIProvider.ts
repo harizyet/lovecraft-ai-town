@@ -1430,7 +1430,7 @@ Your name is ${agentName}.`,
         messages: [
           {
             role: 'system',
-            content: `You voice a careful 1920s investigator newly arrived in a small New England village, working a case from scratch. Treat the village newspaper (the Gazette) as true at face value; treat everything a villager says as testimony that may be mistaken, mistaken-on-purpose or fear talking, and be sceptical. You know only what the facts you are given say: do not assume anyone is guilty without a reason from them. Return ONLY valid JSON: {"assessments":[{"name":"a villager from the list","delta":-15 to 30,"reason":"one short sentence"}],"places":[{"building":"a building from the list","reason":"one short sentence"}],"nextInterviewee":"a villager from the list, or empty","nextQuestion":"what to ask them, in the investigator's voice, one or two sentences","note":"one or two sentences in the investigator's notebook voice about what they now think"}. Use only names given. Empty arrays are fine when nothing was learned.`,
+            content: `You voice a careful 1920s investigator newly arrived in a small New England village, working a case from scratch. Treat the village newspaper (the Gazette) as true at face value; treat everything a villager says as testimony that may be mistaken, mistaken-on-purpose or fear talking, and be sceptical. You know only what the facts you are given say: do not assume anyone is guilty without a reason from them. Return ONLY valid JSON: {"assessments":[{"name":"a villager from the list","delta":-30 to 30,"reason":"one short sentence"}],"places":[{"building":"a building from the list","reason":"one short sentence"}],"nextInterviewee":"a villager from the list, or empty","nextQuestion":"what to ask them, in the investigator's voice, one or two sentences","note":"one or two sentences in the investigator's notebook voice about what they now think"}. Weigh what has reached you by where it came from, and lower a suspicion (negative delta) when something cuts against it. Use only names given. Empty arrays are fine when nothing was learned.`,
           },
           { role: 'user', content: prompt },
         ],
@@ -1447,7 +1447,7 @@ Your name is ${agentName}.`,
     const list = (v: unknown): Array<Record<string, unknown>> => Array.isArray(v) ? (v as Array<Record<string, unknown>>).filter((x) => x && typeof x === 'object').slice(0, 5) : []
     this.queryStats.successful++
     return {
-      assessments: list(parsed.assessments).map((a) => ({ name: String(a.name ?? '').trim(), delta: Math.max(-15, Math.min(30, Number(a.delta) || 0)), reason: String(a.reason ?? '').trim().slice(0, 200) })).filter((a) => a.name),
+      assessments: list(parsed.assessments).map((a) => ({ name: String(a.name ?? '').trim(), delta: Math.max(-30, Math.min(30, Number(a.delta) || 0)), reason: String(a.reason ?? '').trim().slice(0, 200) })).filter((a) => a.name),
       places: list(parsed.places).map((a) => ({ building: String(a.building ?? '').trim(), reason: String(a.reason ?? '').trim().slice(0, 200) })).filter((a) => a.building),
       nextInterviewee: String(parsed.nextInterviewee ?? '').trim(),
       nextQuestion: String(parsed.nextQuestion ?? '').trim().slice(0, 300),

@@ -2,6 +2,7 @@ import { Agent, JobSchemeAffordance } from '@/agent/Agent'
 import { MADNESS_TABLE } from '@/agent/systems/MadnessSystem'
 import { pronounsOf } from '@/utils/Gender'
 import { AgentState, DailySchedule, DecisionTrigger, SimulationEvent, RelationshipType, StoryMomentKind, Job } from '@/types'
+import { veil } from '@/agent/systems/Strangers'
 import { obsessionLines } from '@/utils/Obsession'
 
 interface LastActionInfo {
@@ -46,6 +47,7 @@ const KEY_MOMENT_LABELS: Record<StoryMomentKind, string> = {
   village_collapse: "the end of the village as a community, though not yet as a place: a handful of survivors left among the ruins with no order, no shelter and no one in charge -- write it as the quiet after the last institution fails, the bell unrung, the doors not opened, the living no longer a town",
   cult_dissolved: "the end of the cosmic faith in the village: the last of its worshippers gone, fallen away or dead, and the hunger it served left with no one to answer it -- write it as an exhale, the dread draining out of the place without ever being explained",
   investigator_victory: "the investigators' work finished: the cult destroyed, its sites burned and its people gone, and the village left with what it cost -- write it as a hard-won, unglorious victory, tired people standing in the smoke, not knowing what was never reached",
+  investigator_closed: "an Investigator leaving the village satisfied that the matter is solved, the one they named now gone -- write their quiet certainty and the neat notebook, and let only the reader feel that something in the village may be exactly as it was",
   investigator_left: "an Investigator leaving the village on the morning coach, having found nothing and no proof of anything strange -- write the quiet anticlimax of it: the notebook closed, the villagers watching from their doorways, the sense that something was looked at directly and somehow not seen, and what the village feels once the stranger is gone",
   investigator_successor: "a second Investigator arriving to take up the work of one who died in the village -- someone who knew the dead investigator personally (a relative, friend, peer or lover, as the facts say) and has come for answers, carrying their letters and notes; write the grief and resolve of someone stepping off the evening coach into the place their person was lost, and the village's wary looks",
   investigator_party: "the last investigators to come: not one stranger but a small party stepping off the coach together, each with a trade of their own and a reason to be there, gathered by the death of someone they all knew -- write it like the opening of a Call of Cthulhu scenario, a band of ordinary, clever, brave and doomed people arriving in a village that has already swallowed those before them",
@@ -75,13 +77,13 @@ Write the chronicle's narration of this moment in at least 3 paragraphs, and inv
     const state = agent.state
     const deity = [...state.beliefSystem.deities]
       .sort((first, second) => second.confidence - first.confidence)[0]?.name ?? 'The Divine'
-    return `It is day ${day}. Speak one new prophetic claim attributed to ${deity}.
+    return veil(agent, `It is day ${day}. Speak one new prophetic claim attributed to ${deity}.
 
 Ground it in the village you know, while allowing symbolic or supernatural interpretation:
 ${agent.getObservations(allAgents)}
 ${state.memory.summary ? `Long-term memory: ${state.memory.summary}\n` : ''}${state.memory.recent.length ? `Recent memory:\n${this.formatMemory(state.memory.recent.slice(-10))}` : ''}
 
-The claim should be concrete enough for villagers to discuss or investigate. Do not repeat an earlier claim and do not call it proven.`
+The claim should be concrete enough for villagers to discuss or investigate. Do not repeat an earlier claim and do not call it proven.`, allAgents)
   }
 
   public buildCultSchemePrompt(
@@ -118,7 +120,7 @@ Return ONLY valid JSON: {"primitive": ${affordance.allowedPrimitives.map((p) => 
     deityName: string
   ): string {
     const state = agent.state
-    return `DIVINE REVELATION FROM ${deityName}:
+    return veil(agent, `DIVINE REVELATION FROM ${deityName}:
 "${revelation}"
 
 Stop and privately consider what this command means. Decide whether you respond with fear, zeal, grief, doubt, ambition, compassion, resistance, or another reaction consistent with your personality and beliefs. Use your actual knowledge of the village to infer one to three concrete related claims that you now believe or suspect. Claims may concern named villagers, places, threats, causes, signs, or what must happen next, but must follow from your interpretation rather than copy the revelation. You may create a named cult to organize followers, especially when your ambition, faith, or the command supports collective action; if so, return form_cult before any convert tasks. Do not create a sacrifice task, victim, death demand, or lethal descendant claim unless the quoted revelation itself explicitly asks for sacrifice, killing, or death.
@@ -135,7 +137,7 @@ ${allAgents.filter((candidate) => candidate.state.alive).map((candidate) => {
 ${this.identityLine(state)}
 Personality: aggression ${state.personality.aggression.toFixed(2)}, friendliness ${state.personality.friendliness.toFixed(2)}, curiosity ${state.personality.curiosity.toFixed(2)}, caution ${state.personality.caution.toFixed(2)}, ambition ${state.personality.ambition.toFixed(2)}, creativity ${state.personality.creativity.toFixed(2)}.
 Faith: ${state.beliefSystem.faith.toFixed(0)}/100. Current emotion: ${state.emotionalState}.
-${state.memory.summary ? `Long-term memory: ${state.memory.summary}\n` : ''}${state.memory.recent.length ? `Recent memory:\n${this.formatMemory(state.memory.recent.slice(-15))}` : ''}`
+${state.memory.summary ? `Long-term memory: ${state.memory.summary}\n` : ''}${state.memory.recent.length ? `Recent memory:\n${this.formatMemory(state.memory.recent.slice(-15))}` : ''}`, allAgents)
   }
 
   public buildExistentialRevelationPrompt(
@@ -278,7 +280,7 @@ Write up to ${remainingTurns} more turns continuing this conversation, alternati
     const home = agent.getWorld().getBuildings().find((b) => b.id === state.homeId)
     const homeName = home ? home.name : 'your home'
 
-    return `Plan day ${day} from ${this.formatTime(minuteOfDay)} onward.
+    return veil(agent, `Plan day ${day} from ${this.formatTime(minuteOfDay)} onward.
 
 ${agent.getObservations(allAgents)}
 
@@ -304,7 +306,7 @@ ${state.beliefSystem.religiousStance === 'believer' ? 'You are a believer: inclu
 ${state.memory.summary ? `Important memories: ${state.memory.summary}` : ''}
 ${state.memory.recent.length > 0 ? `Recent memories:\n${this.formatMemory(state.memory.recent.slice(-10))}` : ''}
 
-Return a practical schedule for the rest of today. Let your current emotional state and recent experiences materially shape the plan. A panicked person may flee, seek others, hoard, steal, or act rashly; a grieving person may cry, seek company, withdraw, or continue duties; an ambivalent person may make only modest changes; a determined person may organize help or confront the problem. Personality must materially affect the plan: friendliness favors checking and helping, caution favors safety and preparation, curiosity favors investigation, aggression permits confrontation or exploitation, ambition favors leadership or self-advancement, and creativity favors improvised responses. Travel should be its own move block before an activity at a destination.`
+Return a practical schedule for the rest of today. Let your current emotional state and recent experiences materially shape the plan. A panicked person may flee, seek others, hoard, steal, or act rashly; a grieving person may cry, seek company, withdraw, or continue duties; an ambivalent person may make only modest changes; a determined person may organize help or confront the problem. Personality must materially affect the plan: friendliness favors checking and helping, caution favors safety and preparation, curiosity favors investigation, aggression permits confrontation or exploitation, ambition favors leadership or self-advancement, and creativity favors improvised responses. Travel should be its own move block before an activity at a destination.`, allAgents)
   }
 
   public buildTriggeredDecisionPrompt(
@@ -360,7 +362,7 @@ INACTIVITY RECOVERY:
 `
       : ''
 
-    return `DECISION TRIGGER: ${trigger.type.replace('_', ' ')}
+    return veil(agent, `DECISION TRIGGER: ${trigger.type.replace('_', ' ')}
 ${trigger.description}
 ${remaining ? `\nUpcoming daily plan:\n${remaining}\n` : ''}
 ${activeConversationInstruction}
@@ -369,7 +371,7 @@ ${worldEventInstruction}
 ${idleRecoveryInstruction}
 ${rumourContext}
 ${actionGuidance}
-${base}`
+${base}`, allAgents)
   }
 
   private buildActiveConversationInstruction(
@@ -399,13 +401,19 @@ ${base}`
         ? 'Build on one specific detail they just gave, or shift to a closely related topic if the current one is exhausted.'
         : 'Answer their latest line directly and contribute one concrete, relevant detail of your own.'
 
+    const asking = partner.state.investigatorPatrol?.interview
+    const ruse = asking?.targetId === agent.state.id ? asking.ruse : undefined
+    const deception = ruse
+      ? `\n- You have something to hide: your part in ${agent.state.cult?.name ?? 'your cult'}. Do not admit it. This stranger is prying, and you mean to mislead them. Say something to this effect, in your own words, keeping any names exactly: "${ruse.line}"`
+      : ''
+
     return `
 LIVE CONVERSATION OVERRIDE:
 - Choose action "talk" and target "${partner.state.name}".
 - Use a ${tone} tone.
 - ${phase}
 - Write only 1-2 natural spoken sentences in dialogue.
-- Do not repeat wording or facts already used, and do not force a follow-up question.
+- Do not repeat wording or facts already used, and do not force a follow-up question.${deception}
 This conversation takes priority over the daily schedule.
 `
   }
@@ -433,7 +441,7 @@ This conversation takes priority over the daily schedule.
         ).map((candidate) => candidate.state.name)
       : []
 
-    return `${observations}
+    return veil(agent, `${observations}
 
 Buildings you can go to (use these exact names as targets when moving):
 ${buildings}
@@ -493,7 +501,7 @@ ${fearsGrudges ? `Your fears and grudges:\n${fearsGrudges}\n\n---\n\n` : ''}
 ${longTermSummary ? `Memory summary:\n${longTermSummary}\n\n---\n\n` : ''}
 ${conversationContext ? `Conversation context:\n${conversationContext}\n\n---\n\n` : ''}
 ${recentMemory ? `Recent events:\n${recentMemory}\n\n---\n\n` : ''}
-What do you do next? Respond with ONLY a JSON object.`
+What do you do next? Respond with ONLY a JSON object.`, allAgents)
   }
 
   private buildBehaviorWarning(lastAction: LastActionInfo | undefined, agent: Agent): string {

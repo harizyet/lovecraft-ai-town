@@ -681,7 +681,7 @@ Choose: "subject" (one exact name from above), "alsoInFrame" (up to three villag
       const v = c.villagers.find((x) => x.id === agentId)
       const typeFor: Partial<Record<StoryMomentKind, BuildingType>> = {
         church_corrupted: BuildingType.CHURCH, priest_corrupted: BuildingType.CHURCH, flock_corrupted: BuildingType.CHURCH,
-        village_collapse: BuildingType.TOWN_SQUARE, cult_dissolved: BuildingType.CHURCH, investigator_victory: BuildingType.GUARDHOUSE, investigator_called: BuildingType.GUARDHOUSE, investigator_left: BuildingType.GUARDHOUSE, investigator_successor: BuildingType.GUARDHOUSE, investigator_party: BuildingType.GUARDHOUSE, examiner_called: BuildingType.CHURCH, alderman_named: BuildingType.TOWN_SQUARE,
+        village_collapse: BuildingType.TOWN_SQUARE, cult_dissolved: BuildingType.CHURCH, investigator_victory: BuildingType.GUARDHOUSE, investigator_closed: BuildingType.GUARDHOUSE, investigator_called: BuildingType.GUARDHOUSE, investigator_left: BuildingType.GUARDHOUSE, investigator_successor: BuildingType.GUARDHOUSE, investigator_party: BuildingType.GUARDHOUSE, examiner_called: BuildingType.CHURCH, alderman_named: BuildingType.TOWN_SQUARE,
       }
       const wanted = typeFor[moment.kind]
       const b = wanted ? c.buildings.find((x) => x.type === wanted) : undefined

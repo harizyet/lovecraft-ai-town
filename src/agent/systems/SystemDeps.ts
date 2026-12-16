@@ -1,4 +1,4 @@
-export type InvestigatorEffect = 'exposures' | 'faithLost' | 'defections' | 'sitesBurned' | 'ritesBroken' | 'anchorsBroken'
+export type InvestigatorEffect = 'exposures' | 'faithLost' | 'defections' | 'sitesBurned' | 'ritesBroken' | 'anchorsBroken' | 'accusationsTrue' | 'accusationsFalse' | 'convictions' | 'revisions' | 'innocentSitesBurned' | 'casesClosed' | 'liesTold'
 import { Agent } from '@/agent/Agent'
 import { World } from '@/world/World'
 import { SimulationManager } from '@/simulation/SimulationManager'
