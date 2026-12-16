@@ -14,7 +14,7 @@ llmLog.emotions = EMOTION_VALUES
 
 // Every method that asks the model something, for the call log. Those in VILLAGE_QUERIES speak for
 // no one villager; the rest take the villager's name first.
-const VILLAGE_QUERIES = ['generatePoliticalEventText', 'generateNarrativeText', 'directIllustration', 'writeArticle', 'classifyForbiddenKnowledge', 'generateCultName', 'narrateKeyMoment']
+const VILLAGE_QUERIES = ['generatePoliticalEventText', 'generateNarrativeText', 'directIllustration', 'writeArticle', 'classifyForbiddenKnowledge', 'generateCultName', 'narrateKeyMoment', 'generateInvestigatorSuccessor', 'generateInvestigatorCaseNote']
 const QUERIES = [...VILLAGE_QUERIES, 'decide', 'planDay', 'generateConversation', 'voteOnCourt', 'defendAtCourt', 'respondToDeity', 'voteOnPolicy', 'commentOnCourtOutcome', 'interpretDivineRevelation', 'generateDailyPropheticClaim', 'interpretExistentialReaction', 'generateCultScheme', 'concludeObsession']
 
 // Decisions are ~80% of all LLM calls, so every output token counts. The decoder enforces the
@@ -58,6 +58,14 @@ function voteSchema(choices: string[]): object {
 }
 const COURT_VOTE_SCHEMA = voteSchema(['absolve', 'exile', 'execute'])
 const POLICY_VOTE_SCHEMA = voteSchema(['support', 'oppose'])
+
+export interface InvestigatorCaseNote {
+  assessments: { name: string; delta: number; reason: string }[]
+  places: { building: string; reason: string }[]
+  nextInterviewee: string
+  nextQuestion: string
+  note: string
+}
 
 export interface NarrativeText {
   title: string
@@ -266,6 +274,8 @@ export interface AIProvider {
   voteOnPolicy(agentName: string, prompt: string): Promise<Omit<PolicyVote, 'agentId'>>
   generatePoliticalEventText(prompt: string): Promise<{ question: string; description: string }>
   generateNarrativeText(prompt: string): Promise<NarrativeText>
+  generateInvestigatorCaseNote(prompt: string): Promise<InvestigatorCaseNote>
+  generateInvestigatorSuccessor(prompt: string): Promise<{ name: string; gender: 'male' | 'female'; relation: string; backstory: string }>
   directIllustration(prompt: string): Promise<ShotDirection>
   writeArticle(format: ArticleFormat, prompt: string): Promise<ArticleDraft>
   commentOnCourtOutcome(agentName: string, prompt: string): Promise<string>
@@ -1400,6 +1410,77 @@ Your name is ${agentName}.`,
       weather: oneOf(parsed.weather, ['clear', 'cloudy', 'rain', 'storm'] as const, 'clear'),
       caption: String(parsed.caption ?? '').trim().replace(/^["“]|["”]$/g, '').slice(0, 160),
     }
+  }
+
+  // Who comes to take up a dead investigator's work: a relative, friend, peer or lover. The mechanics are
+  // decided; the model supplies the person.
+  // The investigator's reasoning after an interview: what the testimony is worth, who and what now looks
+  // suspicious, whom to ask next and what to ask them, and a line for their notebook.
+  public async generateInvestigatorCaseNote(prompt: string): Promise<InvestigatorCaseNote> {
+    if (!this.available) throw new Error('LLM not available')
+    this.queryStats.made++
+    const response = await this.fetchWithTracking(`${this.config.endpoint}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: this.config.model,
+        messages: [
+          {
+            role: 'system',
+            content: `You voice a careful 1920s investigator newly arrived in a small New England village, working a case from scratch. Treat the village newspaper (the Gazette) as true at face value; treat everything a villager says as testimony that may be mistaken, mistaken-on-purpose or fear talking, and be sceptical. You know only what the facts you are given say: do not assume anyone is guilty without a reason from them. Return ONLY valid JSON: {"assessments":[{"name":"a villager from the list","delta":-15 to 30,"reason":"one short sentence"}],"places":[{"building":"a building from the list","reason":"one short sentence"}],"nextInterviewee":"a villager from the list, or empty","nextQuestion":"what to ask them, in the investigator's voice, one or two sentences","note":"one or two sentences in the investigator's notebook voice about what they now think"}. Use only names given. Empty arrays are fine when nothing was learned.`,
+          },
+          { role: 'user', content: prompt },
+        ],
+        temperature: this.config.dialogueTemperature,
+        stream: false,
+      }),
+      signal: AbortSignal.timeout(this.config.timeout),
+    })
+    if (!response.ok) throw new Error(`LLM error: ${response.status}`)
+    const data = await response.json()
+    const parsed = this.parseJSONObject(String(data.choices?.[0]?.message?.content ?? '{}'))
+    const note = String(parsed.note ?? '').trim().slice(0, 400)
+    if (!note) throw new Error('[AI] Investigator case note incomplete')
+    const list = (v: unknown): Array<Record<string, unknown>> => Array.isArray(v) ? (v as Array<Record<string, unknown>>).filter((x) => x && typeof x === 'object').slice(0, 5) : []
+    this.queryStats.successful++
+    return {
+      assessments: list(parsed.assessments).map((a) => ({ name: String(a.name ?? '').trim(), delta: Math.max(-15, Math.min(30, Number(a.delta) || 0)), reason: String(a.reason ?? '').trim().slice(0, 200) })).filter((a) => a.name),
+      places: list(parsed.places).map((a) => ({ building: String(a.building ?? '').trim(), reason: String(a.reason ?? '').trim().slice(0, 200) })).filter((a) => a.building),
+      nextInterviewee: String(parsed.nextInterviewee ?? '').trim(),
+      nextQuestion: String(parsed.nextQuestion ?? '').trim().slice(0, 300),
+      note,
+    }
+  }
+
+  public async generateInvestigatorSuccessor(prompt: string): Promise<{ name: string; gender: 'male' | 'female'; relation: string; backstory: string }> {
+    if (!this.available) throw new Error('LLM not available')
+    this.queryStats.made++
+    const response = await this.fetchWithTracking(`${this.config.endpoint}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: this.config.model,
+        messages: [
+          {
+            role: 'system',
+            content: `You are the chronicler of a small 1920s New England hill village in the shadow of something old and wrong. A county investigator has died there, and someone who knew them is coming to find out why. Return ONLY valid JSON: {"name":"the newcomer's full name, with no title","gender":"male or female","relation":"what they were to the dead investigator, in two to five words (a younger brother, an old friend, a partner on the force, a fiancée, a cousin...)","backstory":"two sentences: who they are and why they have come, grounded and period-appropriate"}. Use the dead investigator's name exactly as given; invent only this one new person.`,
+          },
+          { role: 'user', content: prompt },
+        ],
+        temperature: this.config.dialogueTemperature,
+        stream: false,
+      }),
+      signal: AbortSignal.timeout(this.config.timeout),
+    })
+    if (!response.ok) throw new Error(`LLM error: ${response.status}`)
+    const data = await response.json()
+    const parsed = this.parseJSONObject(String(data.choices?.[0]?.message?.content ?? '{}'))
+    const name = String(parsed.name ?? '').trim().replace(/^(inspector|detective|mr\.?|mrs\.?|miss)\s+/i, '').slice(0, 60)
+    const relation = String(parsed.relation ?? '').trim().slice(0, 60)
+    const backstory = String(parsed.backstory ?? '').trim().slice(0, 400)
+    if (!name || !relation || !backstory) throw new Error('[AI] Investigator successor incomplete')
+    this.queryStats.successful++
+    return { name, gender: String(parsed.gender ?? '').toLowerCase().startsWith('f') ? 'female' : 'male', relation, backstory }
   }
 
   public async generatePoliticalEventText(prompt: string): Promise<{ question: string; description: string }> {

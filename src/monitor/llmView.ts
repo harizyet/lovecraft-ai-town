@@ -7,7 +7,7 @@ export interface LlmSelection { agent: string | null; problems: boolean; call: n
 
 const KIND_NAMES: Record<string, string> = {
   decide: 'Decision', planDay: 'Day plan', generateConversation: 'Conversation', voteOnCourt: 'Court vote', defendAtCourt: 'Court defence',
-  respondToDeity: 'Reply to a god', voteOnPolicy: 'Policy vote', generatePoliticalEventText: 'Political wording', generateNarrativeText: 'World event text',
+  respondToDeity: 'Reply to a god', voteOnPolicy: 'Policy vote', generatePoliticalEventText: 'Political wording', generateNarrativeText: 'World event text', generateInvestigatorSuccessor: 'Investigator successor', generateInvestigatorCaseNote: 'Investigator case note',
   directIllustration: 'Picture direction', writeArticle: 'Gazette article', commentOnCourtOutcome: 'Verdict statement', interpretDivineRevelation: 'Revelation',
   generateDailyPropheticClaim: 'Prophecy', classifyForbiddenKnowledge: 'Forbidden knowledge check', interpretExistentialReaction: 'Existential reaction',
   generateCultName: 'Cult name', generateCultScheme: 'Cult scheme', narrateKeyMoment: 'Chronicle entry', concludeObsession: 'Obsession',

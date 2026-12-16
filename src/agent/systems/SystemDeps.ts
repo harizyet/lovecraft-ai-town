@@ -100,6 +100,7 @@ export interface SystemDeps {
   getAgents(): Agent[]
   // Null when the game is drawn without the 3D renderer: there is nothing to photograph with.
   announceArrival(outsider: Agent, caller?: Agent): void
+  getPublicKillings(): { victimId: string; victimName: string; killerId: string; killerName: string }[]
   getIllustrator(): ((shot: IllustrationShot) => Promise<string | null>) | null
   getShotCandidates(): ShotCandidates
   world: World
