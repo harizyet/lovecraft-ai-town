@@ -811,6 +811,9 @@ export interface AgentState {
   }
   demon?: {
     createdAtMinute: number
+    // how fully it arrived (see Summoning.ts); it leaves of its own accord at withdrawsAtMinute, if it has one
+    tier?: string
+    withdrawsAtMinute?: number
     lastCommand?: string
     commandedAtMinute?: number
   }

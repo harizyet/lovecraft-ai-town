@@ -181,14 +181,16 @@ export class EnvironmentSystem {
   // DEMON_RADIUS will still decay back down over time via the normal
   // advanceCorruption loop once they're no longer touched by any source --
   // this only guarantees the map-wide shock of the manifestation itself.
-  public saturateWholeMap(): void {
+  // Lifts every tile's corruption to at least `floor` (1 = the whole map), never lowering it.
+  public raiseWholeMap(floor: number): void {
     const world = this.deps.world
     for (let y = 0; y < world.height; y++) {
       for (let x = 0; x < world.width; x++) {
         const key = tileKey(x, y)
-        this.state.corruption.set(key, 1)
+        const value = Math.max(floor, this.state.corruption.get(key) ?? 0)
+        this.state.corruption.set(key, value)
         const tile = world.getTile(x, y)
-        if (tile) tile.corruption = 1
+        if (tile) tile.corruption = Math.max(value, tile.corruption ?? 0)
       }
     }
   }

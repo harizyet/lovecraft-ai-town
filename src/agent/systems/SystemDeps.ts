@@ -141,7 +141,9 @@ export interface SystemDeps {
   // total, map-wide shock rather than the usual slow radial spread.
   setCorruptionAnomaly(id: string, x: number, y: number, radius: number, intensity: number, name: string): void
   clearCorruptionAnomaly(id: string): void
-  saturateMapCorruption(): void
+  raiseMapCorruption(floor: number): void
+  // the cult's ritual finished with this many standing in it
+  recordSummonRitual(participants: number, cultId: string): void
 
   // Break a villager who has seen the Entity: sanity to zero plus a d10 roll on the madness table.
   afflictMadness(agent: Agent, demon: Agent | undefined, how: string, causationIds?: string[]): void

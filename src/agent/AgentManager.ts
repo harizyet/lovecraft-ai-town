@@ -29,7 +29,7 @@ import { PoliticalSystem, createPoliticalState } from '@/agent/systems/Political
 import { JusticeSystem, createCourtState } from '@/agent/systems/JusticeSystem'
 import { RumourSystem, createRumourState } from '@/agent/systems/RumourSystem'
 import { RomanceSystem } from '@/agent/systems/RomanceSystem'
-import { ReligionSystem, createReligionState } from '@/agent/systems/ReligionSystem'
+import { ReligionSystem, createReligionState, emptyTelemetry, Telemetry } from '@/agent/systems/ReligionSystem'
 import { ObsessionSystem } from './systems/ObsessionSystem'
 import { CultSystem, createCultState } from '@/agent/systems/CultSystem'
 import { MadnessSystem } from './systems/MadnessSystem'
@@ -166,7 +166,8 @@ export class AgentManager {
       getAbsoluteMinute: () => this.getAbsoluteMinute(),
       getMinuteOfDay: () => this.getMinuteOfDay(),
       getTownCorruptionLevel: () => this.getTownCorruptionLevel(),
-      saturateMapCorruption: () => this.environmentSystem.saturateWholeMap(),
+      raiseMapCorruption: (floor) => this.environmentSystem.raiseWholeMap(floor),
+      recordSummonRitual: (participants, cultId) => { this.religionSystem.state.summonRitual = { participants, cultId } },
       setCorruptionAnomaly: (id, x, y, radius, intensity, name) => this.environmentSystem.setAnomaly(id, x, y, radius, intensity, name),
       clearCorruptionAnomaly: (id) => this.environmentSystem.clearAnomaly(id),
 
@@ -237,10 +238,9 @@ export class AgentManager {
       getProphetAgentId: () => this.religionSystem.state.prophetAgentId,
       getDemonSummonCredits: () => this.religionSystem.state.demonSummonCredits,
       grantDemonSummonCredit: (site) => {
-        // Only one Entity can ever exist and it can never be destroyed, so the
-        // summon charge is a single irreversible, world-ending threshold -- it
-        // never stacks past one, and once the Entity has been created (even if
-        // it later dies), no further charge is granted.
+        // There is one Entity at a time and it cannot be destroyed, so the summon
+        // charge never stacks past one and none is granted while it is in the world.
+        // (If it withdraws, a fresh rite can call it again.)
         if (
           this.religionSystem.state.demonSummonCredits < 1 &&
           !this.agents.some((agent) => agent.state.demon)
@@ -501,6 +501,8 @@ export class AgentManager {
       outsiderExtra: { arrivals: this.outsiderSystem.state.arrivals, handledDead: this.outsiderSystem.state.handledDead, dueSuccessor: this.outsiderSystem.state.dueSuccessor },
       demonSummonCredits: this.religionSystem.state.demonSummonCredits,
       demonSummonSites: this.religionSystem.state.demonSummonSites,
+      summonRitual: this.religionSystem.state.summonRitual,
+      telemetry: this.religionSystem.state.telemetry,
       environmentCorruption: Array.from(this.environmentSystem.state.corruption.entries()),
       environmentAnnouncedTileKeys: Array.from(this.environmentSystem.state.announcedTileKeys),
       environmentLandCorruptedEverNarrated: this.environmentSystem.state.landCorruptedEverNarrated,
@@ -517,6 +519,11 @@ export class AgentManager {
   }
 
   // How many villagers are alive, and how many are not, for save labels and the "ended" check.
+  // What balancing needs from a run: where Influence came from and how each summoning went.
+  public getTelemetry(): Telemetry {
+    return this.religionSystem.state.telemetry
+  }
+
   public getPopulation(): { living: number; dead: number } {
     const people = this.agents.filter((a) => !a.state.demon)
     const living = people.filter((a) => a.state.alive).length
@@ -677,6 +684,8 @@ export class AgentManager {
     this.outsiderSystem.state.dueSuccessor = snapshot.outsiderExtra?.dueSuccessor ? { ...snapshot.outsiderExtra.dueSuccessor, generating: false } : undefined
     this.religionSystem.state.demonSummonCredits = snapshot.demonSummonCredits ?? 0
     this.religionSystem.state.demonSummonSites = snapshot.demonSummonSites ?? []
+    this.religionSystem.state.summonRitual = snapshot.summonRitual
+    this.religionSystem.state.telemetry = snapshot.telemetry ?? emptyTelemetry()
     this.environmentSystem.state.corruption = new Map(snapshot.environmentCorruption ?? [])
     this.environmentSystem.state.announcedTileKeys = new Set(snapshot.environmentAnnouncedTileKeys ?? [])
     this.environmentSystem.state.landCorruptedEverNarrated = snapshot.environmentLandCorruptedEverNarrated ?? false
