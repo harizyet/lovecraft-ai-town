@@ -1,4 +1,5 @@
 import { sanityLog } from '@/monitor/sanityLog'
+import { isCultist } from '@/utils/Obsession'
 import { Power, TREE, dawnTide, influenceFor, invocationCap, node, nodeStatus, powerUnlocked, prayerYield, treeActive } from '@/modes/UpgradeTree'
 import { Agent } from '@/agent/Agent'
 import { pronounsOf } from '@/utils/Gender'
@@ -90,6 +91,11 @@ export class ReligionSystem {
     if (!treeActive()) return
     const gain = influenceFor(event)
     if (gain <= 0) return
+    // Only cults that answer to the Entity earn it. The Church of Christ never does, so at least one of the
+    // cults named by the event (its own, or those of the people in it) must be something other than that.
+    const cultOf = (id?: string): string | undefined => id ? this.deps.getAgents().find((a) => a.state.id === id)?.state.cult?.id : undefined
+    const cultIds = [(event.worldStateDelta as { cultId?: string }).cultId, cultOf(event.agentId), cultOf(event.targetId)].filter((c): c is string => !!c)
+    if (!cultIds.some((c) => !c.startsWith('cult_christian_'))) return
     this.state.influence += gain
     this.state.lastInfluence = `+${gain}: ${event.description}`
   }
@@ -124,7 +130,7 @@ export class ReligionSystem {
     if (day <= this.state.lastTideDay) return
     this.state.lastTideDay = day
     const tide = dawnTide(this.state.unlockedNodes)
-    if (tide > 0 && this.deps.getAgents().some((a) => a.state.alive && !a.state.demon && a.state.cult)) {
+    if (tide > 0 && this.deps.getAgents().some((a) => a.state.alive && !a.state.demon && isCultist(a.state))) {
       this.state.godInterventionCredits = Math.min(this.cap(), this.state.godInterventionCredits + tide)
       this.state.lastGodInvocation = 'Slow Tide: the faithful kept watch through the night.'
     }

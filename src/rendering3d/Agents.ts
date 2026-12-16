@@ -389,7 +389,7 @@ export class AgentView {
   }
 
   // The light a villager carries after dark. 1920s New England: a brass-and-glass hurricane oil
-  // lantern for most; the Constable has a police bull's-eye lantern that throws a beam; the
+  // lantern for most; the Constable has a police bull's-eye lantern (a glow and a pool of light, no beam); the
   // Investigator has one of the new electric hand torches.
   private buildCarry(job: string | undefined, outsider: string | undefined): void {
     this.carryKind = job === 'Constable' ? 'bullseye' : outsider === 'investigator' || job === 'Investigator' ? 'torch' : 'oil'
@@ -425,13 +425,13 @@ export class AgentView {
         g.add(lens)
       }
     }
-    // the glow around it, a pool on the ground, and (for the beam lights) a soft cone of light
+    // the glow around it, a pool on the ground, and (for the electric torch only) a soft cone of light
     const warm = this.carryKind === 'torch' ? 0xfff0cc : 0xffb050
     this.carryGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: warm, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, fog: false }))
     this.carryGlow.scale.setScalar(this.carryKind === 'torch' ? 0.5 : 0.8)
     this.carryGlow.position.set(0, this.carryKind === 'torch' ? -0.02 : -0.17, this.carryKind === 'torch' ? 0.24 : 0)
     g.add(this.carryGlow)
-    if (this.carryKind !== 'oil') {
+    if (this.carryKind === 'torch') {
       const len = 2.4
       const cg = new THREE.ConeGeometry(0.75, len, 14, 1, true)
       cg.translate(0, -len / 2, 0)

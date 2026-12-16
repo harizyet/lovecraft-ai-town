@@ -1075,6 +1075,9 @@ export class AgentManager {
     const rs = this.religionSystem.state
     rs.godInterventionCredits = Math.max(rs.godInterventionCredits, 2)
     rs.lastGodInvocation = 'The first prayers reached you.'
+    // the Church of Christ earns nothing, so the first signs of you are what the village starts you with
+    rs.influence = Math.max(rs.influence, 3)
+    rs.lastInfluence = 'The first signs of you in the village.'
     this.narrativeSystem.beginOpeningOmen()
     const rumours = [
       'The dogs howled until dawn, and someone swears a light was moving under the water off the pier.',

@@ -255,7 +255,7 @@ export class DebugOverlay {
           <button id="debug-options" data-sfx="open" style="padding:4px 12px;background:#6d5d32;border:none;color:#fff;cursor:pointer;border-radius:3px;">Options</button>
         </div>
       </section>
-      <section style="padding:10px;border:1px solid #5b2630;border-radius:6px;background:rgba(38,18,22,.94);">
+      <section id="entity-summon-section" style="padding:10px;border:1px solid #5b2630;border-radius:6px;background:rgba(38,18,22,.94);">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;color:#ef9a9a;">
           <strong>Entity summon</strong>
           <div style="display:flex;align-items:center;gap:6px;">
@@ -417,8 +417,9 @@ export class DebugOverlay {
     const progressLabel = this.controlsPanel.querySelector<HTMLElement>('#demon-summon-progress-label')
     const progressFill = this.controlsPanel.querySelector<HTMLElement>('#demon-summon-progress-fill')
     const progressBar = progressFill?.parentElement
-    const commandBox = this.controlsPanel.querySelector<HTMLElement>('#demon-command-prompt')
-    if (commandBox) commandBox.style.display = !state.tree?.active || state.tree.unlocked.includes('entity') ? '' : 'none'
+    // In Cosmic Entity mode the whole Entity summon window waits for The Binding.
+    const summonSection = this.controlsPanel.querySelector<HTMLElement>('#entity-summon-section')
+    if (summonSection) summonSection.style.display = !state.tree?.active || state.tree.unlocked.includes('entity') ? '' : 'none'
     const progress = state.summonProgress?.percent ?? (state.demonSummonCredits > 0 ? 100 : 0)
     if (progressFill) progressFill.style.width = `${progress}%`
     progressBar?.setAttribute('aria-valuenow', String(progress))
