@@ -6,6 +6,7 @@ import { pronounsOf } from '@/utils/Gender'
 import {
   ActionType,
   AgentAction,
+  BuildingType,
   EmotionalState,
   Rumour,
   ScheduleBlock,
@@ -17,6 +18,7 @@ import { SystemDeps } from './SystemDeps'
 import { obsessionLines } from '@/utils/Obsession'
 import { doorOf, isClosedBuilding } from '@/utils/AStarPathfinder'
 import { llmLog, VILLAGE } from '@/monitor/llmLog'
+import { SummoningReading, participationOf, readSummoning } from './Summoning'
 
 export interface ReligionState {
   religiousFervourCompletedKeys: Set<string>
@@ -39,6 +41,10 @@ export interface ReligionState {
   lastInvokedDeityName?: string
   demonSummonCredits: number
   demonSummonSites: Array<{ x: number; y: number }>
+  // who stood in the last completed summoning rite, and for which cult
+  summonRitual?: { participants: number; cultId: string }
+  // Lightweight record for balancing: where Influence has come from, and how each summoning went.
+  telemetry: Telemetry
   activeDeityConversations: Map<string, { deityName: string; turns: { speaker: string; dialogue: string }[] }>
   // Owned here rather than on RumourState (per the extraction brief's initial
   // field grouping) because every actual read/write of these two fields
@@ -47,6 +53,21 @@ export interface ReligionState {
   interpretedProphecyRumourIds: Set<string>
   lastDailyPropheticClaimDay: number
 }
+
+export interface SummoningRecord extends SummoningReading {
+  day: number
+  buildingsFallen: number
+  buildingsStanding: number
+  livingBefore: number
+  withdrewAtMinute?: number
+  livingAtWithdrawal?: number
+}
+export interface Telemetry {
+  influenceBySource: Record<string, number>
+  influenceByDay: Record<string, number>
+  summonings: SummoningRecord[]
+}
+export const emptyTelemetry = (): Telemetry => ({ influenceBySource: {}, influenceByDay: {}, summonings: [] })
 
 export function createReligionState(): ReligionState {
   return {
@@ -64,6 +85,8 @@ export function createReligionState(): ReligionState {
     lastInvokedDeityName: undefined,
     demonSummonCredits: 0,
     demonSummonSites: [],
+    summonRitual: undefined,
+    telemetry: emptyTelemetry(),
     activeDeityConversations: new Map(),
     interpretedProphecyRumourIds: new Set(),
     lastDailyPropheticClaimDay: 0,
@@ -97,6 +120,11 @@ export class ReligionSystem {
     const cultIds = [(event.worldStateDelta as { cultId?: string }).cultId, cultOf(event.agentId), cultOf(event.targetId)].filter((c): c is string => !!c)
     if (!cultIds.some((c) => !c.startsWith('cult_christian_'))) return
     this.state.influence += gain
+    const t = this.state.telemetry
+    const source = (event.worldStateDelta as { cultSacrifice?: boolean }).cultSacrifice === true ? 'sacrifice' : event.type
+    t.influenceBySource[source] = (t.influenceBySource[source] ?? 0) + gain
+    const day = String(Math.floor(this.deps.getAbsoluteMinute() / 1440) + 1)
+    t.influenceByDay[day] = (t.influenceByDay[day] ?? 0) + gain
     this.state.lastInfluence = `+${gain}: ${event.description}`
   }
 
@@ -293,13 +321,17 @@ export class ReligionSystem {
     this.deps.simManager.addAgent(demon.state)
     this.deps.llmRequestStatuses.set(demon.state.id, 'idle')
     this.state.demonSummonCredits--
-    this.deps.saturateMapCorruption()
+    // how fully it arrives depends on the village it arrives in, read before anything is destroyed
+    const reading = this.readSummoningState(demon)
+    demon.state.demon.tier = reading.tier
+    if (reading.lifetimeMinutes !== null) demon.state.demon.withdrawsAtMinute = this.deps.getAbsoluteMinute() + reading.lifetimeMinutes
+    this.deps.raiseMapCorruption(reading.mapCorruption)
     const ejected = this.ejectFromBuildings(demon)
 
     const witnesses = this.deps.getAgents().filter((witness) =>
       witness.state.alive &&
       witness.state.id !== demon.state.id &&
-      demon.distanceTo(witness.state) <= 8
+      demon.distanceTo(witness.state) <= reading.panicRadius
     )
 
     const event = this.deps.eventBus.emit({
@@ -314,6 +346,7 @@ export class ReligionSystem {
         remainingDemonSummonCredits: this.state.demonSummonCredits,
         ejectedIds: ejected,
         witnessIds: witnesses.map((witness) => witness.state.id),
+        summoning: { ...reading },
       },
       observers: witnesses.map((witness) => witness.state.id),
     })
@@ -329,16 +362,37 @@ export class ReligionSystem {
     for (const witness of witnesses) this.deps.afflictMadness(witness, demon, `saw ${demon.state.name} manifest`, [event.id])
     // the command is resolved first: it may name a building that is about to fall
     const result = this.commandDemon(demon.state.id, prompt)
-    this.earthquake(demon, event.id)
+    this.earthquake(demon, event.id, reading)
     return { success: result.success, message: `${demon.state.name} was created. ${result.message}`, demonId: demon.state.id }
   }
 
-  // The world ends as it arrives: the ground heaves, every roofed building in the village comes down and
-  // burns. Everyone has already been driven out (ejectFromBuildings), so no one is buried, but no one has
-  // anywhere left to hide. Open ground (market, park, farm) is untouched.
-  private earthquake(demon: Agent, causeEventId: string): void {
-    const fallen = Array.from(this.deps.world.buildings.values()).filter((b) => isClosedBuilding(b))
-    if (fallen.length === 0) return
+  // What the village looks like as the Entity comes: each figure runs 0 to 1 (see Summoning.ts).
+  private readSummoningState(demon: Agent): SummoningReading {
+    const people = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon && !a.state.outsider)
+    const cultists = people.filter((a) => isCultist(a.state))
+    const mean = (xs: number[], none: number): number => xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : none
+    const ritual = this.state.summonRitual
+    const shrine = ritual && Array.from(this.deps.world.buildings.values()).some((b) => b.type === BuildingType.CULT_SHRINE && b.cultId === ritual.cultId)
+    return readSummoning({
+      cultRatio: people.length ? cultists.length / people.length : 0,
+      participation: participationOf(ritual?.participants ?? 3),
+      faith: mean(cultists.map((a) => a.state.beliefSystem.faith / 100), 0.5),
+      corruption: this.deps.getTownCorruptionLevel(),
+      shrine: shrine ? 1 : 0.5,
+      sanity: mean(people.map((a) => a.state.sanity / 100), 0.7),
+    })
+  }
+
+  // The ground answers the summoning. How much of the village falls depends on how hard the Entity came: the
+  // roofed buildings nearest the summoning site go first, and burn. At the weakest the earth only trembles.
+  // Everyone has already been driven out (ejectFromBuildings), so no one is buried. Open ground (market,
+  // park, farm) is untouched.
+  private earthquake(demon: Agent, causeEventId: string, reading: SummoningReading): void {
+    const closed = Array.from(this.deps.world.buildings.values()).filter((b) => isClosedBuilding(b))
+    const centre = (b: { position: { x: number; y: number }; size: { x: number; y: number } }) => ({ x: b.position.x + b.size.x / 2, y: b.position.y + b.size.y / 2 })
+    const here = demon.state.position
+    closed.sort((a, b) => Math.hypot(centre(a).x - here.x, centre(a).y - here.y) - Math.hypot(centre(b).x - here.x, centre(b).y - here.y))
+    const fallen = closed.slice(0, Math.round(closed.length * reading.extent))
     const now = this.deps.getAbsoluteMinute()
     for (const building of fallen) {
       this.deps.worldInteraction.destroyBuilding(demon, building, true)
@@ -351,26 +405,68 @@ export class ReligionSystem {
       a.state.path = []
       a.state.pathIndex = 0
       a.state.emotionalState = EmotionalState.AFRAID
+      // the dread of it reaches everyone, not only those who saw it
+      if (reading.dread > 0 && !a.state.permanentInsanity) sanityLog.set(a.state, Math.max(0, a.state.sanity - reading.dread), 'entity', 'felt the earth heave as the Entity came')
     }
     const names = fallen.map((b) => b.name)
+    const total = closed.length
+    const scope = fallen.length === 0 ? 'The ground shook, but nothing came down.'
+      : fallen.length >= total ? `Every building collapsed and caught fire: ${names.join(', ')}.`
+        : `${fallen.length} of ${total} roofed buildings collapsed and caught fire: ${names.join(', ')}.`
     const event = this.deps.eventBus.emit({
       type: 'earthquake',
       agentId: demon.state.id,
       actionType: ActionType.DESTROY,
-      outcome: 'collapsed',
-      description: `An earthquake shook the village as ${demon.state.name} appeared. Every building collapsed and caught fire: ${names.join(', ')}.`,
+      outcome: fallen.length === 0 ? 'tremor' : fallen.length >= total ? 'collapsed' : 'partial',
+      description: `The earth shook as ${demon.state.name} appeared (${reading.tier}). ${scope}`,
       causationIds: [causeEventId],
-      worldStateDelta: { demonId: demon.state.id, destroyedBuildings: fallen.map((b) => b.id), count: fallen.length },
+      worldStateDelta: { demonId: demon.state.id, destroyedBuildings: fallen.map((b) => b.id), count: fallen.length, tier: reading.tier },
       observers: survivors.map((a) => a.state.id),
     })
     for (const a of survivors) a.addRecentMemory(event)
     this.deps.story.queueStoryMoment(
       'world_event',
-      'The Earthquake',
-      `As ${demon.state.name} appeared, the ground heaved and ${fallen.length} buildings (${names.join(', ')}) collapsed and caught fire. The survivors stood in the open, with nowhere left to hide.`,
+      fallen.length === 0 ? 'The Tremor' : 'The Earthquake',
+      `As ${demon.state.name} appeared, the ground heaved. ${scope} ${fallen.length >= total && total > 0 ? 'The survivors stood in the open, with nowhere left to hide.' : 'The rest of the village stood, shaken.'}`,
       demon.state.id,
       event.id
     )
+    this.state.telemetry.summonings.push({
+      ...reading,
+      day: Math.floor(now / 1440) + 1,
+      buildingsFallen: fallen.length,
+      buildingsStanding: total - fallen.length,
+      livingBefore: survivors.length,
+    })
+  }
+
+  // The Entity cannot be killed, but it can only hold itself in the world for as long as what called it
+  // allows. When that runs out it goes, and the village is left with what it did.
+  private withdrawEntity(demon: Agent): void {
+    const name = demon.state.name
+    const survivors = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon)
+    this.deps.activeBlocks.delete(demon.state.id)
+    this.deps.decisionQueue.delete(demon.state.id)
+    this.deps.pendingDecisions.delete(demon.state.id)
+    this.deps.llmRequestStatuses.delete(demon.state.id)
+    const agents = this.deps.getAgents()
+    const at = agents.indexOf(demon)
+    if (at >= 0) agents.splice(at, 1)
+    this.deps.simManager.removeAgent(demon.state.id)
+    const event = this.deps.eventBus.emit({
+      type: 'entity_withdrawn',
+      agentId: demon.state.id,
+      actionType: ActionType.MOVE,
+      outcome: 'withdrawn',
+      description: `${name} could no longer hold itself in the world and was gone. ${survivors.length} villager${survivors.length === 1 ? '' : 's'} remain.`,
+      causationIds: [],
+      worldStateDelta: { demonId: demon.state.id, tier: demon.state.demon?.tier, survivors: survivors.length },
+      observers: survivors.map((a) => a.state.id),
+    })
+    for (const a of survivors) a.addRecentMemory(event)
+    this.deps.story.queueStoryMoment('world_event', `${name} Withdraws`, `${event.description} What it broke stays broken.`, demon.state.id, event.id)
+    const record = [...this.state.telemetry.summonings].reverse().find((r) => r.withdrewAtMinute === undefined)
+    if (record) { record.withdrewAtMinute = this.deps.getAbsoluteMinute(); record.livingAtWithdrawal = survivors.length }
   }
 
   // The Entity cannot enter a building, and the moment it appears everyone indoors is driven out onto
@@ -2125,7 +2221,10 @@ export class ReligionSystem {
   // tear it down. Nothing is spared and nothing is built; it only rests once nothing is left to destroy.
   // A user command still takes priority (commandDemon clears the block), and the Entity resumes afterwards.
   public updateDemonAutonomousBehavior(agent: Agent): void {
-    if (!agent.state.alive || !agent.state.demon || this.deps.activeBlocks.has(agent.state.id)) return
+    if (!agent.state.alive || !agent.state.demon) return
+    const leaves = agent.state.demon.withdrawsAtMinute
+    if (leaves !== undefined && this.deps.getAbsoluteMinute() >= leaves) { this.withdrawEntity(agent); return }
+    if (this.deps.activeBlocks.has(agent.state.id)) return
 
     const nearest = <T>(items: T[], at: (item: T) => { x: number; y: number }): T[] =>
       [...items].sort((a, b) => {

@@ -1439,11 +1439,12 @@ export class CultSystem {
           const hadCredit = this.deps.getAgents().some((candidate) => candidate.state.demon) ||
             this.deps.getDemonSummonCredits() >= 1
           const newDemonSummonCredits = this.deps.grantDemonSummonCredit(summonSite!)
+          if (agent.state.cult) this.deps.recordSummonRitual(summoningMembers.length, agent.state.cult.id)
           delta.requiredMembers = 3
           delta.livingMembers = summoningMembers.length
           delta.demonSummonCredits = newDemonSummonCredits
           delta.summonSite = summonSite
-          description = `${agent.state.name} gathered ${summoningMembers.length - 1} fellow members of ${cult.name} at ${action.target} and completed the summoning ritual${hadCredit ? ', but the world can only ever bear one Entity, and that threshold has already been crossed' : ', granting the user the single, world-ending Entity summon charge'}.`
+          description = `${agent.state.name} gathered ${summoningMembers.length - 1} fellow members of ${cult.name} at ${action.target} and completed the summoning ritual${hadCredit ? ', but the Entity has already been called' : ', granting the user a summon charge for the Entity'}.`
         }
         break
       }
