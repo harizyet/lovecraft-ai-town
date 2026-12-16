@@ -9,6 +9,7 @@ import type { RumourSystem } from './RumourSystem'
 import { SystemDeps } from './SystemDeps'
 import { Fate, isMythos, MythosData, MythosEvents, MythosKind } from './MythosEvents'
 import { llmLog, VILLAGE } from '@/monitor/llmLog'
+import { getMode } from '@/modes/GameMode'
 
 // The narrative director. It advances the story of the village on its own: now and then a
 // calamity (famine, drought, sickness...) or a stroke of fortune befalls the whole community
@@ -43,6 +44,18 @@ interface Template {
   weather?: 'clear' | 'cloudy' | 'rain' | 'storm'
   weight: number
 }
+
+// Game mode opens on an omen, and an Entity village meets more of them than most. These give each one its own
+// sign and its own question: the model takes one as a spark and invents from there, and without a model one
+// is used as it stands. The mechanics are the omen's in every case (yes steadies the village, no lets dread in).
+const OMEN_VARIANTS: { title: string; sign: string; question: string; passText: string; failText: string }[] = [
+  { title: 'The Wrong Stars', sign: 'Strange lights have been seen over the hills at night, and the dogs will not stop howling.', question: 'Shall the village post a night watch on the hill road?', passText: 'Lanterns burn on the hill road all night, and people sleep a little better for it.', failText: 'No watch is posted. Every window that looks toward the hills is shuttered, and nobody sleeps.' },
+  { title: 'The Tide That Did Not Return', sign: 'The water drew back far past the old marks and left things on the sand that nobody will describe.', question: 'Shall the village clear the shore and burn what was left there?', passText: 'The shore is raked and the heap is burned. The smell passes, and so does some of the fear.', failText: 'The things are left where they lie. Children go down to look at them.' },
+  { title: 'The Bell at Three', sign: 'Something rang the bell three times in the dead of night, and the tower door was found locked.', question: 'Shall the village take down the bell rope and seal the tower?', passText: 'The tower is nailed shut. The nights pass quietly enough.', failText: 'The tower is left as it was. People lie awake waiting for the hour.' },
+  { title: 'The Sweet Water', sign: 'The wells have turned strangely sweet, and those who drink speak in their sleep.', question: 'Shall the wells be closed and water carried from the upper spring?', passText: 'Water is hauled down from the spring. The talking in the night stops for most.', failText: 'The wells stay open. The sleepers begin to answer one another.' },
+  { title: 'The Birds on the Roofs', sign: 'Every bird in the valley has gathered on the rooftops, facing the same way, and none will sing.', question: 'Shall the whole village turn out with pans and shot to drive them off?', passText: 'The din lasts until dusk and the roofs are cleared. People laugh for the first time in days.', failText: 'The birds are left alone. They do not leave, and people stop going out of doors.' },
+  { title: 'The Tracks in the Yard', sign: 'Wet tracks no animal could have made circle house after house and end nowhere.', question: 'Shall neighbours double up under one roof until this passes?', passText: 'No one sleeps alone, and the company does them good.', failText: 'Each household bars its own door and listens by itself.' },
+]
 
 const TEMPLATES: Record<NarrativeKind, Template> = {
   famine: {
@@ -523,6 +536,16 @@ export class NarrativeSystem {
           failText: `Nothing is rebuilt. The ruin of ${burnt.name} is left where it fell.`,
         }
       }
+      let spark: (typeof OMEN_VARIANTS)[number] | undefined
+      if (kind === 'omen' && getMode() === 'entity') {
+        const used = new Set(this.state.events.map((e) => e.title))
+        const fresh = OMEN_VARIANTS.filter((v) => !used.has(v.title))
+        const pool = fresh.length ? fresh : OMEN_VARIANTS
+        spark = pool[Math.floor(Math.random() * pool.length)]
+        tpl = { ...tpl, title: spark.title, description: `${spark.sign} People sleep badly and speak of things they dreamed.`, question: spark.question, passText: spark.passText, failText: spark.failText }
+        // the opening omen arrives while the village is first thinking; give the model a moment to come free
+        for (let waited = 0; waited < 40 && this.deps.aiProvider?.isAvailable() && this.deps.isLLMRequestInFlight(); waited++) await new Promise((r) => setTimeout(r, 500))
+      }
       const days = tpl.days[0] + Math.floor(Math.random() * (tpl.days[1] - tpl.days[0] + 1))
       let text: Partial<NarrativeText> = {}
       if (this.deps.aiProvider?.isAvailable() && !this.deps.isLLMRequestInFlight()) {
@@ -533,7 +556,9 @@ export class NarrativeSystem {
             'narrative',
             'world event narration',
             () => this.deps.aiProvider!.generateNarrativeText(
-              `Write the village's world event: a ${kind.replace('_', ' ')}.\nThe mechanics: ${tpl.description} If the assembly votes yes: ${tpl.passText} If it votes no: ${tpl.failText}\nThe assembly question must ask, as a yes/no question, whether to do the following: ${tpl.question}\nVillage today: ${ctx}`
+              spark
+                ? `Write the village's world event: an omen, a sign that something is wrong, which frightens people and costs them sleep.\nInvent your own sign and your own answer to it. For flavour only, one possibility is: "${spark.sign}" -- do better than copying it, and tie it to a real place or person in the village if you can.\nThe assembly question must be a yes/no question proposing one concrete thing the villagers would do together about YOUR sign. Do not propose a vigil or prayers at the church. Voting yes must steady the village; voting no must let the dread deepen.\nSigns already seen (do not repeat them): ${this.state.events.map((e) => e.title).join('; ') || 'none'}.\nVillage today: ${ctx}`
+                : `Write the village's world event: a ${kind.replace('_', ' ')}.\nThe mechanics: ${tpl.description} If the assembly votes yes: ${tpl.passText} If it votes no: ${tpl.failText}\nThe assembly question must ask, as a yes/no question, whether to do the following: ${tpl.question}\nVillage today: ${ctx}`
             ),
             2
           )
