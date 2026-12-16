@@ -841,7 +841,7 @@ export interface AgentState {
     casePause?: number
     nextTarget?: string // whom the model chose to ask next
     nextQuestion?: string
-    notebook?: { minute: number; text: string }[]
+    notebook?: { minute: number; text: string; kind?: 'arrival' | 'note' | 'threat' | 'fire' | 'end' }[]
   }
   memory: AgentMemory
   relationships: AgentRelationship[]

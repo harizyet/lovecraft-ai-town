@@ -29,6 +29,7 @@ import { EventBus } from '@/interaction/EventBus'
 import { backend, SaveEnvelope, SaveKind, stamp } from '@/persistence/BackendClient'
 import { autoSaveSetting } from '@/persistence/autoSave'
 import { getMode, isPlayable, setMode } from '@/modes/GameMode'
+import { CasebookView } from '@/modes/CasebookView'
 import { EntityHud } from '@/modes/EntityHud'
 import { VillageHistory } from '@/monitor/history'
 import { sanityLog } from '@/monitor/sanityLog'
@@ -78,6 +79,7 @@ export class SimulationManager {
   private agentManager: AgentManager | null
   private debugOverlay: DebugOverlay
   private entityHud?: EntityHud
+  private casebook?: CasebookView
   private hudPanel: HUDPanel
   private conversationPanel: ConversationPanel
   private courtPanel: CourtPanel
@@ -173,7 +175,9 @@ export class SimulationManager {
     this.hudPanel = new HUDPanel(this.world)
     this.debugOverlay = new DebugOverlay(this.eventBus)
     if (getMode() === 'entity') this.entityHud = new EntityHud()
-    new MonitorPanel({ agents: () => this.getAgentsArray(), history: () => this.history, minute: () => this.gameMinute(), stories: () => this.agentManager?.getStoryMoments() ?? [] })
+    // the Casebook is in both modes; an Entity's stays shut until an investigator's coming has been reported
+    this.casebook = new CasebookView(() => this.agentManager?.getCasebook() ?? [], getMode() === 'entity')
+    if (getMode() !== 'entity') new MonitorPanel({ agents: () => this.getAgentsArray(), history: () => this.history, minute: () => this.gameMinute(), stories: () => this.agentManager?.getStoryMoments() ?? [] })
     llmLog.minute = () => this.gameMinute()
     sanityLog.minute = () => this.gameMinute()
     this.eventBus.on('*', (event) => this.history.timeline.note(event, this.gameMinute(), {
@@ -1004,6 +1008,18 @@ export class SimulationManager {
     const godState = this.agentManager.getGodInterventionState()
     this.debugOverlay.updateGodControls(this.getAgentsArray(), godState, this.agentManager.getUnblessedRelics())
     this.entityHud?.update(this.getAgentsArray(), godState, this.agentManager.getInvestigatorStatus())
+    if (this.casebook) {
+      if (getMode() === 'entity') {
+        // open once the chronicle or the Gazette has covered an investigator's arrival
+        const moments = this.agentManager.getStoryMoments()
+        const investigators = new Set(this.getAgentsArray().filter((a) => a.outsider?.kind === 'investigator').map((a) => a.id))
+        this.casebook.setUnlocked(moments.some((m) => m.status !== 'pending' && (
+          m.kind === 'investigator_called' || m.kind === 'investigator_successor' || m.kind === 'investigator_party' ||
+          (m.kind === 'news_arrival' && m.agentId !== undefined && investigators.has(m.agentId))
+        )))
+      }
+      this.casebook.update()
+    }
 
     this.conversationPanel.update(this.agentManager.getAgents())
     this.courtPanel.update(this.agentManager.getRumours(), this.getAgentsArray())

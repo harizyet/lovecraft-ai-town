@@ -1,3 +1,4 @@
+import { getMode } from '@/modes/GameMode'
 import { openOptions } from './OptionsPanel'
 import {
   AgentState,
@@ -64,10 +65,21 @@ export class DebugOverlay {
     this.cultTrackerPanel = this.createCultTrackerPanel()
 
     const monitor = document.createElement('button')
-    monitor.textContent = 'Village monitor: charts and relationships'
+    // An Entity has no use for charts of the village: it gets the investigators' story instead
+    const entity = getMode() === 'entity'
+    monitor.textContent = entity ? "Casebook: the investigators' story" : 'Village monitor: charts and relationships'
     monitor.style.cssText = 'display:block;width:calc(100% - 20px);margin:10px;padding:7px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#3c4a58;color:#fff;font:inherit;'
-    monitor.addEventListener('click', () => window.dispatchEvent(new CustomEvent('open-monitor')))
+    monitor.addEventListener('click', () => window.dispatchEvent(new CustomEvent(entity ? 'open-casebook' : 'open-monitor')))
+    if (entity) monitor.classList.add('casebook-btn')
     this.container.appendChild(monitor)
+    if (!entity) {
+      // the simulator keeps the monitor and adds the casebook beside it
+      const casebook = document.createElement('button')
+      casebook.textContent = "Casebook: the investigators' story"
+      casebook.style.cssText = monitor.style.cssText
+      casebook.addEventListener('click', () => window.dispatchEvent(new CustomEvent('open-casebook')))
+      this.container.appendChild(casebook)
+    }
     this.container.appendChild(this.agentPanel)
     document.body.appendChild(this.controlsPanel)
     document.body.appendChild(this.godAbilityConfirmPanel)
