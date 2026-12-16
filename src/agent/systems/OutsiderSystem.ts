@@ -1,3 +1,5 @@
+import { chooseRuse, type Ruse } from '@/agent/systems/Deception'
+import { calledByInvestigator, describeFace, hasHeardOf, hearName, hearNamesIn, isInvestigatorAgent, nameForms, says, knowsNameOf, knowsTrade, recognise, recognises } from '@/agent/systems/Strangers'
 import { Agent } from '@/agent/Agent'
 import { ActionType, AgentAction, Building, BuildingType } from '@/types'
 import { doorOf, isClosedBuilding } from '@/utils/AStarPathfinder'
@@ -5,6 +7,7 @@ import { isCultist, isSteadfast, leadsCult } from '@/utils/Obsession'
 import { getMode } from '@/modes/GameMode'
 import { llmLog, VILLAGE } from '@/monitor/llmLog'
 import { SystemDeps } from './SystemDeps'
+import { isCosmicCult } from './Endings'
 
 export interface OutsiderState {
   investigatorOutsiderSpawned: boolean
@@ -181,7 +184,9 @@ export class OutsiderSystem {
       },
       observers: witnesses.map((agent) => agent.state.id),
     })
-    for (const witness of witnesses) witness.addRecentMemory(event)
+    // villagers see only a stranger step off the coach
+    const seen = kind === 'investigator' ? { ...event, description: 'A stranger stepped off the evening coach.' } : event
+    for (const witness of witnesses) witness.addRecentMemory(witness === outsider ? event : seen)
     if (kind === 'investigator') this.log(outsider, successor ? `${event.description} ${successor.backstory}` : event.description, 'arrival')
     if (!successor?.quietStory) this.deps.story.queueStoryMoment(
       successor ? 'investigator_successor' : kind === 'investigator' ? 'investigator_called' : 'examiner_called',
@@ -195,20 +200,8 @@ export class OutsiderSystem {
 
   updateInvestigatorPatrolAndCombat(agent: Agent): void {
     if (!agent.state.alive) return
-    if (agent.state.outsider?.kind === 'investigator' && !this.deps.getAgents().some((a) => a.state.alive && a.state.demon)) {
-      if (this.cultConflict(agent)) return
-    }
-    // With the Entity here there is no hurting it, but what holds it in the world can still be broken: its
-    // cult's shrine is burned, and the case against its people goes on.
-    const held = agent.state.outsider?.kind === 'investigator'
-      ? this.deps.getAgents().find((a) => a.state.alive && a.state.demon?.anchor)?.state.demon?.anchor
-      : undefined
-    if (held) {
-      const p = (agent.state.investigatorPatrol ??= { visitedBuildingIds: [] })
-      const shrine = Array.from(this.deps.world.buildings.values()).find((b) => b.type === BuildingType.CULT_SHRINE && b.cultId === held.cultId)
-      if (shrine) { p.burnTargetId = shrine.id; p.confirmedSites ??= []; if (this.carryOutBurning(agent, p)) return }
-      if (this.cultConflict(agent)) return
-    }
+    // The case comes first, Entity or no: they act on what they believe, right or wrong.
+    if (agent.state.outsider?.kind === 'investigator' && this.cultConflict(agent)) return
 
     // 1. Check for visible demons (distance <= 8)
     const demon = this.deps.getAgents().find(
@@ -531,8 +524,7 @@ export class OutsiderSystem {
     const dead = this.deps.getAgents().filter((a) => !a.state.alive && !a.state.demon && !a.state.outsider && !a.state.exiled).length
     const since = Math.max(0, dead - (p.deathsAtArrival ?? dead))
     const top = Math.max(0, ...Object.values(p.suspicion ?? {}))
-    const total = 22 * (p.confirmedCultists?.length ?? 0) + 35 * (p.confirmedSites?.length ?? 0) + 6 * since +
-      30 * this.deps.getTownCorruptionLevel() + 0.25 * top
+    const total = 22 * (p.confirmedCultists?.length ?? 0) + 35 * (p.confirmedSites?.length ?? 0) + 6 * since + 0.25 * top
     return Math.max(0, Math.min(100, Math.round(total)))
   }
 
@@ -541,8 +533,18 @@ export class OutsiderSystem {
     const p = (agent.state.investigatorPatrol ??= { visitedBuildingIds: [] })
     p.suspicionLevel = this.suspicionOf(agent, p)
     p.deadline ??= (agent.state.outsider?.enteredAtMinute ?? now) + STAY_DAYS * DAY
-    if (p.leaving || now < p.deadline) return
-    if (p.suspicionLevel >= 35 || this.deps.getAgents().some((a) => a.state.alive && a.state.demon)) { p.deadline = now + DAY; return }
+    if (p.leaving) return
+    // The one they named is gone and nothing else holds their attention: to them, the matter is settled.
+    const agents = this.deps.getAgents()
+    const gone = (p.confirmedCultists ?? []).map((id) => agents.find((a) => a.state.id === id)).find((a) => a && !a.state.alive)
+    const others = Object.entries(p.suspicion ?? {}).some(([id, v]) => v >= 40 && agents.some((a) => a.state.id === id && a.state.alive))
+    if (gone && !others && !this.entityAbroad()) {
+      p.closedOn = gone.state.name
+      this.deps.recordInvestigatorEffect('casesClosed', 1)
+    } else {
+      if (now < p.deadline) return
+      if (p.suspicionLevel >= 35 || this.entityAbroad()) { p.deadline = now + DAY; return }
+    }
     p.leaving = true
     p.burnTargetId = undefined
     p.hunters = []
@@ -569,16 +571,17 @@ export class OutsiderSystem {
     agent.state.path = []
     agent.state.pathIndex = 0
     agent.state.alive = false
-    agent.state.exiled = { atMinute: this.deps.getAbsoluteMinute(), courtSessionId: '', reason: 'left the village, having found nothing' }
+    const closed = agent.state.investigatorPatrol?.closedOn
+    agent.state.exiled = { atMinute: this.deps.getAbsoluteMinute(), courtSessionId: '', reason: closed ? 'left the village, believing the matter settled' : 'left the village, having found nothing' }
     const event = this.deps.eventBus.emit({
-      type: 'investigator_left', agentId: agent.state.id, actionType: ActionType.MOVE, outcome: 'found_nothing',
-      description: `${name} left the village on the morning coach, having found nothing and no proof of anything strange.`,
+      type: 'investigator_left', agentId: agent.state.id, actionType: ActionType.MOVE, outcome: closed ? 'case_closed' : 'found_nothing',
+      description: closed ? `${name} left the village on the morning coach, satisfied that the trouble ended with ${closed}.` : `${name} left the village on the morning coach, having found nothing and no proof of anything strange.`,
       causationIds: [], worldStateDelta: { suspicion: agent.state.investigatorPatrol?.suspicionLevel ?? 0 },
       observers: this.deps.getAgents().filter((a) => a.state.alive).map((a) => a.state.id),
     })
     this.log(agent, event.description, 'end')
     for (const a of this.deps.getAgents()) if (a.state.alive) a.addRecentMemory(event)
-    this.deps.story.queueStoryMoment('investigator_left', name, event.description, agent.state.id, event.id)
+    this.deps.story.queueStoryMoment(closed ? 'investigator_closed' : 'investigator_left', name, event.description, agent.state.id, event.id)
     return true
   }
 
@@ -687,7 +690,10 @@ export class OutsiderSystem {
   private watchCults(agent: Agent, p: NonNullable<Agent['state']['investigatorPatrol']>, now: number): void {
     const partner = agent.getConversationPartnerId()
     const cultists = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon && !a.state.outsider && isCultist(a.state))
-    for (const site of this.cultSites()) {
+    // the real meeting places (which their people guard) and whatever the Investigator has been led to suspect
+    const watchList = new Map(this.cultSites().map((b) => [b.id, b]))
+    for (const id of p.suspectedSites ?? []) { const b = this.deps.world.buildings.get(id); if (b) watchList.set(id, b) }
+    for (const site of watchList.values()) {
       const centre = this.siteCentre(site)
       const d = Math.hypot(agent.state.position.x - centre.x, agent.state.position.y - centre.y)
       const watched = p.siteWatch![site.id] ?? 0
@@ -698,11 +704,12 @@ export class OutsiderSystem {
         p.confirmedSites!.push(site.id)
         const ev = this.deps.eventBus.emit({
           type: 'investigator_suspicion', agentId: agent.state.id, actionType: ActionType.INVESTIGATE, outcome: 'site_confirmed',
-          description: `${agent.state.name} has confirmed that ${site.name} is a cult's meeting place.`,
+          description: `${agent.state.name} is satisfied that ${site.name} is a cult's meeting place.`,
           causationIds: [], worldStateDelta: { buildingId: site.id, cultId: site.cultId }, observers: [],
         })
         agent.addRecentMemory(ev)
         this.log(agent, ev.description, 'note')
+        this.record(p, 'observation', `You watched ${site.name} and are sure what you saw there was not ordinary.`)
       }
     }
     // who decides to silence the Investigator: someone questioned and suspected, someone whose site is being
@@ -740,8 +747,13 @@ export class OutsiderSystem {
     for (const k of this.deps.getPublicKillings()) {
       if (p.gazetteRead.includes(k.victimId)) continue
       p.gazetteRead.push(k.victimId)
+      for (const id of [k.killerId, k.victimId]) {
+        const named = this.deps.getAgents().find((a) => a.state.id === id)
+        if (named) hearName(agent, named)
+      }
       // the Gazette is taken at face value: it names the killer, so the killer is a suspect
       p.suspicion![k.killerId] = Math.max(p.suspicion![k.killerId] ?? 0, 45)
+      this.record(p, 'gazette', `${k.killerName} killed ${k.victimName}.`)
       this.note(agent, p, `The Gazette says ${k.killerName} killed ${k.victimName}. ${agent.state.name} takes that as fact and wants to speak with ${k.killerName}.`)
       p.nextTarget ??= k.killerId
     }
@@ -766,18 +778,31 @@ export class OutsiderSystem {
   private chooseInterviewee(agent: Agent, p: NonNullable<Agent['state']['investigatorPatrol']>): Agent | undefined {
     const now = this.deps.getAbsoluteMinute()
     const people = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon && !a.state.outsider && a.state.id !== agent.state.id)
-    const named = p.nextTarget ? people.find((a) => a.state.id === p.nextTarget) : undefined
+    // a name alone does not say which of these people it belongs to
+    const named = people.find((a) => a.state.id === p.nextTarget && recognises(agent, a))
     if (named) return named
     const fresh = people.filter((a) => now - (p.interviewed?.[a.state.id] ?? -9999) > 600)
     // those the case already points at first, then whoever is nearest
-    return fresh.sort((x, y) => ((p.suspicion?.[y.state.id] ?? 0) - (p.suspicion?.[x.state.id] ?? 0)) || agent.distanceTo(x.state) - agent.distanceTo(y.state))[0]
+    return fresh.sort((x, y) => ((recognises(agent, y) ? p.suspicion?.[y.state.id] ?? 0 : 0) - (recognises(agent, x) ? p.suspicion?.[x.state.id] ?? 0 : 0)) || agent.distanceTo(x.state) - agent.distanceTo(y.state))[0]
   }
 
   private defaultQuestion(agent: Agent, p: NonNullable<Agent['state']['investigatorPatrol']>, target: Agent): string {
     const pred = agent.state.outsider?.predecessorName
-    if ((p.suspicion?.[target.state.id] ?? 0) >= 40) return `I'm told you're a name in the Gazette. I'd like to hear in your own words what happened. What do you know of the deaths in the village?`
-    if (pred) return `I'm looking into what became of ${pred}, who came here before me. Did you speak with them, or notice anything strange since?`
-    return `I'm ${agent.state.name}, come about the deaths in this village. Have you noticed anything strange lately, or anyone acting oddly?`
+    const intro = knowsNameOf(target, agent) ? '' : `I'm ${agent.state.name}. `
+    if (recognises(agent, target) && (p.suspicion?.[target.state.id] ?? 0) >= 40) return `${intro}I'm told you're a name in the Gazette. I'd like to hear in your own words what happened. What do you know of the deaths in the village?`
+    if (pred) return `${intro}I'm looking into what became of ${pred}, who came here before me. Did you speak with them, or notice anything strange since?`
+    return `${intro}I've come about the deaths in this village. Might I have your name, and ask whether you've noticed anything strange lately?`
+  }
+
+  // Someone forthcoming will point out a person the Investigator has only heard named.
+  private pointOut(agent: Agent, p: NonNullable<Agent['state']['investigatorPatrol']>, guide: Agent): void {
+    if (guide.state.personality.friendliness < 0.5) return
+    const wanted = this.deps.getAgents()
+      .filter((a) => a.state.alive && !a.state.outsider && a !== guide && hasHeardOf(agent, a) && !recognises(agent, a))
+      .sort((x, y) => (p.suspicion?.[y.state.id] ?? 0) - (p.suspicion?.[x.state.id] ?? 0))[0]
+    if (!wanted) return
+    recognise(agent, wanted)
+    this.note(agent, p, `${calledByInvestigator(agent, guide, this.deps.getAgents())} pointed out ${wanted.state.name} to ${agent.state.name}.`, wanted.state.id)
   }
 
   private casework(agent: Agent, p: NonNullable<Agent['state']['investigatorPatrol']>): boolean {
@@ -792,9 +817,9 @@ export class OutsiderSystem {
       const target = this.chooseInterviewee(agent, p)
       if (!target) return false
       iv = p.interview = { targetId: target.state.id, stage: 'approach', startedAt: now, question: p.nextQuestion || this.defaultQuestion(agent, p, target) }
-      p.nextTarget = undefined
+      if (target.state.id === p.nextTarget) p.nextTarget = undefined
       p.nextQuestion = undefined
-      this.deps.startBlock(agent, { action: 'investigate', target: target.state.name, reasoning: `Questioning ${target.state.name}.`, dialogue: '', emotionalState: 'determined', durationMinutes: 40 }, [], undefined, false)
+      this.deps.startBlock(agent, { action: 'investigate', target: target.state.name, reasoning: `Questioning ${calledByInvestigator(agent, target, this.deps.getAgents())}.`, dialogue: '', emotionalState: 'determined', durationMinutes: 40 }, [], undefined, false)
     }
     const target = this.deps.getAgents().find((a) => a.state.id === iv!.targetId)
     const abandon = (): boolean => {
@@ -819,6 +844,7 @@ export class OutsiderSystem {
         : cm.initiateConversation(agent, target, iv.question, `an interview with ${agent.state.name}`, simTime, true)
       if (!started) return abandon()
       this.deps.agentInteraction.handleConversation(agent, target, iv.question, [])
+      iv.ruse = this.ruseFor(target)
       iv.stage = 'asked'
       iv.askedAt = now
       return true
@@ -829,7 +855,11 @@ export class OutsiderSystem {
     if (!replied && now - (iv.askedAt ?? now) < 40) return true
     const ai = this.deps.aiProvider
     if (ai?.isAvailable() && this.deps.isLLMRequestInFlight() && now - (iv.askedAt ?? now) < 120) return true
+    // a liar has their story ready whether or not a better one came to them
+    if (!replied && iv.ruse && cm.addTurn(target, agent, iv.ruse.line, simTime)) this.deps.agentInteraction.handleConversation(target, agent, iv.ruse.line, [])
     const transcript = (conv?.exchanges ?? []).slice(-6).map((e) => `${e.speakerName}: ${e.dialogue}`)
+    // names spoken in the answer are now known names
+    for (const e of conv?.exchanges ?? []) if (e.speakerId === target.state.id) hearNamesIn(agent, e.dialogue, this.deps.getAgents())
     p.assessing = true
     void this.assess(agent, p, target, transcript)
     return true
@@ -839,19 +869,37 @@ export class OutsiderSystem {
     const now = this.deps.getAbsoluteMinute()
     const ai = this.deps.aiProvider
     let result: Awaited<ReturnType<NonNullable<typeof ai>['generateInvestigatorCaseNote']>> | undefined
+    const ruse = p.interview?.ruse
+    const told = this.takeStatement(agent, p, target, transcript)
+    // a mind that is giving way starts to doubt the people it came with
+    const frayed = agent.state.sanity < 50
+    const suspects = (): Agent[] => this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon && a.state.id !== agent.state.id && (!a.state.outsider || (frayed && a.state.outsider.kind === 'investigator')))
     try {
       if (ai?.isAvailable() && !this.deps.isLLMRequestInFlight()) {
-        const people = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon && !a.state.outsider && a.state.id !== agent.state.id)
+        const people = suspects()
+        const everyone = this.deps.getAgents()
+        const called = (a: Agent): string => calledByInvestigator(agent, a, everyone)
+        const seen = (a: Agent): string => {
+          const who = recognises(agent, a) ? a.state.name : describeFace(a, everyone)
+          const trade = isInvestigatorAgent(a) ? 'Investigator' : knowsTrade(agent, a) ? a.state.currentJob : undefined
+          return `${who}${trade ? ` (${trade})` : ''}${p.interviewed?.[a.state.id] !== undefined ? ' [already asked]' : ''}`
+        }
+        const faceless = people.filter((a) => hasHeardOf(agent, a) && !recognises(agent, a)).map((a) => a.state.name)
         const buildings = Array.from(this.deps.world.buildings.values()).filter((b) => isClosedBuilding(b) || b.cultId)
         const gazette = this.deps.getPublicKillings().map((k) => `${k.killerName} killed ${k.victimName}`)
         const pred = agent.state.outsider?.predecessorName
         const prompt = [
           `You are ${agent.state.name}${pred ? `, come to find out what became of ${pred}` : ', come about the deaths in the village'}. Day ${this.deps.getCurrentDay()}.`,
           `What the Gazette has printed (true): ${gazette.length ? gazette.join('; ') : 'nothing that names anyone'}.`,
+          `What has reached you (source in brackets; only the Gazette is certain): ${(p.evidence ?? []).slice(-12).map((e) => `[${e.source}${e.from ? ` from ${e.from}` : ''}] ${e.text}`).join(' | ') || 'nothing yet'}.`,
+          `Whom you suspect now (0-100): ${Object.entries(p.suspicion ?? {}).filter(([, v]) => v >= 10).map(([id, v]) => `${(people.some((a) => a.state.id === id) ? called(people.find((a) => a.state.id === id)!) : 'someone gone')} ${Math.round(v)}${p.confirmedCultists?.includes(id) ? ' (you are convinced)' : ''}`).join(', ') || 'no one'}.`,
+          ...(frayed ? ['You have barely slept and your nerves are going. Coincidences look like design, and you are no longer sure of your own companions.'] : []),
           `Your notebook so far: ${(p.notebook ?? []).slice(-4).map((n) => n.text).join(' | ') || 'empty'}.`,
-          `Villagers (use these names only): ${people.map((a) => `${a.state.name} (${a.state.currentJob ?? 'villager'}${p.interviewed?.[a.state.id] !== undefined ? ', already asked' : ''})`).join(', ')}.`,
+          `The people here (refer to them exactly as written; you learn a name or trade only when it is told to you): ${people.map(seen).join(', ')}.`,
+          ...(faceless.length ? [`Names you have heard but cannot yet put a face to: ${faceless.join(', ')}.`] : []),
+          'Villagers do not know your name or your business unless you have told them. Put either into nextQuestion only if you mean the person to know it.',
           `Buildings (use these names only): ${buildings.map((b) => b.name).join(', ')}.`,
-          `You have just spoken with ${target.state.name}:\n${transcript.join('\n') || '(they said nothing)'}`,
+          `You have just spoken with ${called(target)}:\n${transcript.map((l) => l.startsWith(`${target.state.name}:`) ? `${called(target)}${l.slice(target.state.name.length)}` : l).join('\n') || '(they said nothing)'}`,
         ].join('\n')
         this.deps.setLLMRequestInFlight(true)
         try {
@@ -866,19 +914,14 @@ export class OutsiderSystem {
     }
     try {
       const people = this.deps.getAgents()
-      const find = (name: string): Agent | undefined => people.find((a) => a.state.alive && a.state.name.toLowerCase() === name.toLowerCase())
+      const find = (name: string): Agent | undefined => {
+        const said = name.toLowerCase().trim()
+        return people.find((a) => a.state.alive && ((hasHeardOf(agent, a) && a.state.name.toLowerCase() === said) || (!a.state.outsider && describeFace(a, people) === said)))
+      }
       if (result) {
         for (const a of result.assessments) {
           const who = find(a.name)
-          if (!who || who.state.id === agent.state.id) continue
-          const level = Math.max(0, Math.min(100, (p.suspicion![who.state.id] ?? 0) + a.delta))
-          p.suspicion![who.state.id] = level
-          if (level >= 50 && !p.confirmedCultists!.includes(who.state.id)) {
-            p.confirmedCultists!.push(who.state.id)
-            this.note(agent, p, `${agent.state.name} is now convinced ${who.state.name} is involved: ${a.reason}`, who.state.id)
-            who.addRecentMemory(this.deps.eventBus.getHistory().slice(-1)[0])
-            this.expose(agent, who)
-          }
+          if (who && who.state.id !== agent.state.id) this.weigh(agent, p, who, a.delta, a.reason)
         }
         for (const pl of result.places) {
           const b = Array.from(this.deps.world.buildings.values()).find((x) => x.name.toLowerCase() === pl.building.toLowerCase())
@@ -889,10 +932,14 @@ export class OutsiderSystem {
         if (result.nextQuestion) p.nextQuestion = result.nextQuestion
         this.note(agent, p, result.note, target.state.id)
       } else {
-        this.note(agent, p, `${agent.state.name} spoke with ${target.state.name} and learned little that could be relied on.`, target.state.id)
+        // without a model, every telling of a story counts again, whoever first told it
+        for (const t of told) if (t.about) this.weigh(agent, p, t.about, t.delta, `${calledByInvestigator(agent, target, people)} ${t.delta > 0 ? 'told a story about them' : 'spoke up for them'}`)
+        if (ruse?.kind === 'place' && ruse.buildingId && !(p.suspectedSites ??= []).includes(ruse.buildingId)) p.suspectedSites.push(ruse.buildingId)
+        this.note(agent, p, `${agent.state.name} spoke with ${calledByInvestigator(agent, target, people)} and learned little that could be relied on.`, target.state.id)
       }
     } finally {
       ;(p.interviewed ??= {})[target.state.id] = now
+      this.pointOut(agent, p, target)
       this.persuadeToLeave(agent, p, target)
       p.interview = undefined
       p.assessing = false
@@ -902,18 +949,88 @@ export class OutsiderSystem {
     }
   }
 
+  private record(p: NonNullable<Agent['state']['investigatorPatrol']>, source: 'gazette' | 'testimony' | 'rumour' | 'observation', text: string, from?: string): void {
+    ;(p.evidence ??= []).push({ minute: this.deps.getAbsoluteMinute(), source, from, text: text.slice(0, 240) })
+    if (p.evidence.length > 60) p.evidence.shift()
+  }
+
+  private ruseFor(target: Agent): Ruse | undefined {
+    const talkedOf = new Set<string>()
+    for (const r of this.deps.rumours.values()) {
+      const about = r.archived ? undefined : this.deps.findAccusedAgent(r)
+      if (about) talkedOf.add(about.state.id)
+    }
+    return chooseRuse(target, this.deps.getAgents(), talkedOf, Array.from(this.deps.world.buildings.values()).filter((b) => isClosedBuilding(b)))
+  }
+
+  // What one villager had to say: their answers, and the stories they believe and pass along. A story heard
+  // from three people is written down three times.
+  private takeStatement(agent: Agent, p: NonNullable<Agent['state']['investigatorPatrol']>, target: Agent, transcript: string[]): { about?: Agent; delta: number }[] {
+    const said = transcript.filter((l) => l.startsWith(`${target.state.name}:`)).map((l) => l.slice(target.state.name.length + 1).trim()).join(' ')
+    const speaker = calledByInvestigator(agent, target, this.deps.getAgents())
+    if (said) this.record(p, 'testimony', said, speaker)
+    // a cultist does not pass on what is said against their own
+    const own = isCosmicCult(target.state.cult) ? target.state.cult!.id : undefined
+    const stories = Array.from(this.deps.rumours.values())
+      .filter((r) => !r.archived && r.beliefs.some((b) => b.agentId === target.state.id && b.stance === 'believer'))
+      .filter((r) => !own || this.deps.findAccusedAgent(r)?.state.cult?.id !== own)
+      .slice(-2)
+    for (const r of stories) {
+      hearNamesIn(agent, r.text, this.deps.getAgents())
+      this.record(p, 'rumour', r.text, speaker)
+    }
+    const told: { about?: Agent; delta: number }[] = stories.map((r) => {
+      const about = this.deps.findAccusedAgent(r)
+      return { about: about && about.state.id !== target.state.id ? about : undefined, delta: 12 }
+    })
+    // what a liar actually got said counts like anything else; only the research figures know better
+    const ruse = p.interview?.ruse
+    if (ruse && said) {
+      const about = this.deps.getAgents().find((a) => a.state.id === ruse.aboutId)
+      const place = ruse.buildingId ? this.deps.world.buildings.get(ruse.buildingId) : undefined
+      const delivered = about ? says(said, nameForms(about.state.name)) : place ? said.includes(place.name) : true
+      if (delivered) {
+        this.deps.recordInvestigatorEffect('liesTold', 1)
+        if (about) told.push({ about, delta: ruse.kind === 'vouch' ? -12 : 12 })
+      }
+    }
+    return told
+  }
+
+  // Moves a suspicion. Enough of it is a conviction, which is made public; a conviction can also be given up.
+  private weigh(agent: Agent, p: NonNullable<Agent['state']['investigatorPatrol']>, who: Agent, delta: number, reason: string): void {
+    const id = who.state.id
+    const level = Math.max(0, Math.min(100, ((p.suspicion ??= {})[id] ?? 0) + delta))
+    p.suspicion[id] = level
+    const convinced = (p.confirmedCultists ??= []).includes(id)
+    if (level >= 50 && !convinced) {
+      p.confirmedCultists.push(id)
+      this.deps.recordInvestigatorEffect('convictions', 1)
+      this.note(agent, p, `${agent.state.name} is now convinced ${calledByInvestigator(agent, who, this.deps.getAgents())} is involved: ${reason}`, id)
+      this.expose(agent, who)
+    } else if (level < 30 && convinced) {
+      p.confirmedCultists = p.confirmedCultists.filter((x) => x !== id)
+      this.deps.recordInvestigatorEffect('revisions', 1)
+      this.note(agent, p, `${agent.state.name} no longer believes ${calledByInvestigator(agent, who, this.deps.getAgents())} is involved: ${reason}`, id)
+    }
+  }
+
   // What an Investigator can do to a cult without any weapon: make what they know public. Only someone who
   // really is a cultist is exposed by it. The charge goes to whoever can act on it (which is what can bring
   // a court), and to anyone nearby; the faith of that cult's members is shaken.
   private expose(agent: Agent, cultist: Agent): void {
-    const cult = cultist.state.cult
-    if (!cult || !isCultist(cultist.state)) return
+    if (cultist.state.accusedByInvestigator) return
+    // whether they are right changes what follows in the village, never what the Investigator is told
+    const truly = isCosmicCult(cultist.state.cult)
+    const cult = truly ? cultist.state.cult : undefined
+    cultist.state.accusedByInvestigator = { minute: this.deps.getAbsoluteMinute(), by: agent.state.id, truly }
+    this.deps.recordInvestigatorEffect(truly ? 'accusationsTrue' : 'accusationsFalse', 1)
     const people = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon && !a.state.outsider && a.state.id !== cultist.state.id)
-    const rumour = this.deps.createRumour(`${agent.state.name} says ${cultist.state.name} is a secret cultist of ${cult.name}.`, 'natural', agent.state.id, undefined, 0.85)
-    rumour.groundTruth = true
+    const rumour = this.deps.createRumour(`${agent.state.acquaintance?.toldName.length ? agent.state.name : 'A stranger in the village'} says ${cultist.state.name} is a secret cultist.`, 'natural', agent.state.id, undefined, 0.85)
+    rumour.groundTruth = truly
     let told = 0
     for (const other of people) {
-      if (other.state.cult?.id === cult.id) continue
+      if (cult && other.state.cult?.id === cult.id) continue
       const authority = Boolean(this.deps.getInvestigationAuthority(other, rumour))
       if (!authority && agent.distanceTo(other.state) > 14) continue
       this.deps.deliverRumour(rumour, other, agent.state.id, [], false)
@@ -922,14 +1039,14 @@ export class OutsiderSystem {
       // an authority shown the evidence takes it seriously enough to act on
       if (authority && belief) { belief.stance = 'believer'; belief.confidence = 0.95 }
     }
-    const shaken = this.shakeFaith(cult.id, 10)
+    const shaken = cult ? this.shakeFaith(cult.id, 10) : 0
     cultist.state.reputation = Math.max(0, cultist.state.reputation - 10)
     this.deps.recordInvestigatorEffect('exposures', 1)
     this.deps.recordInvestigatorEffect('faithLost', shaken)
     const ev = this.deps.eventBus.emit({
       type: 'investigator_suspicion', agentId: agent.state.id, actionType: ActionType.TALK, targetId: cultist.state.id, outcome: 'exposed',
-      description: `${agent.state.name} named ${cultist.state.name} publicly as one of ${cult.name}. The faithful are shaken.`,
-      causationIds: [], worldStateDelta: { cultId: cult.id, rumourId: rumour.id, told, faithLost: shaken }, observers: people.map((a) => a.state.id),
+      description: `${agent.state.name} named ${cultist.state.name} publicly as a secret cultist.`,
+      causationIds: [], worldStateDelta: { cultId: cult?.id, rumourId: rumour.id, told, faithLost: shaken }, observers: people.map((a) => a.state.id),
     })
     agent.addRecentMemory(ev)
     cultist.addRecentMemory(ev)
@@ -991,19 +1108,32 @@ export class OutsiderSystem {
       const b = this.deps.world.buildings.get(id)
       if (!b) { p.confirmedSites = p.confirmedSites!.filter((x) => x !== id); continue }
       if ([BuildingType.TOWN_SQUARE, BuildingType.PARK, BuildingType.MARKET, BuildingType.FARM].includes(b.type)) continue // nothing there to burn
-      const cultKnown = p.confirmedCultists!.some((cid) => this.deps.getAgents().find((a) => a.state.id === cid)?.state.cult?.id === b.cultId)
-      const chance = this.summoningAt(b) ? 0.6 : cultKnown ? 0.2 : 0.07
+      const seen = this.riteSeen(agent, b)
+      const chance = seen ? 0.6 : this.entityAbroad() ? 0.5 : p.confirmedCultists!.length ? 0.2 : 0.07
       if (Math.random() >= chance) continue
       p.burnTargetId = id
       const ev = this.deps.eventBus.emit({
         type: 'investigator_suspicion', agentId: agent.state.id, actionType: ActionType.DESTROY, outcome: 'resolved_to_burn',
-        description: `${agent.state.name} resolved to burn ${b.name} ${this.summoningAt(b) ? 'to stop the summoning rite held there' : 'to break the cult that meets there'}.`,
+        description: `${agent.state.name} resolved to burn ${b.name} ${seen ? 'to stop the rite held there' : 'to break the cult they believe meets there'}.`,
         causationIds: [], worldStateDelta: { buildingId: b.id }, observers: [],
       })
       agent.addRecentMemory(ev)
       this.log(agent, ev.description, 'fire')
       return
     }
+    // with the thing itself in the street, a mere suspicion may be enough
+    const guess = (p.suspectedSites ?? []).find((id) => this.deps.world.buildings.has(id))
+    if (guess && this.entityAbroad() && Math.random() < 0.2) { p.confirmedSites!.push(guess) }
+  }
+
+  // a rite is only known of if the Investigator is near enough to see it
+  private riteSeen(agent: Agent, b: Building): boolean {
+    const c = this.siteCentre(b)
+    return this.summoningAt(b) && Math.hypot(agent.state.position.x - c.x, agent.state.position.y - c.y) <= 12
+  }
+
+  private entityAbroad(): boolean {
+    return this.deps.getAgents().some((a) => a.state.alive && a.state.demon)
   }
 
   private carryOutBurning(agent: Agent, p: NonNullable<Agent['state']['investigatorPatrol']>): boolean {
@@ -1032,13 +1162,14 @@ export class OutsiderSystem {
     this.deps.worldInteraction.handleDestroy(agent, b.id, this.deps.getAgents())
     this.deps.recordInvestigatorEffect('sitesBurned', 1)
     if (summoners.length) this.deps.recordInvestigatorEffect('ritesBroken', 1)
-    if (b.cultId) this.deps.recordInvestigatorEffect('faithLost', this.shakeFaith(b.cultId, 15))
+    if (b.cultId && !b.cultId.startsWith('cult_christian_')) this.deps.recordInvestigatorEffect('faithLost', this.shakeFaith(b.cultId, 15))
+    else this.deps.recordInvestigatorEffect('innocentSitesBurned', 1)
     const ev = this.deps.eventBus.emit({
       type: 'investigator_suspicion', agentId: agent.state.id, actionType: ActionType.DESTROY, outcome: 'burned_site',
       description: `${agent.state.name} burned ${b.name}${summoners.length ? ', breaking the summoning rite held there' : ''}.`,
       causationIds: [], worldStateDelta: { buildingId: b.id, cultId: b.cultId, brokenRite: summoners.length > 0 }, observers: [],
     })
-    this.deps.story.queueStoryMoment('world_event', `${b.name} Burned`, `${agent.state.name}, having confirmed that ${b.name} was a cult's meeting place, set it ablaze${summoners.length ? ' in the middle of a summoning rite, scattering those gathered there' : ''}.`, agent.state.id, ev.id)
+    this.deps.story.queueStoryMoment('world_event', `${b.name} Burned`, `${agent.state.name}, certain that ${b.name} was a cult's meeting place, set it ablaze${summoners.length ? ' in the middle of a summoning rite, scattering those gathered there' : ''}.`, agent.state.id, ev.id)
     this.log(agent, ev.description, 'fire')
     p.confirmedSites = p.confirmedSites!.filter((x) => x !== b.id)
     p.burnTargetId = undefined

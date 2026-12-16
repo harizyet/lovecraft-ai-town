@@ -1,3 +1,4 @@
+import { calledByVillager } from '@/agent/systems/Strangers'
 import { sanityLog } from '@/monitor/sanityLog'
 import { isCultist } from '@/utils/Obsession'
 import { rollAncestry, rollOrientation, rollAttitudes } from '@/utils/Society'
@@ -620,7 +621,7 @@ export class Agent {
     if (worldConditions.headline) obs += `Village situation: ${worldConditions.headline}\n`
 
     if (nearby.length > 0) {
-      obs += `Nearby agents: ${nearby.map((a) => a.state.name).join(', ')}\n`
+      obs += `Nearby agents: ${nearby.map((a) => calledByVillager(this, a, allAgents)).join(', ')}\n`
     }
 
 

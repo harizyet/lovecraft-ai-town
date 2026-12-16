@@ -1,4 +1,5 @@
 import { MS_PER_GAME_HOUR } from './WorldConditions'
+import { isInvestigatorAgent, strangerLabel } from '@/agent/systems/Strangers'
 import { Agent } from '@/agent/Agent'
 import { World } from '@/world/World'
 import { SimulationManager } from '@/simulation/SimulationManager'
@@ -31,6 +32,7 @@ import { JusticeSystem, createCourtState } from '@/agent/systems/JusticeSystem'
 import { RumourSystem, createRumourState } from '@/agent/systems/RumourSystem'
 import { RomanceSystem } from '@/agent/systems/RomanceSystem'
 import { isClosedBuilding } from '@/utils/AStarPathfinder'
+import { InvestigationMetrics, measureInvestigations } from '@/agent/systems/InvestigationMetrics'
 import { classify, isCosmicCult, trackHolds, WorldReading } from '@/agent/systems/Endings'
 import { getMode } from '@/modes/GameMode'
 import { ReligionSystem, createReligionState, emptyTelemetry, Telemetry } from '@/agent/systems/ReligionSystem'
@@ -528,8 +530,9 @@ export class AgentManager {
 
   // How many villagers are alive, and how many are not, for save labels and the "ended" check.
   // What balancing needs from a run: where Influence came from and how each summoning went.
-  public getTelemetry(): Telemetry {
-    return this.religionSystem.state.telemetry
+  public getTelemetry(): Telemetry & { investigation: InvestigationMetrics } {
+    const t = this.religionSystem.state.telemetry
+    return { ...t, investigation: measureInvestigations(this.agents.map((a) => a.state), t.investigator ?? {}) }
   }
 
   public getPopulation(): { living: number; dead: number } {
@@ -1499,6 +1502,9 @@ export class AgentManager {
 
   private findAgentByName(targetName: string, candidates: Agent[]): Agent | undefined {
     const normalizedTarget = targetName.toLowerCase().trim()
+    // villagers know the newcomers only as strangers
+    const stranger = candidates.find((candidate) => isInvestigatorAgent(candidate) && strangerLabel(candidate, this.agents) === normalizedTarget)
+    if (stranger) return stranger
     return candidates.find((candidate) => candidate.state.name.toLowerCase() === normalizedTarget)
       ?? candidates.find((candidate) => {
         const name = candidate.state.name.toLowerCase()

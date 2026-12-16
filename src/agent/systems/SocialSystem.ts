@@ -1,4 +1,5 @@
 import { Agent } from '@/agent/Agent'
+import { isInvestigatorAgent, knowsNameOf, recognises } from '@/agent/systems/Strangers'
 import { ActionType, AgentAction, AgentState, RelationshipType, EmotionalState } from '@/types'
 import { SystemDeps } from './SystemDeps'
 import { llmLog } from '@/monitor/llmLog'
@@ -403,6 +404,16 @@ export class SocialSystem {
   }
 
   buildContextualConversationResponse(agent: Agent, partner: Agent): string {
+    // an Investigator gives nothing away by rote
+    if (isInvestigatorAgent(agent)) return 'I see. Tell me more of it, if you would.'
+    const asking = partner.state.investigatorPatrol?.interview
+    if (asking?.targetId === agent.state.id && asking.ruse) return asking.ruse.line
+    if (isInvestigatorAgent(partner) && !recognises(partner, agent)) {
+      // the open give their names to a stranger; the guarded do not
+      return agent.state.personality.friendliness >= 0.5
+        ? `I don't believe we've met. I'm ${agent.state.name}${agent.state.currentJob ? `, the ${agent.state.currentJob.toLowerCase()}` : ''}.`
+        : 'I do not discuss my affairs with people I do not know.'
+    }
     const conversation = agent.getActiveConversation()
     const lastLine = conversation?.exchanges[conversation.exchanges.length - 1]?.dialogue.toLowerCase() ?? ''
     const jobActivities: Record<string, string> = {
@@ -447,7 +458,7 @@ export class SocialSystem {
     const turn = conversation?.exchanges.length ?? 0
     const alternatives = [
       `${workDetail} The ${weather.condition} weather is also affecting how I organize the rest of the day.`,
-      `${nextPlan} I'm curious whether ${partner.state.name.split(' ')[0]} has noticed anything unusual around town.`,
+      `${nextPlan} I'm curious whether ${isInvestigatorAgent(partner) && !knowsNameOf(agent, partner) ? 'you have' : `${partner.state.name.split(' ')[0]} has`} noticed anything unusual around town.`,
       `I've been thinking about how quickly plans change in this town. ${workDetail}`,
     ]
     return alternatives[turn % alternatives.length]
@@ -471,6 +482,12 @@ export class SocialSystem {
   }
 
   buildEncounterOpener(initiator: Agent, encountered: Agent, isKnown: boolean): string {
+    if (isInvestigatorAgent(initiator) && !isInvestigatorAgent(encountered)) return 'Good day to you.'
+    if (isInvestigatorAgent(encountered) && !isInvestigatorAgent(initiator) && !knowsNameOf(initiator, encountered)) {
+      return initiator.state.personality.friendliness >= 0.6
+        ? `Good day. I don't believe we've met. I'm ${initiator.state.name}.`
+        : 'Good day, stranger.'
+    }
     const firstName = encountered.state.name.split(' ')[0]
     const greeting = Math.random() < 0.5 ? 'Hi' : 'Hello'
     const building = this.deps.world.getBuildingAt(

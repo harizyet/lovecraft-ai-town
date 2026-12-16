@@ -29,7 +29,7 @@ export class NewsDesk {
   // What the desk has seen of killings, so that a death is reported as what it was (a murder, or a mob's work)
   // and not by the bare id the combat code leaves on the death record.
   private mobs = new Map<string, { cultName: string; members: string[]; at: number }>()
-  private killings = new Map<string, { killerId: string; sacrifice: boolean; eventId: string; instant?: boolean }>()
+  private killings = new Map<string, { killerId: string; sacrifice: boolean; eventId: string; instant?: boolean; named?: boolean }>()
   // Buildings the Entity has brought down lately (the ruins are a clue the village can see), and those the court has tried.
   private ruins: { name: string; minute: number }[] = []
   private tried = new Set<string>()
@@ -174,11 +174,11 @@ export class NewsDesk {
   }
 
   /** Deaths seen but not yet written up (the village's end waits for the last of them). */
-  /** Killings the Gazette has printed with the killer named (an obituary and a news report): all the public record holds. */
+  /** Killings the Gazette has printed with the killer named, which it only does on the word of witnesses. */
   public publicKillings(): { victimId: string; victimName: string; killerId: string; killerName: string }[] {
     const out: { victimId: string; victimName: string; killerId: string; killerName: string }[] = []
     for (const [victimId, k] of this.killings) {
-      if (!this.obituaried.has(victimId) || k.sacrifice) continue
+      if (!this.obituaried.has(victimId) || k.sacrifice || !k.named) continue
       const killer = this.agent(k.killerId)
       const victim = this.agent(victimId)
       if (!killer || !victim || killer.state.demon || killer.state.outsider) continue
@@ -210,10 +210,14 @@ export class NewsDesk {
     const mobKill = Boolean(mob && killer && mob.members.includes(killer.state.id))
     const suicide = Boolean((event.worldStateDelta as { suicide?: boolean } | undefined)?.suicide)
     const byEntity = Boolean(killer?.state.demon)
+    // the paper names a killer only if someone saw it done
+    const seen = Boolean(killer) && this.witnessLine(deceased, killer!.state.id).names.length > 0
+    if (killing && seen && !byEntity && !killing.sacrifice && !suicide) killing.named = true
     let cause: string
     if (byEntity) cause = 'was found dead, killed by something that nobody in the village can name'
     else if (killing?.sacrifice) cause = 'was found dead, and the village could not say how'
     else if (suicide) cause = 'died by their own hand, in a dark hour'
+    else if (killer && !seen) cause = 'was killed, and nobody saw by whom'
     else if (killer) {
       const others = mobKill ? mob!.members.filter((id) => id !== killer.state.id).map((id) => this.agent(id)?.state.name).filter(Boolean) : []
       cause = mobKill
@@ -240,11 +244,11 @@ export class NewsDesk {
           : [
               `${this.describe(deceased)}, ${cause}.`,
               `Found ${this.placeOf(deceased)}, ${this.timeOfDay(this.deps.getAbsoluteMinute())}. ${this.witnessLine(deceased, killer.state.id).line}`,
-              mobKill ? 'It was the work of several villagers acting together, and no court or constable had any hand in it.' : this.tried.has(killer.state.id) ? `The village court has sat on ${killer.state.name}.` : `Nobody has been charged, and no court has yet sat on it.`,
-              `The killer: ${this.describe(killer)}, ${this.standing(killer)}.`,
+              !seen ? 'Who did it is not known.' : mobKill ? 'It was the work of several villagers acting together, and no court or constable had any hand in it.' : this.tried.has(killer.state.id) ? `The village court has sat on ${killer.state.name}.` : `Nobody has been charged, and no court has yet sat on it.`,
+              seen ? `The killer: ${this.describe(killer)}, ${this.standing(killer)}.` : 'The killer is not known. Name no one and suggest no one.',
               'NOTE: not known: the motive and the method, unless stated above. Say plainly that they are not known. Name no official, and quote no one.',
             ].join('\n'),
-        killer.state.id,
+        seen ? killer.state.id : deceased.state.id,
         event.id
       )
       const grudge = deceased.state.relationships.find((r) => r.agentId === killer.state.id)
@@ -299,8 +303,16 @@ export class NewsDesk {
   }
 
   public outsiderArrived(outsider: Agent, caller?: Agent): void {
+    // nobody knows an Investigator yet: the village can only report a stranger
+    if (outsider.state.outsider?.kind === 'investigator') {
+      this.note('A stranger has arrived in the village from outside.')
+      this.deps.story.queueArticle('news', 'news_arrival', 'A stranger in the village',
+        'A stranger stepped off the coach in the village today. Nobody yet knows their name or their business, and they have given no account of either. Do not invent a name or a purpose for them.',
+        outsider.state.id, '')
+      return
+    }
     this.note(`${outsider.state.name} has arrived in the village from outside${caller ? `, and ${caller.state.name} is said to have sent for ${outsider.state.gender === 'female' ? 'her' : 'him'}` : ''}.`)
-    const role = outsider.state.outsider?.kind === 'examiner' ? "a diocesan Examiner, sent by the bishop's office" : 'a police Inspector, come from the county'
+    const role = "a diocesan Examiner, sent by the bishop's office"
     this.deps.story.queueArticle(
       'news',
       'news_arrival',

@@ -660,7 +660,7 @@ export interface Rumour {
   timelineSummary?: string
 }
 
-export type StoryMomentKind = 'cult_formed' | 'prophet_appointed' | 'demon_created' | 'entity_killed_all' | 'entity_remains' | 'priest_corrupted' | 'cult_leader_corrupted' | 'church_corrupted' | 'flock_corrupted' | 'first_cultist_recruited' | 'believer_poached' | 'deity_ability_first_used' | 'land_corrupted' | 'eldritch_blight' | 'forbidden_relic_created' | 'deity_relic_created' | 'alderman_named' | 'investigator_called' | 'investigator_left' | 'investigator_successor' | 'investigator_party' | 'examiner_called' | 'investigator_killed' | 'examiner_killed' | 'only_cultists_survive' | 'cult_leader_sole_survivor' | 'cults_extinguished' | 'village_collapse' | 'cult_dissolved' | 'investigator_victory' | 'cult_fallen' | 'cult_scheme_relic_planted' | 'cult_scheme_influence_spread' | 'cult_obsession' | 'relic_blessed' | 'world_event' | 'faction_plot'
+export type StoryMomentKind = 'cult_formed' | 'prophet_appointed' | 'demon_created' | 'entity_killed_all' | 'entity_remains' | 'priest_corrupted' | 'cult_leader_corrupted' | 'church_corrupted' | 'flock_corrupted' | 'first_cultist_recruited' | 'believer_poached' | 'deity_ability_first_used' | 'land_corrupted' | 'eldritch_blight' | 'forbidden_relic_created' | 'deity_relic_created' | 'alderman_named' | 'investigator_called' | 'investigator_left' | 'investigator_closed' | 'investigator_successor' | 'investigator_party' | 'examiner_called' | 'investigator_killed' | 'examiner_killed' | 'only_cultists_survive' | 'cult_leader_sole_survivor' | 'cults_extinguished' | 'village_collapse' | 'cult_dissolved' | 'investigator_victory' | 'cult_fallen' | 'cult_scheme_relic_planted' | 'cult_scheme_influence_spread' | 'cult_obsession' | 'relic_blessed' | 'world_event' | 'faction_plot'
   | 'murder' | 'mob_killing' | 'cult_mob' | 'news_killing' | 'news_council' | 'news_verdict' | 'news_event' | 'news_arrival' | 'news_obituary' | 'news_tabloid' | 'news_notices' | 'news_digest'
 
 export interface StoryMoment {
@@ -841,12 +841,15 @@ export interface AgentState {
     suspectedSites?: string[] // buildings someone has pointed them at
     gazetteRead?: string[] // killings they have taken from the Gazette
     interviewed?: Record<string, number> // villager id -> game minute last questioned
-    interview?: { targetId: string; stage: 'approach' | 'asked'; startedAt: number; askedAt?: number; question: string }
+    interview?: { ruse?: import('@/agent/systems/Deception').Ruse; targetId: string; stage: 'approach' | 'asked'; startedAt: number; askedAt?: number; question: string }
     assessing?: boolean
     casePause?: number
     nextTarget?: string // whom the model chose to ask next
     nextQuestion?: string
     notebook?: { minute: number; text: string; kind?: 'arrival' | 'note' | 'threat' | 'fire' | 'end' }[]
+    // What has reached them, each item with where it came from. None of it is checked against the truth.
+    evidence?: { minute: number; source: 'gazette' | 'testimony' | 'rumour' | 'observation'; from?: string; text: string }[]
+    closedOn?: string // the villager whose removal made them think the matter settled
   }
   memory: AgentMemory
   relationships: AgentRelationship[]
@@ -855,6 +858,10 @@ export interface AgentState {
   alliances: string[]
   reputation: number
   wealth: number
+  // set when an investigator has publicly named this villager; `truly` is for research figures only
+  // on an Investigator: who has learned what of whom (see Strangers)
+  acquaintance?: { toldName: string[]; toldRole: string[]; heard: string[]; recognised: string[]; knowsTrade: string[] }
+  accusedByInvestigator?: { minute: number; by: string; truly: boolean }
   politicalCamp?: PoliticalCamp
   ancestry?: Ancestry
   orientation?: Orientation // private: only ever shown in the debug overlay

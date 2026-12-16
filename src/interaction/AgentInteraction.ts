@@ -1,3 +1,4 @@
+import { noteIntroductions } from '@/agent/systems/Strangers'
 import { Agent } from '@/agent/Agent'
 import { ActionType, RelationshipType, SimulationEvent } from '@/types'
 import { EventBus } from '@/interaction/EventBus'
@@ -70,6 +71,7 @@ export class AgentInteraction {
   ): string {
     speaker.socialize()
     listener.socialize()
+    noteIntroductions(speaker, listener, dialogue)
 
     const event = this.eventBus.emit({
       type: 'conversation',
