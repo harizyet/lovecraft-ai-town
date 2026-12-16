@@ -28,6 +28,8 @@ import { LLMErrorPanel } from '@/rendering/LLMErrorPanel'
 import { EventBus } from '@/interaction/EventBus'
 import { backend, SaveEnvelope, SaveKind, stamp } from '@/persistence/BackendClient'
 import { autoSaveSetting } from '@/persistence/autoSave'
+import { getMode, isPlayable, setMode } from '@/modes/GameMode'
+import { EntityHud } from '@/modes/EntityHud'
 import { VillageHistory } from '@/monitor/history'
 import { sanityLog } from '@/monitor/sanityLog'
 import { MonitorPanel } from '@/monitor/MonitorPanel'
@@ -38,8 +40,25 @@ import { placeStructures } from '@/world/Structures'
 export interface VillageEnding { kind: string; title: string; day: number }
 
 export class SimulationManager {
-  private static readonly STORAGE_KEY = 'ai-town:village-state:v1'
+  static readonly STORAGE_KEY = 'ai-town:village-state:v1'
   private static readonly SAVE_INTERVAL_MS = 3000
+
+  // The village kept in this browser, if there is one: enough for the start menu to offer Continue.
+  static peekBrowserVillage(): { day: number; mode: ReturnType<typeof getMode>; ended: boolean } | null {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SimulationManager.STORAGE_KEY) ?? 'null')
+      if (!saved || saved.version !== 1) return null
+      return { day: saved.dayNight?.day ?? 1, mode: isPlayable(saved.mode) ? saved.mode : 'simulator', ended: !!saved.ending }
+    } catch { return null }
+  }
+
+  // Forget the browser's village and the notices it had already shown.
+  static clearBrowserVillage(): void {
+    localStorage.removeItem(SimulationManager.STORAGE_KEY)
+    localStorage.removeItem(CourtPanel.ACK_STORAGE_KEY)
+    localStorage.removeItem(PolicyPanel.ACK_STORAGE_KEY)
+    localStorage.removeItem(StoryNarrationPanel.ACK_STORAGE_KEY)
+  }
   // The most real time one tick may stand for. A hidden tab gets no animation frames, so without a cap the
   // whole absence would arrive as a single step: days of hunger and no chance for anyone to act in them.
   private static readonly MAX_TICK_MS = 250
@@ -58,6 +77,7 @@ export class SimulationManager {
   private renderer: GameRenderer
   private agentManager: AgentManager | null
   private debugOverlay: DebugOverlay
+  private entityHud?: EntityHud
   private hudPanel: HUDPanel
   private conversationPanel: ConversationPanel
   private courtPanel: CourtPanel
@@ -152,6 +172,7 @@ export class SimulationManager {
     this.eventBus = new EventBus()
     this.hudPanel = new HUDPanel(this.world)
     this.debugOverlay = new DebugOverlay(this.eventBus)
+    if (getMode() === 'entity') this.entityHud = new EntityHud()
     new MonitorPanel({ agents: () => this.getAgentsArray(), history: () => this.history, minute: () => this.gameMinute(), stories: () => this.agentManager?.getStoryMoments() ?? [] })
     llmLog.minute = () => this.gameMinute()
     sanityLog.minute = () => this.gameMinute()
@@ -463,10 +484,7 @@ export class SimulationManager {
     window.addEventListener('debug-reset-village', () => {
       this.resettingState = true
       this.stop()
-      localStorage.removeItem(SimulationManager.STORAGE_KEY)
-      localStorage.removeItem(CourtPanel.ACK_STORAGE_KEY)
-      localStorage.removeItem(PolicyPanel.ACK_STORAGE_KEY)
-      localStorage.removeItem(StoryNarrationPanel.ACK_STORAGE_KEY)
+      SimulationManager.clearBrowserVillage()
       // the old session stays on the save service; the new village's first save starts another
       backend.forgetRun()
       window.location.reload()
@@ -965,11 +983,9 @@ export class SimulationManager {
       this.agentManager.getAgentActivityStatuses(),
       (this.dayNight.day - 1) * 1440 + this.dayNight.hour * 60 + this.dayNight.minute
     )
-    this.debugOverlay.updateGodControls(
-      this.getAgentsArray(),
-      this.agentManager.getGodInterventionState(),
-      this.agentManager.getUnblessedRelics()
-    )
+    const godState = this.agentManager.getGodInterventionState()
+    this.debugOverlay.updateGodControls(this.getAgentsArray(), godState, this.agentManager.getUnblessedRelics())
+    this.entityHud?.update(this.getAgentsArray(), godState)
 
     this.conversationPanel.update(this.agentManager.getAgents())
     this.courtPanel.update(this.agentManager.getRumours(), this.getAgentsArray())
@@ -1219,6 +1235,7 @@ export class SimulationManager {
   private buildState(): Record<string, unknown> {
     return {
         version: 1,
+        mode: getMode(),
         mapWidth: this.config.mapWidth,
         mapHeight: this.config.mapHeight,
         world: {

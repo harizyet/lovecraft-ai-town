@@ -44,6 +44,10 @@ ai-town/
 │   │       ├── [RelicSystem.ts](src/agent/systems/RelicSystem.ts)         # Forbidden relic creation, discovery & deity relic placement
 │   │       ├── [SchemeValidator.ts](src/agent/systems/SchemeValidator.ts)    # Validates LLM-proposed Cult Scheme output against job affordances
 │   │       └── [SystemDeps.ts](src/agent/systems/SystemDeps.ts)          # Shared dependency-injection interface between systems (280 lines)
+│   ├── modes/
+│   │   ├── [GameMode.ts](src/modes/GameMode.ts)                 # The three modes (Simulator, Cosmic Entity, Investigator - disabled), chosen mode kept in storage and in every village save
+│   │   ├── [StartMenu.ts](src/modes/StartMenu.ts)                # Start menu: Continue / new village per mode, confirm before replacing the browser village
+│   │   └── [EntityHud.ts](src/modes/EntityHud.ts)                # Entity-mode HUD (invocations, faithful, resolve, ritual, manifestation) and the first-run intro card
 │   ├── ai/
 │   │   ├── [AIProvider.ts](src/ai/AIProvider.ts)              # OpenAI HTTP client & prompt system (1151 lines)
 │   │   └── [PromptBuilder.ts](src/ai/PromptBuilder.ts)           # Prompt construction from agent state (505 lines)
