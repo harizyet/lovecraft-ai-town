@@ -35,7 +35,7 @@ const NOTABLE = new Set([
   'obsession', 'relic_created', 'relic_discovered', 'relic_blessed', 'relic_blessing', 'relic_resolve', 'sanity_check', 'rumour',
   'rumour_corroboration', 'investigation', 'forbidden_knowledge', 'rumour_resolution', 'court', 'court_statement', 'court_resolution',
   'court_cancelled', 'policy_vote_convened', 'policy_resolution', 'world_event', 'faction_plot', 'god_intervention', 'dream_planted',
-  'outsider_arrival', 'village_ended', 'entity_upgrade', 'earthquake', 'investigator_suspicion', 'cult_hunt', 'demon_created', 'demon_witnessed', 'resurrection_witnessed', 'prophet_appointed', 'daily_prophecy',
+  'outsider_arrival', 'village_ended', 'entity_upgrade', 'earthquake', 'entity_weakened', 'entity_withdrawn', 'investigator_suspicion', 'cult_hunt', 'demon_created', 'demon_witnessed', 'resurrection_witnessed', 'prophet_appointed', 'daily_prophecy',
   'religious_conversion', 'romance', 'romance_ended', 'wedding',
 ])
 

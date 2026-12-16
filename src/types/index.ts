@@ -814,6 +814,8 @@ export interface AgentState {
     // how fully it arrived (see Summoning.ts); it leaves of its own accord at withdrawsAtMinute, if it has one
     tier?: string
     withdrawsAtMinute?: number
+    // what holds it in the world: the cult that called it, how many of them, and whether its shrine stood
+    anchor?: { cultId: string; members: number; shrine: boolean }
     lastCommand?: string
     commandedAtMinute?: number
   }

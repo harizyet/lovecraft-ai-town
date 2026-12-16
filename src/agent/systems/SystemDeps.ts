@@ -1,3 +1,4 @@
+export type InvestigatorEffect = 'exposures' | 'faithLost' | 'defections' | 'sitesBurned' | 'ritesBroken' | 'anchorsBroken'
 import { Agent } from '@/agent/Agent'
 import { World } from '@/world/World'
 import { SimulationManager } from '@/simulation/SimulationManager'
@@ -142,6 +143,8 @@ export interface SystemDeps {
   setCorruptionAnomaly(id: string, x: number, y: number, radius: number, intensity: number, name: string): void
   clearCorruptionAnomaly(id: string): void
   raiseMapCorruption(floor: number): void
+  // tally of what investigators have done to the cults, for balancing
+  recordInvestigatorEffect(key: InvestigatorEffect, amount: number): void
   // the cult's ritual finished with this many standing in it
   recordSummonRitual(participants: number, cultId: string): void
 

@@ -1,7 +1,7 @@
 import { Agent } from '@/agent/Agent'
 import { ActionType, AgentAction, Building, BuildingType } from '@/types'
 import { doorOf, isClosedBuilding } from '@/utils/AStarPathfinder'
-import { isCultist } from '@/utils/Obsession'
+import { isCultist, isSteadfast, leadsCult } from '@/utils/Obsession'
 import { getMode } from '@/modes/GameMode'
 import { llmLog, VILLAGE } from '@/monitor/llmLog'
 import { SystemDeps } from './SystemDeps'
@@ -196,6 +196,17 @@ export class OutsiderSystem {
   updateInvestigatorPatrolAndCombat(agent: Agent): void {
     if (!agent.state.alive) return
     if (agent.state.outsider?.kind === 'investigator' && !this.deps.getAgents().some((a) => a.state.alive && a.state.demon)) {
+      if (this.cultConflict(agent)) return
+    }
+    // With the Entity here there is no hurting it, but what holds it in the world can still be broken: its
+    // cult's shrine is burned, and the case against its people goes on.
+    const held = agent.state.outsider?.kind === 'investigator'
+      ? this.deps.getAgents().find((a) => a.state.alive && a.state.demon?.anchor)?.state.demon?.anchor
+      : undefined
+    if (held) {
+      const p = (agent.state.investigatorPatrol ??= { visitedBuildingIds: [] })
+      const shrine = Array.from(this.deps.world.buildings.values()).find((b) => b.type === BuildingType.CULT_SHRINE && b.cultId === held.cultId)
+      if (shrine) { p.burnTargetId = shrine.id; p.confirmedSites ??= []; if (this.carryOutBurning(agent, p)) return }
       if (this.cultConflict(agent)) return
     }
 
@@ -866,6 +877,7 @@ export class OutsiderSystem {
             p.confirmedCultists!.push(who.state.id)
             this.note(agent, p, `${agent.state.name} is now convinced ${who.state.name} is involved: ${a.reason}`, who.state.id)
             who.addRecentMemory(this.deps.eventBus.getHistory().slice(-1)[0])
+            this.expose(agent, who)
           }
         }
         for (const pl of result.places) {
@@ -881,12 +893,70 @@ export class OutsiderSystem {
       }
     } finally {
       ;(p.interviewed ??= {})[target.state.id] = now
+      this.persuadeToLeave(agent, p, target)
       p.interview = undefined
       p.assessing = false
       p.casePause = now + 45
       this.deps.conversationManager.closeConversation(agent, target)
       this.deps.activeBlocks.delete(agent.state.id)
     }
+  }
+
+  // What an Investigator can do to a cult without any weapon: make what they know public. Only someone who
+  // really is a cultist is exposed by it. The charge goes to whoever can act on it (which is what can bring
+  // a court), and to anyone nearby; the faith of that cult's members is shaken.
+  private expose(agent: Agent, cultist: Agent): void {
+    const cult = cultist.state.cult
+    if (!cult || !isCultist(cultist.state)) return
+    const people = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon && !a.state.outsider && a.state.id !== cultist.state.id)
+    const rumour = this.deps.createRumour(`${agent.state.name} says ${cultist.state.name} is a secret cultist of ${cult.name}.`, 'natural', agent.state.id, undefined, 0.85)
+    rumour.groundTruth = true
+    let told = 0
+    for (const other of people) {
+      if (other.state.cult?.id === cult.id) continue
+      const authority = Boolean(this.deps.getInvestigationAuthority(other, rumour))
+      if (!authority && agent.distanceTo(other.state) > 14) continue
+      this.deps.deliverRumour(rumour, other, agent.state.id, [], false)
+      told++
+      const belief = rumour.beliefs.find((b) => b.agentId === other.state.id)
+      // an authority shown the evidence takes it seriously enough to act on
+      if (authority && belief) { belief.stance = 'believer'; belief.confidence = 0.95 }
+    }
+    const shaken = this.shakeFaith(cult.id, 10)
+    cultist.state.reputation = Math.max(0, cultist.state.reputation - 10)
+    this.deps.recordInvestigatorEffect('exposures', 1)
+    this.deps.recordInvestigatorEffect('faithLost', shaken)
+    const ev = this.deps.eventBus.emit({
+      type: 'investigator_suspicion', agentId: agent.state.id, actionType: ActionType.TALK, targetId: cultist.state.id, outcome: 'exposed',
+      description: `${agent.state.name} named ${cultist.state.name} publicly as one of ${cult.name}. The faithful are shaken.`,
+      causationIds: [], worldStateDelta: { cultId: cult.id, rumourId: rumour.id, told, faithLost: shaken }, observers: people.map((a) => a.state.id),
+    })
+    agent.addRecentMemory(ev)
+    cultist.addRecentMemory(ev)
+    this.log(agent, ev.description, 'note')
+  }
+
+  // Lowers the faith of a cult's members (the steadfast and the devoted do not move); returns the total lost.
+  private shakeFaith(cultId: string, amount: number): number {
+    let lost = 0
+    for (const a of this.deps.getAgents()) {
+      if (!a.state.alive || a.state.cult?.id !== cultId || a.state.devoted || isSteadfast(a.state)) continue
+      const before = a.state.beliefSystem.faith
+      a.state.beliefSystem.faith = Math.max(0, before - amount)
+      lost += before - a.state.beliefSystem.faith
+    }
+    return lost
+  }
+
+  // A cultist whose faith is already thin may be talked out of it over an interview.
+  private persuadeToLeave(agent: Agent, p: NonNullable<Agent['state']['investigatorPatrol']>, target: Agent): void {
+    const cult = target.state.cult
+    if (!cult || !target.state.alive || !isCultist(target.state) || leadsCult(target.state) || target.state.devoted || isSteadfast(target.state)) return
+    const faith = target.state.beliefSystem.faith
+    if (faith >= 55 || Math.random() >= 0.2 + (55 - faith) / 100) return
+    this.deps.renounceCult(target)
+    this.deps.recordInvestigatorEffect('defections', 1)
+    this.note(agent, p, `${target.state.name} has turned away from ${cult.name} after talking with ${agent.state.name}.`, target.state.id)
   }
 
   // The hunters close in and strike; the Investigator, armed, strikes back.
@@ -960,6 +1030,9 @@ export class OutsiderSystem {
       }
     }
     this.deps.worldInteraction.handleDestroy(agent, b.id, this.deps.getAgents())
+    this.deps.recordInvestigatorEffect('sitesBurned', 1)
+    if (summoners.length) this.deps.recordInvestigatorEffect('ritesBroken', 1)
+    if (b.cultId) this.deps.recordInvestigatorEffect('faithLost', this.shakeFaith(b.cultId, 15))
     const ev = this.deps.eventBus.emit({
       type: 'investigator_suspicion', agentId: agent.state.id, actionType: ActionType.DESTROY, outcome: 'burned_site',
       description: `${agent.state.name} burned ${b.name}${summoners.length ? ', breaking the summoning rite held there' : ''}.`,
