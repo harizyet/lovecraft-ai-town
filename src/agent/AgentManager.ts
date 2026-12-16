@@ -16,6 +16,7 @@ import {
   SimulationEvent,
   IllustrationShot,
   BuildingType,
+  StoryMomentKind,
 } from '@/types'
 import { AIProvider, LLMPerformanceStats, LLMQueryStats, PropheticTask } from '@/ai/AIProvider'
 import { PromptBuilder } from '@/ai/PromptBuilder'
@@ -29,6 +30,9 @@ import { PoliticalSystem, createPoliticalState } from '@/agent/systems/Political
 import { JusticeSystem, createCourtState } from '@/agent/systems/JusticeSystem'
 import { RumourSystem, createRumourState } from '@/agent/systems/RumourSystem'
 import { RomanceSystem } from '@/agent/systems/RomanceSystem'
+import { isClosedBuilding } from '@/utils/AStarPathfinder'
+import { classify, isCosmicCult, trackHolds, WorldReading } from '@/agent/systems/Endings'
+import { getMode } from '@/modes/GameMode'
 import { ReligionSystem, createReligionState, emptyTelemetry, Telemetry } from '@/agent/systems/ReligionSystem'
 import { ObsessionSystem } from './systems/ObsessionSystem'
 import { CultSystem, createCultState } from '@/agent/systems/CultSystem'
@@ -54,6 +58,8 @@ export class AgentManager {
   private currentDay: number
   private rumours: Map<string, Rumour>
   private outsiderSystem!: OutsiderSystem
+  // high-water marks and holds that the ending check needs (see Endings.ts); saved with the game
+  private endingTracker: { peakResidents: number; peakCosmic: number; collapseSince: number | null; dissolvedSince: number | null } = { peakResidents: 0, peakCosmic: 0, collapseSince: null, dissolvedSince: null }
   private madnessSystem!: MadnessSystem
   private narrativeSystem!: NarrativeSystem
   private newsDesk!: NewsDesk
@@ -502,6 +508,7 @@ export class AgentManager {
       demonSummonCredits: this.religionSystem.state.demonSummonCredits,
       demonSummonSites: this.religionSystem.state.demonSummonSites,
       summonRitual: this.religionSystem.state.summonRitual,
+      endingTracker: this.endingTracker,
       telemetry: this.religionSystem.state.telemetry,
       environmentCorruption: Array.from(this.environmentSystem.state.corruption.entries()),
       environmentAnnouncedTileKeys: Array.from(this.environmentSystem.state.announcedTileKeys),
@@ -530,13 +537,13 @@ export class AgentManager {
     return { living, dead: people.length - living }
   }
 
-  // The village's end state, once reached (null while it lives on). Read from the same one-shot beats the
-  // chronicle narrates, so the run ends exactly when the story says so:
-  //   village_remains            every living villager belongs to a cult
-  //   cult_leader_sole_survivor  one cult leader is the last soul alive
-  //   village_empty              no one is left alive at all
-  // The Last Cult Falls (`cults_extinguished`) is a milestone, not an end: the village goes on without them.
-  public getEnding(): { kind: string; title: string } | null {
+  // The village's terminal outcome, once reached (null while it lives on). Milestones (the Entity manifesting, a
+  // cult falling) are not here: they leave the village going. See Endings.ts for the classes:
+  //   extinction            village_empty / entity_killed_all / entity_remains: no resident is left alive
+  //   religious_domination  village_remains / cult_leader_sole_survivor: every resident belongs to a cosmic cult
+  //   societal_collapse     a remnant with no order left (never while the Entity is in the world)
+  //   cult_dissolution, investigator_victory   the cosmic cults are gone (Cosmic Entity mode only)
+  public getEnding(): { kind: string; title: string; outcome: string } | null {
     const s = this.storySystem.state
     if (this.isDeserted()) {
       // the Entity cannot die, so if it is still here it is the last thing in the village
@@ -549,14 +556,45 @@ export class AgentManager {
         })
         const byEntity = Boolean(lastDeath && this.agents.find((a) => a.state.id === lastDeath.targetId)?.state.demon)
         return byEntity
-          ? { kind: 'entity_killed_all', title: `${entity.state.name} Has Taken Them All` }
-          : { kind: 'entity_remains', title: `Only ${entity.state.name} Remains` }
+          ? { kind: 'entity_killed_all', title: `${entity.state.name} Has Taken Them All`, outcome: 'extinction' }
+          : { kind: 'entity_remains', title: `Only ${entity.state.name} Remains`, outcome: 'extinction' }
       }
-      return { kind: 'village_empty', title: 'The Village Is Empty' }
+      return { kind: 'village_empty', title: 'The Village Is Empty', outcome: 'extinction' }
     }
-    if (s.cultLeaderSoleSurvivorNarrated) return { kind: 'cult_leader_sole_survivor', title: 'Alone With The Faith' }
-    if (s.onlyCultistsSurviveNarrated) return { kind: 'village_remains', title: 'The Village That Remains' }
-    return null
+    if (s.cultLeaderSoleSurvivorNarrated) return { kind: 'cult_leader_sole_survivor', title: 'Alone With The Faith', outcome: 'religious_domination' }
+    if (s.onlyCultistsSurviveNarrated) return { kind: 'village_remains', title: 'The Village That Remains', outcome: 'religious_domination' }
+    const reading = this.readWorld()
+    const held = trackHolds(reading)
+    this.endingTracker.collapseSince = held.collapseSince
+    this.endingTracker.dissolvedSince = held.dissolvedSince
+    const outcome = classify({ ...reading, ...held })
+    return outcome ? { kind: outcome.kind, title: outcome.title, outcome: outcome.class } : null
+  }
+
+  // A plain reading of the village for Endings.ts, and the high-water marks that reading needs.
+  private readWorld(): WorldReading {
+    const residents = this.agents.filter((a) => a.state.alive && !a.state.demon && !a.state.outsider)
+    const cosmic = residents.filter((a) => isCosmicCult(a.state.cult)).length
+    const t = this.endingTracker
+    t.peakResidents = Math.max(t.peakResidents, residents.length)
+    t.peakCosmic = Math.max(t.peakCosmic, cosmic)
+    const events = this.simManager.getEvents()
+    const burned = events.some((e) => e.type === 'investigator_suspicion' && e.outcome === 'burned_site')
+    const confirmed = this.agents.some((a) => a.state.outsider?.kind === 'investigator' && (a.state.investigatorPatrol?.confirmedCultists?.length ?? 0) > 0)
+    return {
+      mode: getMode(),
+      now: this.scheduleSystem.getAbsoluteMinute(),
+      residents: residents.length,
+      peakResidents: t.peakResidents,
+      cosmicCultists: cosmic,
+      peakCosmicCultists: t.peakCosmic,
+      closedBuildings: Array.from(this.world.buildings.values()).filter((b) => isClosedBuilding(b)).length,
+      entityPresent: this.agents.some((a) => a.state.alive && a.state.demon),
+      summonPending: this.religionSystem.state.demonSummonCredits > 0,
+      investigatorCredit: burned || confirmed,
+      collapseSince: t.collapseSince,
+      dissolvedSince: t.dissolvedSince,
+    }
   }
 
   // No one is left in the village: every resident is dead or driven out. Visitors from outside (who are sent
@@ -567,15 +605,19 @@ export class AgentManager {
 
   // The village has ended: set it down as an event (it shows on the Timeline) and, when the Entity is all that
   // is left, as a Chronicle story.
-  public recordEnding(ending: { kind: string; title: string }): void {
+  public recordEnding(ending: { kind: string; title: string; outcome?: string }): void {
     const entity = this.agents.find((a) => a.state.alive && a.state.demon)
-    const killedAll = ending.kind === 'entity_killed_all'
-    const description =
-      ending.kind === 'entity_killed_all'
-        ? `${entity?.state.name ?? 'The Entity'} killed the last of the villagers. No one is left in the village but the Entity itself.`
-        : ending.kind === 'entity_remains'
-          ? `The last villager is dead. Only ${entity?.state.name ?? 'the Entity'}, which cannot die, remains.`
-          : `${ending.title}: no one is left in the village.`
+    const left = this.agents.filter((a) => a.state.alive && !a.state.demon && !a.state.outsider).length
+    const descriptions: Record<string, string> = {
+      entity_killed_all: `${entity?.state.name ?? 'The Entity'} killed the last of the villagers. No one is left in the village but the Entity itself.`,
+      entity_remains: `The last villager is dead. Only ${entity?.state.name ?? 'the Entity'}, which cannot die, remains.`,
+      village_remains: 'Every villager still alive belongs to a cult. No one is left to doubt them.',
+      cult_leader_sole_survivor: 'A cult leader is the last soul alive in the village.',
+      societal_collapse: `The village has stopped being a village: ${left} ${left === 1 ? 'soul is' : 'souls are'} left, with no order, no shelter and no one in charge.`,
+      cult_dissolution: 'The cosmic cults are gone. No one is left to worship, and nothing is left to answer.',
+      investigator_victory: 'The cosmic cults are gone, and it was the investigators who ended them.',
+    }
+    const description = descriptions[ending.kind] ?? `${ending.title}: no one is left in the village.`
     const event = this.eventBus.emit({
       type: 'village_ended',
       agentId: entity?.state.id ?? 'village',
@@ -583,17 +625,13 @@ export class AgentManager {
       outcome: ending.kind,
       description,
       causationIds: [],
-      worldStateDelta: { endingKind: ending.kind, title: ending.title, demonId: entity?.state.id },
+      worldStateDelta: { endingKind: ending.kind, outcome: ending.outcome, title: ending.title, demonId: entity?.state.id },
       observers: [],
     })
-    if (entity) {
-      this.storySystem.queueStoryMoment(
-        killedAll ? 'entity_killed_all' : 'entity_remains',
-        ending.title,
-        description,
-        entity.state.id,
-        event.id
-      )
+    // The paper has already told how the faith took the village (only_cultists_survive); the others are told here.
+    const storyKind = ({ entity_killed_all: 'entity_killed_all', entity_remains: 'entity_remains', societal_collapse: 'village_collapse', cult_dissolution: 'cult_dissolved', investigator_victory: 'investigator_victory' } as Record<string, StoryMomentKind>)[ending.kind]
+    if (storyKind) {
+      this.storySystem.queueStoryMoment(storyKind, ending.title, description, entity?.state.id ?? this.agents.find((a) => a.state.alive && !a.state.outsider)?.state.id ?? '', event.id)
     }
   }
 
@@ -685,6 +723,7 @@ export class AgentManager {
     this.religionSystem.state.demonSummonCredits = snapshot.demonSummonCredits ?? 0
     this.religionSystem.state.demonSummonSites = snapshot.demonSummonSites ?? []
     this.religionSystem.state.summonRitual = snapshot.summonRitual
+    this.endingTracker = snapshot.endingTracker ?? { peakResidents: 0, peakCosmic: 0, collapseSince: null, dissolvedSince: null }
     this.religionSystem.state.telemetry = snapshot.telemetry ?? emptyTelemetry()
     this.environmentSystem.state.corruption = new Map(snapshot.environmentCorruption ?? [])
     this.environmentSystem.state.announcedTileKeys = new Set(snapshot.environmentAnnouncedTileKeys ?? [])

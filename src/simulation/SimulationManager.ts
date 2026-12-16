@@ -38,7 +38,7 @@ import { llmLog } from '@/monitor/llmLog'
 import { chronicleImages } from '@/rendering/ChronicleImages'
 import { placeStructures } from '@/world/Structures'
 
-export interface VillageEnding { kind: string; title: string; day: number }
+export interface VillageEnding { kind: string; title: string; day: number; outcome?: string }
 
 export class SimulationManager {
   static readonly STORAGE_KEY = 'ai-town:village-state:v1'
