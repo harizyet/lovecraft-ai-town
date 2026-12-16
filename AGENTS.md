@@ -47,7 +47,9 @@ ai-town/
 │   ├── modes/
 │   │   ├── [GameMode.ts](src/modes/GameMode.ts)                 # The three modes (Simulator, Cosmic Entity, Investigator - disabled), chosen mode kept in storage and in every village save
 │   │   ├── [StartMenu.ts](src/modes/StartMenu.ts)                # Start menu: Continue / new village per mode, confirm before replacing the browser village
-│   │   └── [EntityHud.ts](src/modes/EntityHud.ts)                # Entity-mode HUD (invocations, faithful, resolve, ritual, manifestation) and the first-run intro card
+│   │   ├── [EntityHud.ts](src/modes/EntityHud.ts)                # Entity-mode HUD (invocations, faithful, resolve, ritual, manifestation) and the first-run intro card
+│   │   ├── [UpgradeTree.ts](src/modes/UpgradeTree.ts)             # Cosmic Entity upgrade tree data: nodes, costs, passives, which cult events earn Influence (Entity mode only)
+│   │   └── [UpgradeTreeView.ts](src/modes/UpgradeTreeView.ts)         # The tree window; clicks buy a node via the 'entity-unlock' event
 │   ├── ai/
 │   │   ├── [AIProvider.ts](src/ai/AIProvider.ts)              # OpenAI HTTP client & prompt system (1151 lines)
 │   │   └── [PromptBuilder.ts](src/ai/PromptBuilder.ts)           # Prompt construction from agent state (505 lines)

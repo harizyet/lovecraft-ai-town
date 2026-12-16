@@ -1,10 +1,13 @@
 import { AgentState } from '@/types'
+import { UpgradeTreeView } from '@/modes/UpgradeTreeView'
 
 // What the Entity mode shows the player: how much of the village answers to them. It reads the same state
 // the deity controls in the sidebar read, and the powers themselves stay where they are.
 
 interface GodState {
   credits: number
+  cap: number
+  tree: { active: boolean; influence: number; unlocked: string[]; lastInfluence?: string }
   demonSummonCredits: number
   demons: Array<{ id: string; name: string; alive: boolean }>
   summonProgress?: {
@@ -18,7 +21,8 @@ interface GodState {
 
 export class EntityHud {
   private root: HTMLElement
-  private el: Record<'invocations' | 'faithful' | 'resolve' | 'resolveFill' | 'ritual' | 'ritualFill' | 'entity', HTMLElement>
+  private tree = new UpgradeTreeView()
+  private el: Record<'invocations' | 'influence' | 'faithful' | 'resolve' | 'resolveFill' | 'ritual' | 'ritualFill' | 'entity', HTMLElement>
 
   constructor() {
     this.root = document.createElement('div')
@@ -28,6 +32,7 @@ export class EntityHud {
       <div class="eh-body">
         <div>
           <div class="eh-row"><span>Invocations</span><b data-k="invocations">0</b></div>
+          <div class="eh-row"><span>Influence</span><b data-k="influence">0</b></div>
           <div class="eh-row"><span>Faithful</span><b data-k="faithful">—</b></div>
           <div class="eh-row"><span>Village resolve</span><b data-k="resolve">—</b></div>
           <div class="eh-bar"><i data-k="resolveFill"></i></div>
@@ -38,17 +43,21 @@ export class EntityHud {
           <div class="eh-row"><span>Manifestation</span><b data-k="entity">none</b></div>
         </div>
       </div>
-      <button class="eh-powers" type="button">Show powers</button>`
+      <div class="eh-buttons">
+        <button class="eh-tree" type="button">Upgrade tree</button>
+        <button class="eh-powers" type="button">Show powers</button>
+      </div>`
     // First section of the top-centre controls panel, so it reflows with the other deity sections.
     const host = document.getElementById('sim-controls-panel')
     if (host) host.prepend(this.root)
     else document.body.appendChild(this.root)
     const k = (n: string): HTMLElement => this.root.querySelector<HTMLElement>(`[data-k="${n}"]`)!
     this.el = {
-      invocations: k('invocations'), faithful: k('faithful'), resolve: k('resolve'), resolveFill: k('resolveFill'),
+      invocations: k('invocations'), influence: k('influence'), faithful: k('faithful'), resolve: k('resolve'), resolveFill: k('resolveFill'),
       ritual: k('ritual'), ritualFill: k('ritualFill'), entity: k('entity'),
     }
     this.root.querySelector('.eh-powers')?.addEventListener('click', () => this.openPowers())
+    this.root.querySelector('.eh-tree')?.addEventListener('click', () => this.tree.open())
   }
 
   // Opens the deity ability and entity summon sections in the sidebar.
@@ -68,7 +77,9 @@ export class EntityHud {
       ? Math.round(villagers.reduce((s, a) => s + (typeof a.sanity === 'number' ? a.sanity : 100), 0) / villagers.length)
       : 0
 
-    this.el.invocations.textContent = String(god.credits)
+    this.el.invocations.textContent = `${god.credits} / ${god.cap}`
+    this.el.influence.textContent = String(god.tree.influence)
+    this.tree.update(god.tree.influence, god.tree.unlocked, god.tree.lastInfluence)
     this.el.faithful.textContent = villagers.length ? `${faithful} of ${villagers.length}${cults > 1 ? ` · ${cults} cults` : ''}` : 'no one left'
     this.el.resolve.textContent = villagers.length ? `${sane}%` : '—'
     this.el.resolveFill.style.width = `${sane}%`
@@ -88,11 +99,11 @@ export class EntityHud {
     this.el.entity.textContent = live ? live.name : god.demonSummonCredits > 0 ? 'can be called' : god.demons.length ? 'destroyed' : 'none'
   }
 
-  destroy(): void { this.root.remove() }
+  destroy(): void { this.root.remove(); this.tree.destroy() }
 }
 
 // One short card the first time a new Entity village starts.
-export function showEntityIntro(): void {
+export function showEntityIntro(onBegin?: () => void): void {
   const card = document.createElement('div')
   card.id = 'entity-intro'
   card.setAttribute('role', 'dialog')
@@ -105,7 +116,11 @@ export function showEntityIntro(): void {
       <button type="button">Begin</button>
     </div>`
   document.body.appendChild(card)
-  const close = (): void => { card.classList.add('ei-leaving'); window.setTimeout(() => card.remove(), 260) }
+  let began = false
+  const close = (): void => {
+    card.classList.add('ei-leaving'); window.setTimeout(() => card.remove(), 260)
+    if (!began) { began = true; onBegin?.() }
+  }
   card.querySelector('button')?.addEventListener('click', close)
   card.querySelector('button')?.focus()
 }

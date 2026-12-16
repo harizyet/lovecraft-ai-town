@@ -438,6 +438,12 @@ export class NarrativeSystem {
     this.mythos.transformOne()
   }
 
+  // The opening beat of a Cosmic Entity village: the omen arrives at once instead of waiting for the dice.
+  public beginOpeningOmen(): void {
+    if (this.state.generating || this.state.events.some((e) => e.status !== 'resolved' && e.kind === 'omen')) return
+    void this.startEvent('omen')
+  }
+
   // 0..1: how far the village has fallen, from the corruption in its ground, its dead, its cults and its days.
   private dreadFactor(day: number, living: Agent[]): number {
     this.peakLiving = Math.max(this.peakLiving, living.length)

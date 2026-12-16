@@ -105,7 +105,7 @@ async function boot(): Promise<void> {
   initMobileLayout()
   audio.init()
   new OptionsPanel()
-  if (freshEntity) showEntityIntro()
+  if (freshEntity) showEntityIntro(() => simulation.beginEntityOpening())
 
   console.log('AI Town Simulation started')
   console.log(`Map: ${config.mapWidth}x${config.mapHeight} tiles`)

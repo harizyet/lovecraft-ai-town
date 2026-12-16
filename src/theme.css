@@ -480,3 +480,34 @@ html.mobile #world-hud {
 #entity-intro p { margin: 0 0 10px; }
 #entity-intro .ei-hint { color: var(--paper-dim); font-size: 15px; }
 #entity-intro button { margin-top: 8px; padding: 8px 26px; cursor: pointer; font: inherit; color: #1b1407; background: var(--brass-hi); border: 0; border-radius: 4px; }
+
+/* ---- upgrade tree (src/modes/UpgradeTreeView.ts) ----------------------------------- */
+#entity-hud .eh-buttons { display: flex; gap: 6px; margin-top: 10px; }
+#entity-hud .eh-buttons button { flex: 1; margin: 0; }
+#entity-hud .eh-tree { background: #6b3b52 !important; }
+#upgrade-tree { position: fixed; inset: 0; z-index: 3500; display: flex; align-items: center; justify-content: center; background: rgba(8, 4, 8, .72); }
+#upgrade-tree[hidden] { display: none; }
+#upgrade-tree .ut-card { width: min(1100px, 96vw); max-height: 92vh; overflow-y: auto; padding: 20px 24px 24px; background: var(--walnut); color: var(--paper); border: 1px solid #6b3b52; border-radius: 8px; font-family: var(--serif); }
+#upgrade-tree .ut-head { display: flex; align-items: baseline; gap: 18px; }
+#upgrade-tree h2 { margin: 0; flex: 1; font-family: var(--display); font-weight: 400; font-size: 28px; color: #d9a6c4; }
+#upgrade-tree .ut-wallet { font-size: 17px; color: var(--paper-dim); }
+#upgrade-tree .ut-wallet b { color: var(--brass-hi); font-size: 24px; margin-left: 4px; }
+#upgrade-tree .ut-close { cursor: pointer; font-size: 26px; line-height: 1; color: var(--paper); background: transparent; border: 0; padding: 2px 8px; }
+#upgrade-tree .ut-sub { margin: 6px 0 4px; color: var(--paper-dim); font-size: 15px; }
+#upgrade-tree .ut-earned { min-height: 18px; font-size: 14px; font-style: italic; color: var(--brass); }
+#upgrade-tree .ut-status { min-height: 20px; margin: 4px 0 8px; font-size: 15px; }
+#upgrade-tree .ut-ok { color: #aed581; } #upgrade-tree .ut-bad { color: #ef9a9a; }
+#upgrade-tree .ut-branches { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; align-items: start; }
+#upgrade-tree .ut-branch { display: flex; flex-direction: column; gap: 8px; }
+#upgrade-tree .ut-branch h3 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 18px; color: var(--brass-hi); }
+#upgrade-tree .ut-branch > p { margin: 0 0 2px; font-size: 13px; font-style: italic; color: var(--paper-dim); }
+#upgrade-tree .ut-node { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 10px 11px; font: inherit; color: var(--paper); background: var(--walnut-2); border: 1px solid var(--brass-dim); border-radius: 5px; cursor: default; }
+#upgrade-tree .ut-name { font-family: var(--display); font-size: 16px; color: var(--brass-hi); }
+#upgrade-tree .ut-blurb { font-size: 13px; line-height: 1.3; color: var(--paper-dim); }
+#upgrade-tree .ut-cost { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--brass); }
+#upgrade-tree .ut-available { cursor: pointer; border-color: var(--brass-hi); }
+#upgrade-tree .ut-available:hover, #upgrade-tree .ut-available:focus-visible { background: #3b2d1c; outline: none; }
+#upgrade-tree .ut-unlocked { border-color: var(--verdigris); background: rgba(79, 138, 120, .15); }
+#upgrade-tree .ut-unlocked .ut-cost { color: #8fcfb9; }
+#upgrade-tree .ut-locked, #upgrade-tree .ut-unaffordable { opacity: .55; }
+@media (max-width: 900px) { #upgrade-tree .ut-branches { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

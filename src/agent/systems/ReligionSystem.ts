@@ -1,4 +1,5 @@
 import { sanityLog } from '@/monitor/sanityLog'
+import { Power, TREE, dawnTide, influenceFor, invocationCap, node, nodeStatus, powerUnlocked, prayerYield, treeActive } from '@/modes/UpgradeTree'
 import { Agent } from '@/agent/Agent'
 import { pronounsOf } from '@/utils/Gender'
 import {
@@ -28,6 +29,11 @@ export interface ReligionState {
   prophetAgentId: string | null
   prophetVacantAfterDeath: boolean
   godInterventionCredits: number
+  // Cosmic Entity mode: what the cult's doings have earned, the nodes bought with it, and the last dawn paid out
+  influence: number
+  unlockedNodes: string[]
+  lastInfluence?: string
+  lastTideDay: number
   lastGodInvocation?: string
   lastInvokedDeityName?: string
   demonSummonCredits: number
@@ -49,6 +55,10 @@ export function createReligionState(): ReligionState {
     prophetAgentId: null,
     prophetVacantAfterDeath: false,
     godInterventionCredits: 0,
+    influence: 0,
+    unlockedNodes: [],
+    lastInfluence: undefined,
+    lastTideDay: 0,
     lastGodInvocation: undefined,
     lastInvokedDeityName: undefined,
     demonSummonCredits: 0,
@@ -66,11 +76,65 @@ export class ReligionSystem {
   constructor(private deps: SystemDeps, public readonly state: ReligionState) {}
 
 
+  private cap(): number { return invocationCap(this.state.unlockedNodes) }
+
+  public powerOpen(power: Power): boolean { return powerUnlocked(this.state.unlockedNodes, power) }
+
+  public lockedMessage(power: Power): string {
+    const n = TREE.find((t) => t.power === power)
+    return `${n?.name ?? 'That power'} is locked. Spend Influence on it in the Upgrade tree.`
+  }
+
+  // Influence comes from what the cult does in the village. Only counted while playing as the Entity.
+  public registerInfluence(event: SimulationEvent): void {
+    if (!treeActive()) return
+    const gain = influenceFor(event)
+    if (gain <= 0) return
+    this.state.influence += gain
+    this.state.lastInfluence = `+${gain}: ${event.description}`
+  }
+
+  public unlockNode(id: string): { success: boolean; message: string } {
+    if (!treeActive()) return { success: false, message: 'The upgrade tree is used only when playing as the Cosmic Entity.' }
+    const n = node(id)
+    if (!n) return { success: false, message: 'There is no such upgrade.' }
+    const status = nodeStatus(n, this.state.unlockedNodes, this.state.influence)
+    if (status === 'unlocked') return { success: false, message: `${n.name} is already unlocked.` }
+    if (status === 'locked') return { success: false, message: `${n.name} needs ${n.requires.map((r) => node(r)?.name ?? r).join(' and ')} first.` }
+    if (status === 'unaffordable') return { success: false, message: `${n.name} costs ${n.cost} Influence; you have ${this.state.influence}.` }
+    this.state.influence -= n.cost
+    this.state.unlockedNodes.push(n.id)
+    this.deps.eventBus.emit({
+      type: 'entity_upgrade',
+      agentId: 'world',
+      actionType: ActionType.IDLE,
+      outcome: n.id,
+      description: `The Entity's reach grew: ${n.name}.`,
+      causationIds: [],
+      worldStateDelta: { nodeId: n.id, branch: n.branch, cost: n.cost },
+      observers: [],
+    })
+    return { success: true, message: `${n.name} unlocked. ${this.state.influence} Influence left.` }
+  }
+
+  // Once per dawn: Slow Tide pays out while any cultist lives.
+  public tick(): void {
+    if (!treeActive()) return
+    const day = Math.floor(this.deps.getAbsoluteMinute() / 1440)
+    if (day <= this.state.lastTideDay) return
+    this.state.lastTideDay = day
+    const tide = dawnTide(this.state.unlockedNodes)
+    if (tide > 0 && this.deps.getAgents().some((a) => a.state.alive && !a.state.demon && a.state.cult)) {
+      this.state.godInterventionCredits = Math.min(this.cap(), this.state.godInterventionCredits + tide)
+      this.state.lastGodInvocation = 'Slow Tide: the faithful kept watch through the night.'
+    }
+  }
+
   public registerGodInvocation(event: SimulationEvent): void {
     if (event.worldStateDelta.cultSacrifice === true) {
       const sacrificer = this.deps.getAgents().find((agent) => agent.state.id === event.agentId)
       if (sacrificer?.state.cult?.id.startsWith('cult_christian_') && sacrificer.state.cult.name === 'The Church of Christ') return
-      this.state.godInterventionCredits = Math.min(10, this.state.godInterventionCredits + 2)
+      this.state.godInterventionCredits = Math.min(this.cap(), this.state.godInterventionCredits + 2)
       this.state.lastGodInvocation = `Cult sacrifice: ${event.description}`
       if (sacrificer) this.state.lastInvokedDeityName = this.chooseDeityName(sacrificer)
       return
@@ -90,13 +154,15 @@ export class ReligionSystem {
     const believesInDeity = worshipper.state.beliefSystem.religiousStance === 'believer' &&
       worshipper.state.beliefSystem.deities.some((deity) => deity.confidence >= 50)
     if (!actsThroughCult && !believesInDeity) return
-    this.state.godInterventionCredits = Math.min(10, this.state.godInterventionCredits + 1)
+    this.state.godInterventionCredits = Math.min(this.cap(), this.state.godInterventionCredits + prayerYield(this.state.unlockedNodes))
     this.state.lastGodInvocation = `${worshipper.state.name}: ${event.description}`
     this.state.lastInvokedDeityName = this.chooseDeityName(worshipper)
   }
 
   public getGodInterventionState(): {
     credits: number
+    cap: number
+    tree: { active: boolean; influence: number; unlocked: string[]; lastInfluence?: string }
     lastInvocation?: string
     demonSummonCredits: number
     demons: Array<{ id: string; name: string; alive: boolean; lastCommand?: string }>
@@ -167,6 +233,13 @@ export class ReligionSystem {
     }
     return {
       credits: this.state.godInterventionCredits,
+      cap: this.cap(),
+      tree: {
+        active: treeActive(),
+        influence: this.state.influence,
+        unlocked: [...this.state.unlockedNodes],
+        lastInfluence: this.state.lastInfluence,
+      },
       lastInvocation: this.state.lastGodInvocation,
       demonSummonCredits: this.state.demonSummonCredits,
       demons: this.deps.getAgents().filter((agent) => agent.state.demon).map((agent) => ({
@@ -180,6 +253,7 @@ export class ReligionSystem {
   }
 
   public createDemon(command: string): { success: boolean; message: string; demonId?: string } {
+    if (!this.powerOpen('entity')) return { success: false, message: this.lockedMessage('entity') }
     const prompt = command.trim()
     if (!prompt) return { success: false, message: 'Enter a command before creating the Entity.' }
     if (this.deps.getAgents().some((agent) => agent.state.demon)) {
@@ -373,6 +447,7 @@ export class ReligionSystem {
       agent.state.alive && agent.state.demon && (!demonId || agent.state.id === demonId)
     )
     const prompt = command.trim()
+    if (!this.powerOpen('entity')) return { success: false, message: this.lockedMessage('entity') }
     if (!demon) return { success: false, message: 'The Entity is not alive.' }
     if (!prompt) return { success: false, message: 'Enter a command for the Entity.' }
 
@@ -490,6 +565,7 @@ export class ReligionSystem {
     weatherCondition?: WeatherCondition,
     deityNameOverride?: string
   ): { success: boolean; message: string } {
+    if (!this.powerOpen(ability)) return { success: false, message: this.lockedMessage(ability) }
     if (this.state.godInterventionCredits <= 0) {
       return { success: false, message: 'No worship or cult rite has invoked a deity.' }
     }
@@ -676,6 +752,7 @@ export class ReligionSystem {
     biasText: string,
     deityNameOverride?: string
   ): { success: boolean; message: string } {
+    if (!this.powerOpen('dream')) return { success: false, message: this.lockedMessage('dream') }
     if (this.state.godInterventionCredits <= 0) {
       return { success: false, message: 'No worship or cult rite has invoked a deity.' }
     }
@@ -794,6 +871,7 @@ export class ReligionSystem {
     targetAgentId: string,
     deityNameOverride?: string
   ): { success: boolean; message: string; deityName?: string; agentName?: string } {
+    if (!this.powerOpen('speak')) return { success: false, message: this.lockedMessage('speak') }
     if (this.state.godInterventionCredits <= 0) {
       return { success: false, message: 'No worship or cult rite has invoked a deity.' }
     }

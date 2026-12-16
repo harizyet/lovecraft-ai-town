@@ -369,6 +369,7 @@ export class DebugOverlay {
       credits: number
       lastInvocation?: string
       demonSummonCredits: number
+      tree?: { active: boolean; unlocked: string[] }
       demons: Array<{ id: string; name: string; alive: boolean; lastCommand?: string }>
       summonProgress?: {
         cultName: string
@@ -391,7 +392,14 @@ export class DebugOverlay {
     this.latestAgents = agents
     count.textContent = `${state.credits} invocation${state.credits === 1 ? '' : 's'}`
     source.textContent = state.lastInvocation ?? 'Waiting for worship directed toward a deity.'
+    // In Cosmic Entity mode a power is hidden until it is bought in the upgrade tree.
+    // (a power and the node that buys it share an id; Dream is free)
+    const locked = (power: string): boolean => !!state.tree?.active && power !== 'dream' && !state.tree.unlocked.includes(power)
     for (const button of this.controlsPanel.querySelectorAll<HTMLButtonElement>('[data-god-ability]')) {
+      const power = button.dataset.godAbility ?? ''
+      const isLocked = locked(power)
+      // a power that has not been bought is not shown at all
+      button.style.display = isLocked ? 'none' : ''
       button.disabled = state.credits <= 0
       button.style.cursor = button.disabled ? 'not-allowed' : 'pointer'
       button.style.background = button.disabled ? '#51482d' : '#f9a825'
@@ -409,6 +417,8 @@ export class DebugOverlay {
     const progressLabel = this.controlsPanel.querySelector<HTMLElement>('#demon-summon-progress-label')
     const progressFill = this.controlsPanel.querySelector<HTMLElement>('#demon-summon-progress-fill')
     const progressBar = progressFill?.parentElement
+    const commandBox = this.controlsPanel.querySelector<HTMLElement>('#demon-command-prompt')
+    if (commandBox) commandBox.style.display = !state.tree?.active || state.tree.unlocked.includes('entity') ? '' : 'none'
     const progress = state.summonProgress?.percent ?? (state.demonSummonCredits > 0 ? 100 : 0)
     if (progressFill) progressFill.style.width = `${progress}%`
     progressBar?.setAttribute('aria-valuenow', String(progress))
@@ -424,9 +434,11 @@ export class DebugOverlay {
             : 'No summoning ritual active.'
     }
     for (const button of this.controlsPanel.querySelectorAll<HTMLButtonElement>('[data-demon-action]')) {
-      const enabled = button.dataset.demonAction === 'create'
+      const bound = !state.tree?.active || state.tree.unlocked.includes('entity')
+      const enabled = bound && (button.dataset.demonAction === 'create'
         ? state.demonSummonCredits > 0 && state.demons.length === 0
-        : state.demons.some((demon) => demon.alive)
+        : state.demons.some((demon) => demon.alive))
+      button.style.display = bound ? '' : 'none'
       button.disabled = !enabled
       button.style.cursor = enabled ? 'pointer' : 'not-allowed'
       button.style.background = enabled ? '#b71c1c' : '#4a252a'
