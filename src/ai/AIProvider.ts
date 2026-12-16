@@ -152,6 +152,9 @@ const ARTICLE_STYLES: Record<ArticleFormat, string> = {
   notices: 'You compile the notices and advertisements column of the village newspaper of the 1920s. Write four to six short, separate items in period voice, each as one paragraph beginning with its label in capitals (CHURCH NOTICE, FOR SALE, LOST, WANTED, FROM THE MARKET, TOWN NOTICE...), using only the villagers and places given. Keep them mundane and specific; one may carry a faint unease. The headline is the column title.',
 }
 
+// Applied to every format: what keeps the paper from reading like a template filled in by a machine.
+const ARTICLE_VOICE = ' Write like a real small-town reporter, not a form being filled in. Headline: short, concrete and specific to this event; no formula such as "Village Assembly Votes Yes on...". The deck adds something the headline does not and never restates it. Vary sentence length and openings; do not begin consecutive paragraphs the same way. Use plain, concrete words; cut filler such as "it is noted that", "it should be mentioned", "regarding", "amid", "a testament to", "restore order", "protect our livelihoods", and do not close with a moral or a summary sentence. Do not repeat the same fact or the same sentence twice. Quote sparingly: at most two short quotations, only the most telling words, and fold the rest into the prose as paraphrase ("Hayward blamed the dogs for his trade"). Attribute naturally ("said Hayward", "the innkeeper told the room"); never give every speaker the same structure or announce their trade before every quote. Give a resolution or vote as the result first, then the one detail that matters, not the question read out word for word.'
+
 const SHOT_SCHEMA = {
   type: 'object',
   properties: {
@@ -1276,7 +1279,7 @@ Your name is ${agentName}.`,
         messages: [
           {
             role: 'system',
-            content: `You are a villager speaking at a village policy assembly. Return ONLY valid JSON: {"statement":"one natural sentence said to the village","choice":"support|oppose","reasoning":"brief private reason"}. Base your vote on your political camp, job, wealth, personality, and how the proposal would affect you and the village.\n\nYour name is ${agentName}.`,
+            content: `You are a villager speaking at a village policy assembly. Return ONLY valid JSON: {"statement":"what you say aloud at the meeting","choice":"support|oppose","reasoning":"brief private reason"}. Base your vote on your political camp, job, wealth, personality, and how the proposal would affect you and the village.\n\nThe statement is speech, not a summary of your position. Speak the way a person does at a crowded village meeting: one or two plain sentences in your own voice, about the matter itself (the fear, the cost, a neighbour, what you have seen). Do NOT announce your job, your camp or your reasons ("As a merchant...", "As the constable...", "I support this to restore order"). Do not start with "As". Do not use stock phrases such as "restore order" or "protect our livelihoods". Your trade and standing should colour what you say, never be recited. Open differently from how a typical speaker would.\n\nYour name is ${agentName}.`,
           },
           { role: 'user', content: prompt },
         ],
@@ -1348,7 +1351,7 @@ Your name is ${agentName}.`,
       {
         model: this.config.model,
         messages: [
-          { role: 'system', content: `${ARTICLE_STYLES[format]} Return ONLY JSON: {"headline":"","deck":"","byline":"","paragraphs":["..."],"pullQuote":"one short line from the piece, or empty"}. The byline is a plausible period byline such as "By our Correspondent" or "From a Special Correspondent". Never use quotation marks around the whole article. Use only the facts you are given. Where a detail is not given (a place, a time, a motive, a method, an official such as a sheriff or coroner, a relative, an age, how long someone has lived in the village), leave it out or say it is not known; never invent one. Quote only a named person and only words that appear in the facts; if no words are given, quote no one and leave pullQuote empty. Never print game scores or numbers such as reputation or standing out of 100; say it in words.` },
+          { role: 'system', content: `${ARTICLE_STYLES[format]}${ARTICLE_VOICE} Return ONLY JSON: {"headline":"","deck":"","byline":"","paragraphs":["..."],"pullQuote":"one short line from the piece, or empty"}. The byline is a plausible period byline such as "By our Correspondent" or "From a Special Correspondent". Never use quotation marks around the whole article. Use only the facts you are given. Where a detail is not given (a place, a time, a motive, a method, an official such as a sheriff or coroner, a relative, an age, how long someone has lived in the village), leave it out or say it is not known; never invent one. Quote only a named person and only words that appear in the facts; if no words are given, quote no one and leave pullQuote empty. Never print game scores or numbers such as reputation or standing out of 100; say it in words.` },
           { role: 'user', content: prompt },
         ],
         temperature: Math.min(1, this.config.dialogueTemperature + 0.1),
