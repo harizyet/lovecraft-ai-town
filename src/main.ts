@@ -9,6 +9,9 @@ import { runDiag } from './diag'
 import { backend, LOAD_KEY } from '@/persistence/BackendClient'
 import { SavesPanel } from '@/rendering/SavesPanel'
 import { AStarPathfinder, doorOf, isClosedBuilding } from '@/utils/AStarPathfinder'
+import { GameMode, isPlayable, setMode, storedMode } from '@/modes/GameMode'
+import { showStartMenu } from '@/modes/StartMenu'
+import { showEntityIntro } from '@/modes/EntityHud'
 
 // The browser calls the LLM directly, so the endpoint must be one the browser can
 // reach. A typical deployment serves this app and proxies /v1/ to a local
@@ -55,6 +58,7 @@ async function resolveModel(): Promise<void> {
 
 async function boot(): Promise<void> {
   await resolveModel()
+  const params = new URLSearchParams(window.location.search)
   // The village comes from browser storage, as always, unless a save was just chosen from Options → Load.
   let saved: Record<string, unknown> | null = null
   let pending: { id: string; run: string } | null = null
@@ -73,6 +77,27 @@ async function boot(): Promise<void> {
       console.warn('[Saves] The chosen save could not be loaded; starting from browser storage.')
     }
   }
+
+  // Which mode, and is this a new village? A loaded save reopens in its own mode. `?mode=` and `?capture=1`
+  // skip the menu (links, tests); otherwise the start menu asks.
+  const urlMode = params.get('mode')
+  let mode: GameMode
+  let freshEntity = false
+  if (saved) {
+    mode = isPlayable(saved.mode) ? saved.mode : 'simulator'
+  } else if (isPlayable(urlMode) || params.get('capture') === '1' || params.get('menu') === '0') {
+    mode = isPlayable(urlMode) ? urlMode : (SimulationManager.peekBrowserVillage()?.mode ?? storedMode() ?? 'simulator')
+  } else {
+    const existing = SimulationManager.peekBrowserVillage()
+    const choice = await showStartMenu(existing)
+    mode = choice.mode
+    if (choice.fresh) {
+      SimulationManager.clearBrowserVillage()
+      backend.forgetRun()
+      freshEntity = mode === 'entity'
+    }
+  }
+  setMode(mode)
   const simulation = new SimulationManager(config)
   simulation.start(saved)
   new SavesPanel()
@@ -80,6 +105,7 @@ async function boot(): Promise<void> {
   initMobileLayout()
   audio.init()
   new OptionsPanel()
+  if (freshEntity) showEntityIntro()
 
   console.log('AI Town Simulation started')
   console.log(`Map: ${config.mapWidth}x${config.mapHeight} tiles`)

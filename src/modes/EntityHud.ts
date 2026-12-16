@@ -1,0 +1,111 @@
+import { AgentState } from '@/types'
+
+// What the Entity mode shows the player: how much of the village answers to them. It reads the same state
+// the deity controls in the sidebar read, and the powers themselves stay where they are.
+
+interface GodState {
+  credits: number
+  demonSummonCredits: number
+  demons: Array<{ id: string; name: string; alive: boolean }>
+  summonProgress?: {
+    cultName: string
+    gathered: number
+    required: number
+    percent: number
+    phase: 'recruiting' | 'travelling'
+  }
+}
+
+export class EntityHud {
+  private root: HTMLElement
+  private el: Record<'invocations' | 'faithful' | 'resolve' | 'resolveFill' | 'ritual' | 'ritualFill' | 'entity', HTMLElement>
+
+  constructor() {
+    this.root = document.createElement('div')
+    this.root.id = 'entity-hud'
+    this.root.innerHTML = `
+      <div class="eh-head"><span class="eh-title">The Entity</span><span class="eh-sub">your reach</span></div>
+      <div class="eh-body">
+        <div>
+          <div class="eh-row"><span>Invocations</span><b data-k="invocations">0</b></div>
+          <div class="eh-row"><span>Faithful</span><b data-k="faithful">—</b></div>
+          <div class="eh-row"><span>Village resolve</span><b data-k="resolve">—</b></div>
+          <div class="eh-bar"><i data-k="resolveFill"></i></div>
+        </div>
+        <div>
+          <div class="eh-row"><span>Ritual</span><b data-k="ritual">none begun</b></div>
+          <div class="eh-bar eh-ritual"><i data-k="ritualFill"></i></div>
+          <div class="eh-row"><span>Manifestation</span><b data-k="entity">none</b></div>
+        </div>
+      </div>
+      <button class="eh-powers" type="button">Show powers</button>`
+    // First section of the top-centre controls panel, so it reflows with the other deity sections.
+    const host = document.getElementById('sim-controls-panel')
+    if (host) host.prepend(this.root)
+    else document.body.appendChild(this.root)
+    const k = (n: string): HTMLElement => this.root.querySelector<HTMLElement>(`[data-k="${n}"]`)!
+    this.el = {
+      invocations: k('invocations'), faithful: k('faithful'), resolve: k('resolve'), resolveFill: k('resolveFill'),
+      ritual: k('ritual'), ritualFill: k('ritualFill'), entity: k('entity'),
+    }
+    this.root.querySelector('.eh-powers')?.addEventListener('click', () => this.openPowers())
+  }
+
+  // Opens the deity ability and entity summon sections in the sidebar.
+  private openPowers(): void {
+    for (const id of ['god-abilities-toggle', 'demon-summon-toggle']) {
+      const toggle = document.getElementById(id)
+      if (toggle && toggle.getAttribute('aria-expanded') !== 'true') toggle.click()
+    }
+    document.getElementById('god-abilities-toggle')?.scrollIntoView({ block: 'nearest' })
+  }
+
+  update(agents: AgentState[], god: GodState): void {
+    const villagers = agents.filter((a) => a.alive && !a.demon && !a.outsider)
+    const faithful = villagers.filter((a) => a.cult).length
+    const cults = new Set(villagers.filter((a) => a.cult).map((a) => a.cult!.id)).size
+    const sane = villagers.length
+      ? Math.round(villagers.reduce((s, a) => s + (typeof a.sanity === 'number' ? a.sanity : 100), 0) / villagers.length)
+      : 0
+
+    this.el.invocations.textContent = String(god.credits)
+    this.el.faithful.textContent = villagers.length ? `${faithful} of ${villagers.length}${cults > 1 ? ` · ${cults} cults` : ''}` : 'no one left'
+    this.el.resolve.textContent = villagers.length ? `${sane}%` : '—'
+    this.el.resolveFill.style.width = `${sane}%`
+
+    const p = god.summonProgress
+    const live = god.demons.find((d) => d.alive)
+    let ritual = 'none begun'
+    let percent = 0
+    if (live) { ritual = 'complete'; percent = 100 }
+    else if (god.demonSummonCredits > 0) { ritual = 'ready'; percent = 100 }
+    else if (p) {
+      ritual = p.phase === 'travelling' ? `gathering, ${p.gathered}/${p.required}` : `recruiting, ${p.gathered}/${p.required}`
+      percent = Math.max(0, Math.min(100, p.percent))
+    }
+    this.el.ritual.textContent = ritual
+    this.el.ritualFill.style.width = `${percent}%`
+    this.el.entity.textContent = live ? live.name : god.demonSummonCredits > 0 ? 'can be called' : god.demons.length ? 'destroyed' : 'none'
+  }
+
+  destroy(): void { this.root.remove() }
+}
+
+// One short card the first time a new Entity village starts.
+export function showEntityIntro(): void {
+  const card = document.createElement('div')
+  card.id = 'entity-intro'
+  card.setAttribute('role', 'dialog')
+  card.innerHTML = `
+    <div class="ei-card">
+      <h2>You are not one of them</h2>
+      <p>The villagers do not know you are here. They only know that something is listening.</p>
+      <p>Each prayer aimed your way becomes an invocation. Spend them to whisper, bless, heal, smite or walk among them. Watch the cult grow, and decide what it is worth to you.</p>
+      <p class="ei-hint">Your powers are in the sidebar, under <i>Deity abilities</i> and <i>Entity summon</i>.</p>
+      <button type="button">Begin</button>
+    </div>`
+  document.body.appendChild(card)
+  const close = (): void => { card.classList.add('ei-leaving'); window.setTimeout(() => card.remove(), 260) }
+  card.querySelector('button')?.addEventListener('click', close)
+  card.querySelector('button')?.focus()
+}
