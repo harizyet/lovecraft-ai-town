@@ -1,4 +1,5 @@
 import { Agent } from '@/agent/Agent'
+import { isCosmicCult } from './Endings'
 import { ActionType, BuildingType, IllustrationShot, StoryMoment, StoryMomentKind } from '@/types'
 import { ArticleFormat, ShotDirection } from '@/ai/AIProvider'
 import { chronicleImages } from '@/rendering/ChronicleImages'
@@ -237,9 +238,10 @@ export class StorySystem {
   // other "first time" story moments.
   public checkSurvivorComposition(agents: Agent[]): void {
     if (this.state.onlyCultistsSurviveNarrated && this.state.cultLeaderSoleSurvivorNarrated) return
-    const living = agents.filter((agent) => agent.state.alive)
+    // residents only (visitors and the Entity are not the village), and only cosmic cults count: the Church of Christ is not one
+    const living = agents.filter((agent) => agent.state.alive && !agent.state.demon && !agent.state.outsider)
     if (living.length === 0) return
-    if (!living.every((agent) => !!agent.state.cult)) return
+    if (!living.every((agent) => isCosmicCult(agent.state.cult))) return
 
     if (living.length === 1) {
       const survivor = living[0]
@@ -679,7 +681,7 @@ Choose: "subject" (one exact name from above), "alsoInFrame" (up to three villag
       const v = c.villagers.find((x) => x.id === agentId)
       const typeFor: Partial<Record<StoryMomentKind, BuildingType>> = {
         church_corrupted: BuildingType.CHURCH, priest_corrupted: BuildingType.CHURCH, flock_corrupted: BuildingType.CHURCH,
-        investigator_called: BuildingType.GUARDHOUSE, investigator_left: BuildingType.GUARDHOUSE, investigator_successor: BuildingType.GUARDHOUSE, investigator_party: BuildingType.GUARDHOUSE, examiner_called: BuildingType.CHURCH, alderman_named: BuildingType.TOWN_SQUARE,
+        village_collapse: BuildingType.TOWN_SQUARE, cult_dissolved: BuildingType.CHURCH, investigator_victory: BuildingType.GUARDHOUSE, investigator_called: BuildingType.GUARDHOUSE, investigator_left: BuildingType.GUARDHOUSE, investigator_successor: BuildingType.GUARDHOUSE, investigator_party: BuildingType.GUARDHOUSE, examiner_called: BuildingType.CHURCH, alderman_named: BuildingType.TOWN_SQUARE,
       }
       const wanted = typeFor[moment.kind]
       const b = wanted ? c.buildings.find((x) => x.type === wanted) : undefined
