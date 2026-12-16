@@ -505,7 +505,7 @@ export class ScheduleSystem {
           this.startBlock(agent, {
             action: agent.distanceTo(target.state) <= 4 ? 'attack' : 'move',
             target: target.state.name,
-            reasoning: `[user command] Pursuing ${target.state.name}`,
+            reasoning: `Pursuing ${target.state.name}`,
             dialogue: '',
             emotionalState: 'angry',
             durationMinutes: agent.distanceTo(target.state) <= 4 ? 10 : 60,

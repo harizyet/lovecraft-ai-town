@@ -327,8 +327,50 @@ export class ReligionSystem {
     for (const witness of witnesses) witness.addRecentMemory(event)
     // Everyone who sees it breaks, cultists included; the d10 decides how (see MadnessSystem).
     for (const witness of witnesses) this.deps.afflictMadness(witness, demon, `saw ${demon.state.name} manifest`, [event.id])
+    // the command is resolved first: it may name a building that is about to fall
     const result = this.commandDemon(demon.state.id, prompt)
+    this.earthquake(demon, event.id)
     return { success: result.success, message: `${demon.state.name} was created. ${result.message}`, demonId: demon.state.id }
+  }
+
+  // The world ends as it arrives: the ground heaves, every roofed building in the village comes down and
+  // burns. Everyone has already been driven out (ejectFromBuildings), so no one is buried, but no one has
+  // anywhere left to hide. Open ground (market, park, farm) is untouched.
+  private earthquake(demon: Agent, causeEventId: string): void {
+    const fallen = Array.from(this.deps.world.buildings.values()).filter((b) => isClosedBuilding(b))
+    if (fallen.length === 0) return
+    const now = this.deps.getAbsoluteMinute()
+    for (const building of fallen) {
+      this.deps.worldInteraction.destroyBuilding(demon, building, true)
+      const ruin = this.deps.world.ruins.get(building.id)
+      if (ruin) ruin.at = now
+    }
+    const survivors = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon)
+    for (const a of survivors) {
+      a.state.currentBuilding = undefined
+      a.state.path = []
+      a.state.pathIndex = 0
+      a.state.emotionalState = EmotionalState.AFRAID
+    }
+    const names = fallen.map((b) => b.name)
+    const event = this.deps.eventBus.emit({
+      type: 'earthquake',
+      agentId: demon.state.id,
+      actionType: ActionType.DESTROY,
+      outcome: 'collapsed',
+      description: `An earthquake shook the village as ${demon.state.name} appeared. Every building collapsed and caught fire: ${names.join(', ')}.`,
+      causationIds: [causeEventId],
+      worldStateDelta: { demonId: demon.state.id, destroyedBuildings: fallen.map((b) => b.id), count: fallen.length },
+      observers: survivors.map((a) => a.state.id),
+    })
+    for (const a of survivors) a.addRecentMemory(event)
+    this.deps.story.queueStoryMoment(
+      'world_event',
+      'The Earthquake',
+      `As ${demon.state.name} appeared, the ground heaved and ${fallen.length} buildings (${names.join(', ')}) collapsed and caught fire. The survivors stood in the open, with nowhere left to hide.`,
+      demon.state.id,
+      event.id
+    )
   }
 
   // The Entity cannot enter a building, and the moment it appears everyone indoors is driven out onto
@@ -422,6 +464,8 @@ export class ReligionSystem {
       })
     }
     this.deps.worldInteraction.destroyBuilding(demon, building)
+    const ruin = this.deps.world.ruins.get(building.id)
+    if (ruin) ruin.at = this.deps.getAbsoluteMinute() // it burns from this moment
   }
 
   // The closed building a villager is standing in, if any.
@@ -2076,56 +2120,71 @@ export class ReligionSystem {
     }
   }
 
+  // The Entity is the end of the world and acts like it. Whenever it has no command to carry out it chooses
+  // for itself what to ruin next: hunt a villager down until they are dead, or walk through a building and
+  // tear it down. Nothing is spared and nothing is built; it only rests once nothing is left to destroy.
+  // A user command still takes priority (commandDemon clears the block), and the Entity resumes afterwards.
   public updateDemonAutonomousBehavior(agent: Agent): void {
-    if (!agent.state.alive || this.deps.activeBlocks.has(agent.state.id)) return
+    if (!agent.state.alive || !agent.state.demon || this.deps.activeBlocks.has(agent.state.id)) return
 
-    const prey = this.deps.getAgents()
-      .filter((other) => other.state.alive && other.state.id !== agent.state.id)
-      .sort((first, second) => agent.distanceTo(first.state) - agent.distanceTo(second.state))
-      .find((other) => agent.distanceTo(other.state) <= 14)
+    const nearest = <T>(items: T[], at: (item: T) => { x: number; y: number }): T[] =>
+      [...items].sort((a, b) => {
+        const pa = at(a), pb = at(b)
+        return Math.hypot(pa.x - agent.state.position.x, pa.y - agent.state.position.y) -
+          Math.hypot(pb.x - agent.state.position.x, pb.y - agent.state.position.y)
+      })
+    const living = nearest(
+      this.deps.getAgents().filter((o) => o.state.alive && !o.state.demon),
+      (o) => o.state.position
+    )
+    const buildings = nearest(
+      Array.from(this.deps.world.buildings.values()).filter((b) => isClosedBuilding(b)),
+      (b) => ({ x: b.position.x + b.size.x / 2, y: b.position.y + b.size.y / 2 })
+    )
+    // one of the few nearest, so it sweeps through the town instead of dithering on one spot
+    const pick = <T>(items: T[]): T => items[Math.floor(Math.random() * Math.min(3, items.length))]
 
-    const roll = Math.random()
-
-    if (prey && roll < 0.4) {
-      const distance = agent.distanceTo(prey.state)
-      const action: AgentAction = distance <= 4
-        ? {
-          action: 'attack',
-          target: prey.state.name,
-          reasoning: `Unbidden, the Entity turns on ${prey.state.name} out of its own malice.`,
-          emotionalState: 'angry',
-          durationMinutes: 4,
-        }
-        : {
-          action: 'move',
-          target: prey.state.name,
-          reasoning: `The Entity stalks ${prey.state.name} of its own will, awaiting no command.`,
-          emotionalState: 'angry',
-          durationMinutes: 12,
-        }
-      this.deps.startBlock(agent, action)
+    const hunt = living.length > 0 && (buildings.length === 0 || Math.random() < 0.6)
+    if (hunt) {
+      const prey = pick(living)
+      const close = agent.distanceTo(prey.state) <= 4
+      this.deps.startBlock(agent, {
+        action: close ? 'attack' : 'move',
+        target: prey.state.name,
+        reasoning: `The Entity has chosen ${prey.state.name} and will not stop until they are dead.`,
+        dialogue: '',
+        emotionalState: 'angry',
+        durationMinutes: close ? 4 : 60,
+      })
+      const block = this.deps.activeBlocks.get(agent.state.id)
+      if (block) block.demonAttackTargetId = prey.state.id
       return
     }
 
-    if (roll < 0.75) {
-      const action: AgentAction = {
+    if (buildings.length > 0) {
+      const building = pick(buildings)
+      const centre = { x: building.position.x + building.size.x / 2, y: building.position.y + building.size.y / 2 }
+      this.deps.startBlock(agent, {
         action: 'move',
-        target: null,
-        reasoning: 'Answering to nothing but its own hunger, the Entity roams the town.',
-        emotionalState: 'neutral',
-        durationMinutes: 10,
-      }
-      this.deps.startBlock(agent, action)
+        target: building.name,
+        reasoning: `The Entity sets itself to ${building.name} and walks through it, leaving nothing standing.`,
+        dialogue: '',
+        emotionalState: 'angry',
+        durationMinutes: 60,
+      })
+      // straight through the walls to its middle, not to the door
+      agent.state.path = [centre]
+      agent.state.pathIndex = 0
       return
     }
 
-    const action: AgentAction = {
+    this.deps.startBlock(agent, {
       action: 'rest',
       target: null,
-      reasoning: 'The Entity broods where it stands, indifferent to the town around it.',
+      reasoning: 'Nothing is left standing. The Entity broods over the ruins.',
+      dialogue: '',
       emotionalState: 'neutral',
-      durationMinutes: 6,
-    }
-    this.deps.startBlock(agent, action)
+      durationMinutes: 30,
+    })
   }
 }

@@ -8,6 +8,8 @@ export class World {
   public objects: Map<string, Record<string, unknown>>
   public relics: Map<string, ForbiddenRelic>
   public structures = new Map<string, Structure>()
+  // what is left where a building stood: drawn as burning rubble (see rendering3d/Ruins.ts)
+  public ruins = new Map<string, { id: string; name: string; x: number; y: number; w: number; h: number; at?: number }>()
   public width: number
   public height: number
 
@@ -23,6 +25,7 @@ export class World {
   generate(maxBuildings?: number): void {
     this.buildings.clear()
     this.structures.clear()
+    this.ruins.clear()
     this.initializeTiles()
     this.generateTerrain()
     this.generateRoads()
@@ -499,6 +502,13 @@ export class World {
       name = `${base} ${suffix}`
     }
     return name
+  }
+
+  // A burnt-out building put back where it stood (the assembly voted to rebuild it).
+  public restoreBuilding(building: Building): void {
+    this.buildings.set(building.id, building)
+    this.markBuildingTiles(building.position.x, building.position.y, building.size.x, building.size.y, building.id)
+    this.ruins.delete(building.id)
   }
 
   private markBuildingTiles(

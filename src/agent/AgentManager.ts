@@ -95,6 +95,7 @@ export class AgentManager {
     this.eventBus = sharedEventBus ?? new EventBus()
     this.agentInteraction = new AgentInteraction(this.eventBus)
     this.worldInteraction = new WorldInteraction(world, this.eventBus)
+    this.worldInteraction.nowMinute = () => this.getAbsoluteMinute()
     this.conversationManager = new ConversationManager(this.eventBus)
 
     this.setupSystems()
@@ -984,7 +985,8 @@ export class AgentManager {
         this.outsiderSystem.updateInvestigatorPatrolAndCombat(agent)
       }
     }
-    // The Entity does only what it is commanded (see commandDemon); between commands it stands where it is.
+    // The Entity obeys a command when given one (see commandDemon); otherwise it chooses its own ruin.
+    for (const a of this.agents) if (a.state.demon) this.religionSystem.updateDemonAutonomousBehavior(a)
     this.environmentSystem.advanceCorruption()
     this.relicSystem.advanceRelics()
     this.scheduleSystem.preventProlongedIdle()
@@ -1730,8 +1732,8 @@ export class AgentManager {
       }
       if (agent.state.demon) {
         activities[agentId] = agent.state.demon.lastCommand
-          ? `awaiting another user command — last: ${agent.state.demon.lastCommand}`
-          : 'awaiting a user command'
+          ? `acting on its own will — last command: ${agent.state.demon.lastCommand}`
+          : 'acting on its own will'
         continue
       }
       if (!this.scheduleSystem.state.dailySchedules.has(agentId)) {

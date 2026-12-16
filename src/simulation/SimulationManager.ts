@@ -1262,6 +1262,7 @@ export class SimulationManager {
           objects: Array.from(this.world.objects.entries()),
           relics: Array.from(this.world.relics.entries()),
           structures: Array.from(this.world.structures.entries()),
+          ruins: Array.from(this.world.ruins.entries()),
         },
         agents: this.agentManager?.createSnapshot() ?? {},
         events: this.events,
@@ -1390,6 +1391,7 @@ export class SimulationManager {
       this.world.objects = new Map(saved.world.objects ?? [])
       this.world.relics = new Map(saved.world.relics ?? [])
       this.world.structures = new Map(saved.world.structures ?? [])
+      this.world.ruins = new Map(saved.world.ruins ?? [])
       const repairedBuildings = this.world.repairBuildingOverlaps()
       if (repairedBuildings > 0) {
         console.log(`[Simulation] Repositioned ${repairedBuildings} overlapping saved building${repairedBuildings === 1 ? '' : 's'}`)

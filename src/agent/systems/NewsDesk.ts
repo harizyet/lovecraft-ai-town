@@ -76,6 +76,7 @@ export class NewsDesk {
         if (this.agent(event.agentId)?.state.demon) this.ruins.push({ name: event.description.replace(/^.* destroyed /, ''), minute: this.deps.getAbsoluteMinute() })
         break
       }
+      case 'earthquake': this.note(event.description); break
       case 'wedding': this.note(event.description.replace(/agent_\d+/g, (id) => this.agent(id)?.state.name ?? 'someone')); break
       case 'court_resolution': this.verdict(event); break
       case 'policy_resolution': this.council(event); break

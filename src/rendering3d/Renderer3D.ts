@@ -8,6 +8,7 @@ import type { GameRenderer, TownSceneSimulationState } from '@/rendering/Rendere
 import { Terrain } from './Terrain'
 import { Atmosphere } from './Atmosphere'
 import { buildBuilding, BuildingView } from './Buildings'
+import { buildRuin, RuinView } from './Ruins'
 import { buildStructure, StructureView } from './Structures'
 import { buildElder, disposeElder, ELDER_HEIGHT } from './ElderBeings'
 import { doorOf } from '@/utils/AStarPathfinder'
@@ -43,6 +44,7 @@ export class Renderer3D implements GameRenderer {
   private labels: Labels
   private buildings = new Map<string, BuildingView & { id: string }>()
   private structures = new Map<string, StructureView>()
+  private ruins = new Map<string, RuinView>()
   private buildingGroup = new THREE.Group()
   private relics = new Map<string, RelicView>()
   private preview: THREE.Group
@@ -257,6 +259,7 @@ export class Renderer3D implements GameRenderer {
       for (const b of this.buildings.values()) b.tick?.(t, this.atmosphere.darkness)
       const minuteOfDay = snap.dayNight.hour * 60 + snap.dayNight.minute
       for (const s of this.structures.values()) s.tick?.(t, minuteOfDay)
+      for (const r of this.ruins.values()) r.tick(t, this.atmosphere.darkness, (snap.dayNight.day - 1) * 1440 + minuteOfDay)
       this.vehicles.update(dt, t, snap.agents, this.atmosphere.darkness, snap.weather.condition, true)
       this.syncRelics(t)
 
@@ -481,6 +484,8 @@ export class Renderer3D implements GameRenderer {
       this.buildings.clear()
       for (const v of this.structures.values()) this.buildingGroup.remove(v.group)
       this.structures.clear()
+      for (const v of this.ruins.values()) this.buildingGroup.remove(v.group)
+      this.ruins.clear()
     }
     this.terrain = new Terrain(this.world)
     this.scene.add(this.terrain.group)
@@ -529,6 +534,15 @@ export class Renderer3D implements GameRenderer {
         this.buildingGroup.add(view.group)
         this.buildings.set(b.id, { ...view, id: b.id })
       }
+    }
+    for (const r of this.world.ruins.values()) {
+      if (this.ruins.has(r.id)) continue
+      const view = buildRuin(r)
+      this.buildingGroup.add(view.group)
+      this.ruins.set(r.id, view)
+    }
+    for (const [id, v] of this.ruins) {
+      if (!this.world.ruins.has(id)) { this.buildingGroup.remove(v.group); this.ruins.delete(id) }
     }
     for (const [id, v] of this.buildings) {
       if (!this.world.buildings.has(id)) {

@@ -35,7 +35,7 @@ const NOTABLE = new Set([
   'obsession', 'relic_created', 'relic_discovered', 'relic_blessed', 'relic_blessing', 'relic_resolve', 'sanity_check', 'rumour',
   'rumour_corroboration', 'investigation', 'forbidden_knowledge', 'rumour_resolution', 'court', 'court_statement', 'court_resolution',
   'court_cancelled', 'policy_vote_convened', 'policy_resolution', 'world_event', 'faction_plot', 'god_intervention', 'dream_planted',
-  'outsider_arrival', 'village_ended', 'entity_upgrade', 'demon_created', 'demon_witnessed', 'resurrection_witnessed', 'prophet_appointed', 'daily_prophecy',
+  'outsider_arrival', 'village_ended', 'entity_upgrade', 'earthquake', 'investigator_suspicion', 'cult_hunt', 'demon_created', 'demon_witnessed', 'resurrection_witnessed', 'prophet_appointed', 'daily_prophecy',
   'religious_conversion', 'romance', 'romance_ended', 'wedding',
 ])
 
@@ -94,7 +94,7 @@ export class Timeline {
     const relicId = str('relicId')
     if (relicId) return { key: `relic:${relicId}`, kind: 'relic', label: this.threads.get(`relic:${relicId}`)?.label ?? village.relic(relicId)?.title ?? `A relic of ${who}` }
     // the Entity has a branch of its own: its arrival, those who saw it, those it killed, the village's end
-    if (type === 'demon_created' || type === 'demon_witnessed' || type === 'entity_upgrade' || (type === 'village_ended' && str('demonId')) || (type === 'death' && event.targetId?.startsWith('demon_'))) {
+    if (type === 'demon_created' || type === 'earthquake' || type === 'demon_witnessed' || type === 'entity_upgrade' || (type === 'village_ended' && str('demonId')) || (type === 'death' && event.targetId?.startsWith('demon_'))) {
       return { key: 'entity', kind: 'world', label: 'The Entity', ends: type === 'village_ended' }
     }
     if (type === 'obsession') return { key: `voice:${event.agentId}`, kind: 'voice', label: `${who} and the voice` }

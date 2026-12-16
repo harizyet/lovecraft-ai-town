@@ -1733,7 +1733,7 @@ IMPORTANT: You must respond with ONLY a valid JSON object. No markdown, no expla
 Your response must follow this exact format:
 {
   "action": "EXACTLY ONE of these values: move, talk, work, investigate, interrogate, call_examiner, rest, sleep, attack, steal, destroy, help, flee, gather, eat, cry, idle, pray, conjure, summon, resurrect, heal, bless, curse, ritual, preach, invite_cult, build_shrine",
-  "target": "agent_name or building name or null. For 'move', specify a building name or person to walk toward. If null, you'll wander randomly.",
+  "target": "agent_name or building name or null. For 'move', specify a building name or person to walk toward. If null, you'll wander randomly. For 'destroy', the building named is burned to the ground (arson): a grave crime, done in rage or to destroy evidence kept inside it.",
   "reasoning": "one short sentence (under 20 words) on why you chose this action",
   "dialogue": "what you say out loud (empty string if silent)",
   "emotionalState": "EXACTLY ONE of these values: happy, neutral, sad, angry, afraid, excited, tired, hungry, panicked, grieving, ambivalent, determined",
