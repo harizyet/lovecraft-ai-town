@@ -160,11 +160,15 @@ export class RumourSystem {
 
   public findAccusedAgent(rumour: Rumour): Agent | undefined {
     const text = rumour.text.toLowerCase()
-    const target = this.deps.getAgents().find((agent) => {
+    const named = this.deps.getAgents().filter((agent) => {
       const fullName = agent.state.name.toLowerCase()
       const firstName = fullName.split(' ')[0]
       return text.includes(fullName) || new RegExp(`\\b${firstName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(text)
     })
+    // "X has died, killed by Y" names the dead as well: the dead cannot be the one accused
+    const target = rumour.accusedAgentId
+      ? this.deps.getAgents().find((agent) => agent.state.id === rumour.accusedAgentId)
+      : named.find((agent) => agent.state.alive) ?? named[0]
     if (target?.state.demon) return undefined
     return target
   }
@@ -185,9 +189,9 @@ export class RumourSystem {
     return cluster
   }
 
-  public hasPrioritySheriffRumour(agentId: string, triggers: DecisionTrigger[]): boolean {
+  public hasPriorityConstableRumour(agentId: string, triggers: DecisionTrigger[]): boolean {
     const agent = this.deps.getAgents().find((candidate) => candidate.state.id === agentId)
-    return agent?.state.currentJob === 'Sheriff' && triggers.some(
+    return agent?.state.currentJob === 'Constable' && triggers.some(
       (trigger) => trigger.rumourId &&
         this.isRumourUnresolved(trigger.rumourId) &&
         this.isAgentUndecidedAboutRumour(agentId, trigger.rumourId)
@@ -1505,26 +1509,29 @@ Your private reaction: ${thoughtEvent.description}`,
     const text = rumour.text.toLowerCase()
     const matches = (terms: string[]) => terms.some((term) => text.includes(term))
 
-    if (job === 'Sheriff') return 'town-wide fact finding and public safety'
+    // a killing is the murder inquiry's business (see MurderInquiry): nobody settles it on their own say-so
+    const killing = /\b(killed|murder\w*|slain)\b/.test(text)
+    if (killing && (job === 'Constable' || job === 'Doctor')) return null
+    if (job === 'Constable') return 'town-wide fact finding and public safety'
     if ((job === 'Priest' || job === 'Examiner') && matches([
       'cult', 'cultist', 'sect', 'ritual', 'forbidden rite', 'hidden shrine', 'hooded', 'heretic',
     ])) return 'religious inquiry into suspected secret worship'
     if (job === 'Investigator' && matches([
       'dead', 'death', 'kill', 'killed', 'murder', 'corpse', 'body', 'blood', 'attack', 'assault', 'slain',
     ])) return 'criminal investigation into the cause of death'
-    if ((job === 'Nurse' || job === 'Paramedic') && matches([
+    if (job === 'Doctor' && matches([
       'hurt', 'injur', 'sick', 'ill', 'dead', 'death', 'poison', 'medicine', 'hospital',
       'health', 'collapse', 'accident', 'attack', 'assault', 'damage',
     ])) return 'health and medical safety'
-    if (job === 'Accountant' && matches([
+    if (job === 'Selectman' && matches([
       'money', 'fund', 'account', 'payment', 'debt', 'fraud', 'stole', 'theft', 'missing',
-    ])) return 'financial records'
-    if (job === 'Mechanic' && matches([
-      'machine', 'vehicle', 'equipment', 'tool', 'repair', 'broken', 'workshop', 'engine',
-    ])) return 'mechanical evidence and equipment safety'
-    if (job === 'Retail Worker' && matches([
+    ])) return 'the village accounts'
+    if (job === 'Carpenter' && matches([
+      'machine', 'cart', 'wagon', 'tool', 'repair', 'broken', 'workshop', 'beam', 'roof',
+    ])) return 'what was built or broken'
+    if (job === 'Merchant' && matches([
       'store', 'shop', 'stock', 'delivery', 'product', 'stole', 'theft', 'customer',
-    ])) return 'store operations and records'
+    ])) return 'the market stores and ledgers'
     return null
   }
 
@@ -1613,7 +1620,7 @@ Your private reaction: ${thoughtEvent.description}`,
         this.deps.simManager.getSimTime()
       )
       if (eligibility === 'tooFar') {
-        if (investigator.state.path.length === 0) {
+        if (investigator.state.pathIndex >= investigator.state.path.length) {
           investigator.moveTo(
             Math.round(interviewee.state.position.x),
             Math.round(interviewee.state.position.y)

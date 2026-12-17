@@ -456,7 +456,7 @@ export class JusticeSystem {
         rumour,
         accused,
         voter,
-        this.deps.applyCultCourtInfluence(voter, accused, court, this.buildFallbackCourtVote(voter, accused, courtRumours))
+        this.closeRanks(voter, accused, courtRumours, this.deps.applyCultCourtInfluence(voter, accused, court, this.buildFallbackCourtVote(voter, accused, courtRumours)))
       )
       return true
     }
@@ -477,6 +477,7 @@ export class JusticeSystem {
       }
       result = this.deps.applyCultCourtInfluence(voter, accused, court, result)
       result = this.enforceBeliefConsistentCourtVote(voter, accused, courtRumours, result)
+      result = this.closeRanks(voter, accused, courtRumours, result)
       const reasoning = result.reasoning.trim() || 'the available evidence and my beliefs support this outcome'
       const originalStatement = this.isWeakCourtStatement(result.statement)
         ? ''
@@ -499,6 +500,23 @@ export class JusticeSystem {
       this.deps.setLLMRequestInFlight(false)
     })
     return true
+  }
+
+  // Those who have resolved to stand by the accused do so, whatever was said.
+  private closeRanks(voter: Agent, accused: Agent, claims: Rumour[], vote: Omit<CourtVote, 'agentId'>): Omit<CourtVote, 'agentId'> {
+    const named = claims.find((claim) => claim.protectors)
+    // without an inquiry's reckoning, the devout are the likeliest to stand by one of their congregation. Not
+    // against a charge of secret worship: that is a charge of having betrayed it.
+    const stands = named
+      ? named.protectors!.includes(voter.state.id)
+      : Boolean(voter.state.cult && voter.state.cult.id === accused.state.cult?.id) &&
+        !claims.some((claim) => isCultRelatedRumour(claim.text)) && Math.random() < 0.35 + voter.state.beliefSystem.faith / 200
+    if (!stands) return vote
+    return {
+      choice: 'absolve',
+      statement: `I know ${accused.state.name}, and I will not have it said of them by me.`,
+      reasoning: 'we stand by our own',
+    }
   }
 
   public isWeakCourtStatement(statement: string): boolean {
@@ -962,8 +980,8 @@ The court has ended. Seek a nearby villager and discuss the outcome now. Express
       agent.state.id !== victim.state.id &&
       agent.state.id !== attackEvent.agentId
     )
-    const authority = candidates.find((agent) => agent.state.currentJob === 'Sheriff')
-      ?? candidates.find((agent) => ['Nurse', 'Paramedic'].includes(agent.state.currentJob ?? ''))
+    const authority = candidates.find((agent) => agent.state.currentJob === 'Constable')
+      ?? candidates.find((agent) => agent.state.currentJob === 'Doctor')
       ?? [...candidates].sort((first, second) => second.state.reputation - first.state.reputation)[0]
     if (!authority) return
 

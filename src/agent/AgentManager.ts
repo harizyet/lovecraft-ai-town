@@ -1,4 +1,5 @@
 import { PastSystem, createPastState } from './systems/PastSystem'
+import { MurderInquiry, createMurderState } from '@/agent/systems/MurderInquiry'
 import { BeliefSystem } from './systems/BeliefSystem'
 import { PacingState, advancePacing, createPacingState } from './systems/Pacing'
 import { MS_PER_GAME_HOUR } from './WorldConditions'
@@ -68,6 +69,7 @@ export class AgentManager {
   private madnessSystem!: MadnessSystem
   private pastSystem!: PastSystem
   private beliefSystem!: BeliefSystem
+  private murderInquiry!: MurderInquiry
   private pacing: PacingState = createPacingState()
   private narrativeSystem!: NarrativeSystem
   private newsDesk!: NewsDesk
@@ -369,6 +371,7 @@ export class AgentManager {
     this.environmentSystem = new EnvironmentSystem(deps, createEnvironmentState())
     this.relicSystem = new RelicSystem(deps, createRelicState())
     this.outsiderSystem = new OutsiderSystem(deps, createOutsiderState())
+    this.murderInquiry = new MurderInquiry(deps)
     this.beliefSystem = new BeliefSystem(
       deps,
       (agent, action) => { if (!this.justiceSystem.state.activeCourtRumourId) this.scheduleSystem.startBlock(agent, action) },
@@ -398,6 +401,7 @@ export class AgentManager {
       }
       this.decisionEngine.handleDecisionEvent(event)
       this.beliefSystem?.onEvent(event)
+      this.murderInquiry?.onEvent(event)
       this.newsDesk?.onEvent(event)
       this.religionSystem.registerGodInvocation(event)
       this.religionSystem.registerInfluence(event)
@@ -540,6 +544,7 @@ export class AgentManager {
       story: this.storySystem.exportState(),
       narrative: this.narrativeSystem.exportState(),
       pacing: this.pacing,
+      murders: this.murderInquiry.state,
       past: this.pastSystem.state,
       newsDesk: this.newsDesk.exportState(),
     }
@@ -795,6 +800,7 @@ export class AgentManager {
     this.storySystem.importState(snapshot.story)
     this.narrativeSystem.importState(snapshot.narrative)
     this.pacing = snapshot.pacing ?? createPacingState()
+    this.murderInquiry.state = snapshot.murders ?? createMurderState()
     Object.assign(this.pastSystem.state, createPastState(), snapshot.past)
     this.newsDesk.importState(snapshot.newsDesk)
     // entries unfinished at save time are written again once the model provider is up
@@ -1061,6 +1067,7 @@ export class AgentManager {
     this.justiceSystem.cancelInvalidResolutionCourt()
     this.justiceSystem.maybeStartResolutionCourt()
     if (this.justiceSystem.advanceResolutionCourt()) return
+    this.murderInquiry.update()
     this.politicalSystem.maybeStartPolicyVote()
     if (this.politicalSystem.advancePolicyVote()) return
     this.rumourSystem.resolveRejectedRumours()

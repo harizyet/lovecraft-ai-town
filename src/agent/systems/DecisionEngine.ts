@@ -394,8 +394,8 @@ export class DecisionEngine {
         Number(firstTriggers.some((trigger) => trigger.type === 'prophecy' || trigger.type === 'prophetic_task' || trigger.type === 'seek_cult_leader')) ||
         Number(secondTriggers.some((trigger) => trigger.type === 'world_event')) -
         Number(firstTriggers.some((trigger) => trigger.type === 'world_event')) ||
-        Number(this.systems.rumourSystem.hasPrioritySheriffRumour(secondId, secondTriggers)) -
-        Number(this.systems.rumourSystem.hasPrioritySheriffRumour(firstId, firstTriggers))
+        Number(this.systems.rumourSystem.hasPriorityConstableRumour(secondId, secondTriggers)) -
+        Number(this.systems.rumourSystem.hasPriorityConstableRumour(firstId, firstTriggers))
     )
     for (const [agentId, triggers] of queuedAgents) {
       if (!this.canStartSharedRequest()) return
@@ -429,7 +429,7 @@ export class DecisionEngine {
       const priorityWorldEventIndex = priorityProphecyIndex < 0
         ? triggers.findIndex((candidate) => candidate.type === 'world_event')
         : -1
-      const priorityRumourIndex = priorityProphecyIndex < 0 && priorityWorldEventIndex < 0 && agent.state.currentJob === 'Sheriff'
+      const priorityRumourIndex = priorityProphecyIndex < 0 && priorityWorldEventIndex < 0 && agent.state.currentJob === 'Constable'
         ? triggers.findIndex((candidate) => candidate.rumourId &&
             this.systems.rumourSystem.isRumourUnresolved(candidate.rumourId) &&
             this.systems.rumourSystem.isAgentUndecidedAboutRumour(agentId, candidate.rumourId))
@@ -544,10 +544,10 @@ export class DecisionEngine {
             decision.emotionalState = 'grieving'
           }
           const authority = rumour ? this.systems.rumourSystem.getInvestigationAuthority(agent, rumour) : null
-          const sheriffMayInvestigate = agent.state.currentJob === 'Sheriff' && rumour?.status === 'investigating'
+          const constableMayInvestigate = agent.state.currentJob === 'Constable' && rumour?.status === 'investigating'
           const shouldInvestigate = rumour && authority && !rumour.archived &&
             this.systems.rumourSystem.isAgentUndecidedAboutRumour(agentId, rumour.id) &&
-            (rumour.status === 'unverified' || sheriffMayInvestigate) &&
+            (rumour.status === 'unverified' || constableMayInvestigate) &&
             !rumour.investigatorIds.includes(agent.state.id)
           if (shouldInvestigate && rumour && authority) {
             if (mustRespondToPartner) {
