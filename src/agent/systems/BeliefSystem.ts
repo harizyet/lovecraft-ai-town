@@ -328,7 +328,9 @@ Places in the village: ${places.join('; ')}.`
       this.record(other, 'refused', `${agent.state.name} spoke to ${other.state.name} of ${creed.power}. ${other.state.name} would not hear it.`)
       return
     }
-    if (!leads && !this.found(agent, creed)) return
+    // a member brings others into the group they are already in, rather than founding it a second time
+    const belongs = leads || mine?.id.startsWith('cult_omen_')
+    if (!belongs && !this.found(agent, creed)) return
     if (this.joinCult(other, agent, creed.power)) {
       other.state.creed = { ...creed, strength: creed.strength * 0.7, rites: 0, sinceRite: 0, lastRiteDay: 0, lastConfided: this.deps.getCurrentDay() }
       const facts = `${other.state.name} listened to ${agent.state.name}, and now believes in ${creed.power} too.`
