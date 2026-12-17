@@ -649,6 +649,9 @@ export interface Rumour {
   origin: 'natural' | 'whisper' | 'invented' | 'mutated'
   groundTruth?: boolean
   courtEligible?: boolean
+  // set when an inquiry has named someone: who stands accused, and who will not have it of them
+  accusedAgentId?: string
+  protectors?: string[]
   parentRumourId?: string
   // set when a villager bent the story to suit their loyalties rather than by chance
   spin?: { byAgentId: string; motive: string; mode: 'escalate' | 'soften' }
@@ -678,7 +681,7 @@ export interface Rumour {
   timelineSummary?: string
 }
 
-export type StoryMomentKind = 'belief_formed' | 'belief_deepened' | 'belief_joined' | 'belief_abandoned' | 'sign' | 'clue_found' | 'never_known' | 'cult_formed' | 'prophet_appointed' | 'demon_created' | 'entity_killed_all' | 'entity_remains' | 'priest_corrupted' | 'cult_leader_corrupted' | 'church_corrupted' | 'flock_corrupted' | 'first_cultist_recruited' | 'believer_poached' | 'deity_ability_first_used' | 'land_corrupted' | 'eldritch_blight' | 'forbidden_relic_created' | 'deity_relic_created' | 'alderman_named' | 'investigator_called' | 'investigator_left' | 'investigator_closed' | 'investigator_successor' | 'investigator_party' | 'examiner_called' | 'investigator_killed' | 'examiner_killed' | 'only_cultists_survive' | 'cult_leader_sole_survivor' | 'cults_extinguished' | 'village_collapse' | 'cult_dissolved' | 'investigator_victory' | 'cult_fallen' | 'cult_scheme_relic_planted' | 'cult_scheme_influence_spread' | 'cult_obsession' | 'relic_blessed' | 'world_event' | 'faction_plot'
+export type StoryMomentKind = 'belief_formed' | 'belief_deepened' | 'belief_joined' | 'belief_abandoned' | 'sign' | 'clue_found' | 'never_known' | 'cult_formed' | 'prophet_appointed' | 'demon_created' | 'entity_killed_all' | 'entity_remains' | 'priest_corrupted' | 'cult_leader_corrupted' | 'church_corrupted' | 'flock_corrupted' | 'first_cultist_recruited' | 'believer_poached' | 'deity_ability_first_used' | 'land_corrupted' | 'eldritch_blight' | 'forbidden_relic_created' | 'deity_relic_created' | 'alderman_named' | 'investigator_called' | 'investigator_left' | 'investigator_closed' | 'investigator_successor' | 'investigator_party' | 'examiner_called' | 'investigator_killed' | 'examiner_killed' | 'only_cultists_survive' | 'cult_leader_sole_survivor' | 'cults_extinguished' | 'village_collapse' | 'cult_dissolved' | 'investigator_victory' | 'cult_fallen' | 'cult_scheme_relic_planted' | 'cult_scheme_influence_spread' | 'cult_obsession' | 'relic_blessed' | 'world_event' | 'faction_plot' | 'murder_inquiry'
   | 'murder' | 'mob_killing' | 'cult_mob' | 'news_killing' | 'news_council' | 'news_verdict' | 'news_event' | 'news_arrival' | 'news_obituary' | 'news_tabloid' | 'news_notices' | 'news_digest'
 
 export interface StoryMoment {

@@ -420,14 +420,15 @@ export class SocialSystem {
     const conversation = agent.getActiveConversation()
     const lastLine = conversation?.exchanges[conversation.exchanges.length - 1]?.dialogue.toLowerCase() ?? ''
     const jobActivities: Record<string, string> = {
-      Teacher: 'I have been preparing lessons and checking how my students are progressing.',
-      Mechanic: 'I have been diagnosing a difficult repair and waiting on a replacement part.',
-      'Retail Worker': 'I have been organizing a new delivery and helping customers find what they need.',
-      Sheriff: 'I have been checking the town square and following up on recent disturbances.',
-      Nurse: 'I have been checking on patients and making sure our medical supplies are ready.',
-      Accountant: 'I have been reviewing the town accounts and tracking an expense that does not add up.',
-      Chef: 'I have been planning today’s menu and checking whether we have enough fresh ingredients.',
-      Paramedic: 'I have been inspecting the emergency equipment and preparing for the next call.',
+      Fisherman: 'I have been mending nets and watching the water before taking the boat out.',
+      Carpenter: 'I have been at a stubborn repair and waiting on seasoned timber.',
+      Merchant: 'I have been setting out a new delivery and seeing to what people need.',
+      Constable: 'I have been walking the square and following up on recent disturbances.',
+      Doctor: 'I have been seeing to patients and making sure the dispensary is stocked.',
+      Selectman: 'I have been going over the village accounts and an expense that does not add up.',
+      Innkeeper: 'I have been planning the table and seeing whether the larder will stretch.',
+      Farmer: 'I have been out in the fields, looking over what will come up and what will not.',
+      Priest: 'I have been at the church, preparing what to say to my people.',
       Prophet: 'I have been reflecting on the revelation and speaking with villagers about its meaning.',
     }
     const workDetail = agent.state.currentJob
