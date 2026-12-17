@@ -6,6 +6,7 @@
 //   - Ambience: wind, rain, thunder, crickets, birdsong.
 // The browser only allows audio after a user gesture, so everything starts on the first one.
 
+import { FinaleTheme } from './finale'
 import { thunder } from './thunder'
 
 export interface AudioSample {
@@ -23,6 +24,9 @@ export interface AudioSample {
   /** The Church of Christ has been turned: its flock are cultists now. */
   churchConverted: boolean
   policyCount: number
+  /** The world is close to its end, or has reached it. */
+  endTimes: boolean
+  ended: boolean
 }
 
 export type Sfx =
@@ -149,6 +153,11 @@ export class AudioManager {
   private lead: { beat: number; half: number; semi: number; len: number }[] = []
   private sample: AudioSample | null = null
   private prev: AudioSample | null = null
+  private finale!: FinaleTheme
+  private finaleBus!: GainNode
+  private finaleOn = false
+  // ?finale plays the end-of-the-world theme at once, to hear it without ending a village
+  private readonly forceFinale = typeof location !== 'undefined' && new URLSearchParams(location.search).has('finale')
   private lastSampleAt = 0
   private armed = false
   private listeners = new Set<() => void>()
@@ -254,6 +263,10 @@ export class AudioManager {
     const nd = this.noise.getChannelData(0)
     for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1
 
+    this.finaleBus = ctx.createGain()
+    this.finaleBus.gain.value = 0
+    this.finaleBus.connect(this.master)
+    this.finale = new FinaleTheme(ctx, this.finaleBus, this.reverbSend, this.noise)
     this.buildMusic()
     this.buildAmbience()
     this.applyVolumes()
@@ -264,8 +277,11 @@ export class AudioManager {
     const t = this.ctx.currentTime
     const on = !this.settings.muted
     this.master.gain.setTargetAtTime(on ? 0.9 : 0, t, 0.08)
-    this.musicBus.gain.setTargetAtTime(this.settings.music * 0.75, t, 0.1)
-    this.drumBus.gain.setTargetAtTime(this.settings.music * 0.75, t, 0.1)
+    // the village's own score steps back for the finale
+    const village = this.settings.music * (this.finaleOn ? 0 : 0.75)
+    this.musicBus.gain.setTargetAtTime(village, t, this.finaleOn ? 0.8 : 0.1)
+    this.drumBus.gain.setTargetAtTime(village, t, this.finaleOn ? 0.8 : 0.1)
+    this.finaleBus.gain.setTargetAtTime(this.finaleOn ? this.settings.music * 0.9 : 0, t, this.finaleOn ? 0.4 : 0.8)
     this.sfxBus.gain.setTargetAtTime(this.settings.sfx, t, 0.05)
     this.ambBus.gain.setTargetAtTime(this.settings.sfx * 0.6, t, 0.2)
   }
@@ -465,7 +481,7 @@ export class AudioManager {
       this.setChord(this.chord)
       this.nextChordAt = now + 14 + Math.random() * 6 + d * 8
     }
-    if (!this.off.has('jazz')) this.playJazz(now, d, s.paused)
+    if (!this.off.has('jazz') && !this.finaleOn) this.playJazz(now, d, s.paused)
     if (now >= this.nextNoteAt && !s.paused && d > 0.4 && !this.off.has('notes')) {
       // At peace: a few warm pentatonic notes that cannot clash. Later the full minor scale, then wrong notes.
       const scale = d < 0.3 ? PENTATONIC : SCALE
@@ -1338,9 +1354,21 @@ export class AudioManager {
     if (wall - this.lastSampleAt < 250) return
     this.lastSampleAt = wall
     const now = this.ctx.currentTime
+    this.updateFinale(sample, now)
     this.updateMusic(now)
     this.updateAmbience(now)
     this.reactToChanges(sample)
+  }
+
+  // A pause silences it, except at the ending itself, when the village stops and the music does not.
+  private updateFinale(s: AudioSample, now: number): void {
+    const on = !this.off.has('finale') && (this.forceFinale || s.ended || (s.endTimes && !s.paused))
+    if (on !== this.finaleOn) {
+      this.finaleOn = on
+      if (on) this.finale.start(now + 0.1)
+      this.applyVolumes()
+    }
+    if (on) this.finale.schedule(now + 0.8)
   }
 
   private reactToChanges(s: AudioSample): void {
