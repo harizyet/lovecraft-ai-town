@@ -358,10 +358,13 @@ export class Agent {
     const destination = this.resolveUnoccupiedDestination(Math.floor(targetX), Math.floor(targetY))
     // while the Entity is loose nobody goes indoors, however much they would like to
     this.pathfinder.outdoorsOnly = Boolean(this.state.demon) || this.simManager.getAgentsArray().some((a) => a.alive && a.demon)
-    const path = this.pathfinder.findPath(
-      { x: Math.round(this.state.position.x), y: Math.round(this.state.position.y) },
-      destination
-    )
+    const from = { x: Math.round(this.state.position.x), y: Math.round(this.state.position.y) }
+    let path = this.pathfinder.findPath(from, destination)
+    // the free tile beside the one asked for may be on the far side of a wall: then go to the spot itself
+    const exact = { x: Math.floor(targetX), y: Math.floor(targetY) }
+    if (path.length === 0 && (Math.round(destination.x) !== exact.x || Math.round(destination.y) !== exact.y)) {
+      path = this.pathfinder.findPath(from, exact)
+    }
 
     if (path.length > 0) {
       // A* includes the rounded start tile. Keeping it can pull an agent that

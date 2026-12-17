@@ -22,6 +22,9 @@ export function createCourtState(): CourtState {
 export class JusticeSystem {
   constructor(private deps: SystemDeps, public readonly state: CourtState) {}
 
+  // set by the village: whether the constable is still looking into what a claim is about
+  public underInquiry: (claim: string) => boolean = () => false
+
   public maybeStartResolutionCourt(): void {
     // Convening the court must not wait for the serialized LLM lane. A busy
     // village can otherwise keep that lane occupied indefinitely even after
@@ -34,14 +37,15 @@ export class JusticeSystem {
     for (const rumour of Array.from(this.deps.rumours.values()).reverse()) {
       if (rumour.status === 'resolved' || rumour.archived || !isCourtEligibleRumour(rumour)) continue
       const accused = this.deps.findAccusedAgent(rumour)
-      if (!accused?.state.alive) continue
+      if (!accused?.state.alive || this.underInquiry(rumour.text)) continue
       let root = rumour
       while (root.parentRumourId) {
         const parent = this.deps.rumours.get(root.parentRumourId)
         if (!parent) break
         root = parent
       }
-      if (root.sourceAgentId === accused.state.id) continue
+      // nobody is tried on a story of their own telling. What was seen happen is not their telling.
+      if (root.origin !== 'natural' && root.sourceAgentId === accused.state.id) continue
       const reachedEntireVillage = living.every((agent) => rumour.heardBy.includes(agent.state.id))
       const forcingAuthority = this.findCertainCourtAuthority(rumour, living, accused)
       if (!reachedEntireVillage && !forcingAuthority) continue

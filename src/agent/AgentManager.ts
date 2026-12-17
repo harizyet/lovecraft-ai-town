@@ -372,6 +372,7 @@ export class AgentManager {
     this.relicSystem = new RelicSystem(deps, createRelicState())
     this.outsiderSystem = new OutsiderSystem(deps, createOutsiderState())
     this.murderInquiry = new MurderInquiry(deps)
+    this.justiceSystem.underInquiry = (claim) => this.murderInquiry.covers(claim)
     this.beliefSystem = new BeliefSystem(
       deps,
       (agent, action) => { if (!this.justiceSystem.state.activeCourtRumourId) this.scheduleSystem.startBlock(agent, action) },
