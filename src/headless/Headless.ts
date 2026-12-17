@@ -1,3 +1,4 @@
+import { routineByRules } from '@/utils/Routine'
 import { Agent } from '@/agent/Agent'
 import { AgentManager } from '@/agent/AgentManager'
 import { LMStudioProvider } from '@/ai/AIProvider'
@@ -137,6 +138,20 @@ export async function runHeadless(options: HeadlessOptions): Promise<void> {
     }, null, 1))
   }
 
+  // By rule, a hungry villager eats. Planned meal times get skipped when earlier tasks run over, and a village left
+  // to the plan alone starves. One meal in five hours at most, so that a famine is still felt.
+  const fed = new Map<string, number>()
+  const feed = () => {
+    if (!routineByRules()) return
+    const now = dayNight.day * 1440 + dayNight.hour * 60 + dayNight.minute
+    for (const a of (village as unknown as { agents: Agent[] }).agents) {
+      if (!a.state.alive || a.state.demon || a.isInsane() || a.state.needs.hunger < 60) continue
+      if (now - (fed.get(a.state.id) ?? -Infinity) < 300) continue
+      fed.set(a.state.id, now)
+      a.eat(0)
+    }
+  }
+
   let lastLook = 0
   while (!ending && dayNight.day <= options.days && Date.now() - started < options.maxMinutes * 60_000) {
     // The clock runs freely when nothing is being asked of the model, and crawls while the model is busy, so
@@ -156,6 +171,7 @@ export async function runHeadless(options: HeadlessOptions): Promise<void> {
       }
     }
     village.update(step, simTime)
+    feed()
     await new Promise((r) => (asking > 0 ? setTimeout(r, 40) : setImmediateLike(r)))
 
     if (dayNight.hour >= 8) {
