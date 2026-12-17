@@ -7,6 +7,7 @@ import { isClosedBuilding } from '@/utils/AStarPathfinder'
 import { CultSystem } from './CultSystem'
 import { ActiveBlockEntry, SystemDeps } from './SystemDeps'
 import { llmLog } from '@/monitor/llmLog'
+import { isOrdinary, routineByRules } from '@/utils/Routine'
 
 const SPONTANEOUS_NIGHTMARE_FLAVORS = [
   'something vast and hungry stirring beneath the village',
@@ -69,6 +70,10 @@ export class ScheduleSystem {
       if (isInvestigator) continue
       if (this.state.dailySchedules.has(agent.state.id) || this.deps.pendingDecisions.has(agent.state.id)) continue
       const plannedDay = this.deps.getCurrentDay()
+      if (routineByRules() && isOrdinary(agent)) {
+        this.planByRule(agent, plannedDay)
+        continue
+      }
       const promise = (async () => {
         const minuteOfDay = this.getMinuteOfDay()
         const prompt = this.deps.promptBuilder.buildDailySchedulePrompt(
@@ -115,6 +120,33 @@ export class ScheduleSystem {
           this.deps.endSharedLLMRequest()
         })
     }
+  }
+
+  // An ordinary day, without asking the model: work, a meal, work, a call somewhere, home.
+  private planByRule(agent: Agent, day: number): void {
+    const minuteOfDay = this.getMinuteOfDay()
+    const work = this.deps.findJobBuilding(agent)?.name ?? null
+    const home = this.deps.findBuildingOfType(agent, 'home')?.name ?? null
+    const places = this.deps.world.getBuildings()
+    const call = places[Math.floor(Math.random() * places.length)]?.name ?? null
+    const plan: [number, number, string, string | null, string][] = [
+      [360, 360, 'work', work, "the morning's work"],
+      [720, 60, 'eat', home, 'the midday meal'],
+      [780, 240, 'work', work, "the afternoon's work"],
+      [1020, 180, 'move', call, 'an evening call'],
+      [1200, 120, 'rest', home, 'the end of the day'],
+    ]
+    const blocks = plan
+      .filter(([start, length]) => start + length > minuteOfDay)
+      .map(([start, length, action, target, reasoning], i) => ({
+        id: `routine_${agent.state.id}_${day}_${i}`, action, target, reasoning, dialogue: '', emotionalState: 'neutral',
+        startMinute: Math.max(start, minuteOfDay), durationMinutes: start + length - Math.max(start, minuteOfDay),
+      }) as ScheduleBlock)
+    const withPrayer = this.deps.ensureBelieverPrayerBlock(agent, blocks, minuteOfDay)
+    this.state.dailySchedules.set(agent.state.id, { day, blocks: this.ensureNightSleepBlock(agent, withPrayer, minuteOfDay) })
+    this.state.scheduleCursors.set(agent.state.id, 0)
+    this.deps.llmRequestStatuses.set(agent.state.id, 'idle')
+    this.deps.coordinateScheduledSummons()
   }
 
   startDueScheduleBlocks(): void {
@@ -352,11 +384,6 @@ export class ScheduleSystem {
         action.dialogue = ''
         action.reasoning = 'Returning to regular duties because no rumour remains undecided'
       }
-    }
-    // early on, tempers run to words: neighbours do not yet lay hands on one another
-    if (action.action === 'attack' && !agent.state.demon && agent.state.madness?.kind !== 'homicidal' && !this.deps.pacingAllows('violence')) {
-      action.action = 'talk'
-      action.reasoning = 'Held back from violence, and had words instead'
     }
     const eventId = this.deps.executeLLMDecision(agent, action, causationIds)
     if (propheticTask?.kind === 'form_cult') {

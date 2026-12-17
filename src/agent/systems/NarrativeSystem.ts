@@ -494,7 +494,7 @@ export class NarrativeSystem {
       let w = TEMPLATES[k].weight
       if (isMythos(k)) {
         // the stranger events wait until the village has begun to fall, then become likelier as it does
-        w = !this.deps.pacingAllows('mythos') || dread < 0.12 ? 0 : w * dread * 3
+        w = dread < 0.12 ? 0 : w * dread * 3
         if (k === 'tide_pact' && this.state.pact) w = 0
       } else {
         w *= 1 - 0.5 * dread

@@ -2,7 +2,6 @@ export type InvestigatorEffect = 'exposures' | 'faithLost' | 'defections' | 'sit
 import { Agent } from '@/agent/Agent'
 import { World } from '@/world/World'
 import { SanityCause } from '@/monitor/sanityLog'
-import { Unlock } from './Pacing'
 import { SimulationManager } from '@/simulation/SimulationManager'
 import { AIProvider, PropheticTask, ExistentialReactionResult } from '@/ai/AIProvider'
 import { PromptBuilder } from '@/ai/PromptBuilder'
@@ -154,8 +153,6 @@ export interface SystemDeps {
   afflictMadness(agent: Agent, demon: Agent | undefined, how: string, causationIds?: string[]): void
   // Cost some sanity to something seen or understood; the mind breaks only when little is left.
   glimpse(agent: Agent, loss: number, cause: SanityCause, how: string): void
-  // Whether the story has come far enough for this to happen (see Pacing.ts).
-  pacingAllows(what: Unlock): boolean
   // True while the model is already backed up with villagers waiting on it: no new chats then.
   isLLMSaturated(): boolean
   // Villagers who have just left an assembly or court should walk away, not start chatting where they stand.

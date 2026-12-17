@@ -187,7 +187,6 @@ export class CultSystem {
   }
 
   public gatherCultForSummoning(leader: Agent, action: AgentAction): void {
-    if (!this.deps.pacingAllows('summoning')) return // the time is not yet come
     const site = this.deps.resolveTarget(action.target)
     if (!site || !leader.state.cult) return
     const scheduleBlockId = (action as Partial<ScheduleBlock>).id
@@ -665,7 +664,7 @@ export class CultSystem {
   }
 
   public maybeFormCultMobs(): void {
-    if (this.deps.isCourtActive() || !this.deps.pacingAllows('mob')) return
+    if (this.deps.isCourtActive()) return
     const now = this.deps.getAbsoluteMinute()
     const cults = new Map<string, Agent[]>()
     for (const member of this.deps.getAgents().filter((agent) => agent.state.alive && agent.state.cult)) {
@@ -861,6 +860,53 @@ export class CultSystem {
       event.id
     )
     prophet.addRecentMemory(event)
+  }
+
+  // A villager's own creed becomes a cult (see BeliefSystem): no prophet and no voice, only what they made of things.
+  public foundFromBelief(founder: Agent, name: string, deity: string, causationId: string): boolean {
+    const s = founder.state
+    if (!s.alive || (s.cult && !s.cult.id.startsWith('cult_christian_'))) return false
+    const cult = {
+      id: `cult_omen_${s.id}_${Math.round(this.deps.simManager.getSimTime())}`,
+      name: name.slice(0, 80), role: 'leader' as const, joinedAtMinute: this.deps.getAbsoluteMinute(), joinMethod: 'founded' as const,
+    }
+    this.recordFormerCultOnConversion(founder)
+    s.cult = cult
+    this.holdDeity(founder, deity)
+    s.cultAgendas = this.createCultLeaderAgendas(founder)
+    const event = this.deps.eventBus.emit({
+      type: 'cult_formed', agentId: s.id, actionType: ActionType.TALK, outcome: 'founded',
+      description: `${s.name} founded "${cult.name}" out of what they had come to believe.`,
+      causationIds: [causationId], worldStateDelta: { cultId: cult.id, cultName: cult.name, role: 'leader', secret: true }, observers: [s.id],
+    })
+    this.deps.story.queueStoryMoment('cult_formed', cult.name,
+      `${s.name}, ${(s.currentJob ?? 'villager').toLowerCase()}, came to believe in ${deity}: "${s.creed?.belief ?? ''}" They founded "${cult.name}".`, s.id, event.id)
+    founder.addRecentMemory(event)
+    return true
+  }
+
+  public joinFromBelief(joiner: Agent, founder: Agent, deity: string): boolean {
+    const cult = founder.state.cult
+    if (!cult || !joiner.state.alive || (joiner.state.cult && !joiner.state.cult.id.startsWith('cult_christian_'))) return false
+    this.recordFormerCultOnConversion(joiner)
+    joiner.state.cult = { id: cult.id, name: cult.name, role: 'member', joinedAtMinute: this.deps.getAbsoluteMinute(), recruitedByAgentId: founder.state.id, joinMethod: 'devotion' }
+    this.holdDeity(joiner, deity)
+    const event = this.deps.eventBus.emit({
+      type: 'cult_recruitment', agentId: founder.state.id, targetId: joiner.state.id, actionType: ActionType.TALK, outcome: 'joined',
+      description: `${joiner.state.name} joined "${cult.name}" after ${founder.state.name} confided in them.`,
+      causationIds: [], worldStateDelta: { cultId: cult.id, cultName: cult.name, joined: true }, observers: [founder.state.id, joiner.state.id],
+    })
+    founder.addRecentMemory(event)
+    joiner.addRecentMemory(event)
+    this.deps.story.queueFirstCultRecruitMoment(founder, cult.id, cult.name, joiner, event.id)
+    return true
+  }
+
+  private holdDeity(agent: Agent, name: string): void {
+    const beliefs = agent.state.beliefSystem
+    beliefs.religiousStance = 'believer'
+    beliefs.faith = Math.max(55, beliefs.faith)
+    beliefs.deities = [{ name, confidence: 70, revelationCount: 0 }, ...beliefs.deities.filter((d) => d.name !== name)]
   }
 
   public completeCultShrineConstruction(leader: Agent, causationId: string): void {
@@ -1420,11 +1466,6 @@ export class CultSystem {
         description = `${agent.state.name} completed a conjuring rite for ${cult.name}; witnesses report an unexplained manifestation.`
         break
       case 'summon': {
-        if (!this.deps.pacingAllows('summoning')) {
-          outcome = 'failed'
-          description = `${agent.state.name} spoke the words for ${cult.name}, and nothing answered. It is not yet time.`
-          break
-        }
         const summonSite = this.deps.resolveTarget(action.target)
         const summoningMembers = agent.state.cult && summonSite
           ? this.deps.getAgents().filter((candidate) =>

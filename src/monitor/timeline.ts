@@ -36,7 +36,7 @@ const NOTABLE = new Set([
   'rumour_corroboration', 'investigation', 'forbidden_knowledge', 'rumour_resolution', 'court', 'court_statement', 'court_resolution',
   'court_cancelled', 'policy_vote_convened', 'policy_resolution', 'world_event', 'faction_plot', 'god_intervention', 'dream_planted',
   'outsider_arrival', 'village_ended', 'entity_upgrade', 'earthquake', 'entity_weakened', 'entity_withdrawn', 'investigator_suspicion', 'cult_hunt', 'demon_created', 'demon_witnessed', 'resurrection_witnessed', 'prophet_appointed', 'daily_prophecy',
-  'religious_conversion', 'romance', 'romance_ended', 'wedding',
+  'religious_conversion', 'belief', 'romance', 'romance_ended', 'wedding',
 ])
 
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
@@ -48,6 +48,8 @@ export class Timeline {
 
   note(event: SimulationEvent, t: number, village: Village): void {
     if (!NOTABLE.has(event.type)) return
+    // the first rite opens a belief's story; the nightly ones after it would bury the rest
+    if (event.type === 'belief' && event.outcome === 'rite' && this.points.some((p) => p.thread === `creed:${event.agentId}` && p.text.includes('to appease'))) return
     if (event.type === 'attack' && event.outcome !== 'death') return
     const d = event.worldStateDelta as Record<string, unknown>
     const str = (k: string): string | undefined => (typeof d[k] === 'string' ? (d[k] as string) : undefined)
@@ -97,6 +99,7 @@ export class Timeline {
     if (type === 'demon_created' || type === 'earthquake' || type === 'demon_witnessed' || type === 'entity_upgrade' || (type === 'village_ended' && str('demonId')) || (type === 'death' && event.targetId?.startsWith('demon_'))) {
       return { key: 'entity', kind: 'world', label: 'The Entity', ends: type === 'village_ended' }
     }
+    if (type === 'belief') return { key: `creed:${event.agentId}`, kind: 'voice', label: `What ${who} believes`, ends: event.outcome === 'abandoned' }
     if (type === 'obsession') return { key: `voice:${event.agentId}`, kind: 'voice', label: `${who} and the voice` }
     if (type.startsWith('policy_')) return { key: `vote:${str('policySessionId')}`, kind: 'court', label: `A vote of the village`, ends: type === 'policy_resolution' }
     if (type.startsWith('court')) return { key: `court:${str('courtSessionId')}`, kind: 'court', label: 'A court case', ends: type === 'court_resolution' || type === 'court_cancelled' }

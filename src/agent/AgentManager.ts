@@ -1,5 +1,6 @@
 import { PastSystem, createPastState } from './systems/PastSystem'
-import { PacingState, Stage, advancePacing, allows, createPacingState } from './systems/Pacing'
+import { BeliefSystem } from './systems/BeliefSystem'
+import { PacingState, advancePacing, createPacingState } from './systems/Pacing'
 import { MS_PER_GAME_HOUR } from './WorldConditions'
 import { isInvestigatorAgent, strangerLabel } from '@/agent/systems/Strangers'
 import { Agent } from '@/agent/Agent'
@@ -66,6 +67,7 @@ export class AgentManager {
   private endingTracker: { peakResidents: number; peakCosmic: number; collapseSince: number | null; dissolvedSince: number | null } = { peakResidents: 0, peakCosmic: 0, collapseSince: null, dissolvedSince: null }
   private madnessSystem!: MadnessSystem
   private pastSystem!: PastSystem
+  private beliefSystem!: BeliefSystem
   private pacing: PacingState = createPacingState()
   private narrativeSystem!: NarrativeSystem
   private newsDesk!: NewsDesk
@@ -255,7 +257,6 @@ export class AgentManager {
         // charge never stacks past one and none is granted while it is in the world.
         // (If it withdraws, a fresh rite can call it again.)
         if (
-          allows(this.pacing, 'summoning') &&
           this.religionSystem.state.demonSummonCredits < 1 &&
           !this.agents.some((agent) => agent.state.demon)
         ) {
@@ -345,7 +346,6 @@ export class AgentManager {
       suppressEncounters: (ids, minutes) => this.socialSystem.suppressEncounters(ids, minutes),
       afflictMadness: (agent, demon, how, causationIds) => { this.madnessSystem.afflict(agent, demon, how, causationIds) },
       glimpse: (agent, loss, cause, how) => { this.madnessSystem.glimpse(agent, loss, cause, how) },
-      pacingAllows: (what) => allows(this.pacing, what),
       madnessAttackTarget: (agent) => this.madnessSystem.overrideAction(agent)?.target ?? null,
     }
     this.madnessSystem = new MadnessSystem(deps)
@@ -369,6 +369,12 @@ export class AgentManager {
     this.environmentSystem = new EnvironmentSystem(deps, createEnvironmentState())
     this.relicSystem = new RelicSystem(deps, createRelicState())
     this.outsiderSystem = new OutsiderSystem(deps, createOutsiderState())
+    this.beliefSystem = new BeliefSystem(
+      deps,
+      (agent, action) => { if (!this.justiceSystem.state.activeCourtRumourId) this.scheduleSystem.startBlock(agent, action) },
+      (founder, name, deity, cause) => this.cultSystem.foundFromBelief(founder, name, deity, cause),
+      (joiner, founder, deity) => this.cultSystem.joinFromBelief(joiner, founder, deity),
+    )
     this.socialSystem = new SocialSystem(deps, socialState)
     this.scheduleSystem = new ScheduleSystem(deps, scheduleState)
     const decisionEngineSystems: DecisionEngineSystems = {
@@ -391,6 +397,7 @@ export class AgentManager {
         console.log(`[EVENT] ${event.description}`)
       }
       this.decisionEngine.handleDecisionEvent(event)
+      this.beliefSystem?.onEvent(event)
       this.newsDesk?.onEvent(event)
       this.religionSystem.registerGodInvocation(event)
       this.religionSystem.registerInfluence(event)
@@ -777,8 +784,7 @@ export class AgentManager {
     this.cultSystem.state.lastCultSchemeProposalDay = snapshot.lastCultSchemeProposalDay ?? {}
     this.storySystem.importState(snapshot.story)
     this.narrativeSystem.importState(snapshot.narrative)
-    // a village saved before stages existed is taken to be as far along as its days allow
-    this.pacing = snapshot.pacing ?? { stage: Math.min(4, Math.max(1, Math.floor((snapshot.currentDay ?? 1) / 2) + 1)) as Stage, since: snapshot.currentDay ?? 1 }
+    this.pacing = snapshot.pacing ?? createPacingState()
     Object.assign(this.pastSystem.state, createPastState(), snapshot.past)
     this.newsDesk.importState(snapshot.newsDesk)
     // entries unfinished at save time are written again once the model provider is up
@@ -1006,10 +1012,14 @@ export class AgentManager {
     this.religionSystem.crushBuildingsUnder()
     this.religionSystem.tick()
     this.madnessSystem.update()
-    this.pastSystem.update(this.pacing.stage)
+    this.pastSystem.update()
+    this.beliefSystem.update()
     advancePacing(this.pacing, {
       day: this.simManager.getDayNight().day,
+      signsSeen: this.pastSystem.state.lastSignMinute > 0,
       cluesFound: this.pastSystem.cluesFound(),
+      beliefs: this.agents.some((a) => a.state.alive && a.state.creed?.belief),
+      deaths: this.agents.filter((a) => !a.state.alive && !a.state.demon && !a.state.outsider && !a.state.exiled).length,
       cosmicCults: this.agents.some((a) => a.state.alive && isCosmicCult(a.state.cult)),
       entityPresent: this.agents.some((a) => a.state.alive && a.state.demon),
     })

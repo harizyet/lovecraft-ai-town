@@ -381,26 +381,22 @@ export class MythosEvents {
     if (count) this.emit('shared_dream', `The whole village dreamed the same dream last night: ${DREAM_TEXT}`)
   }
 
+  // The dream makes nobody a believer by itself: it weighs on those open to it, and what each makes of it is
+  // their own (see BeliefSystem).
   private convertDreamers(share = 0.4): void {
-    const eligible = this.living().filter((a) =>
-      !a.state.cult && a.state.beliefSystem.religiousStance !== 'atheist' && !a.state.permanentInsanity && a.state.sanity < 75)
-    if (!eligible.length) return
-    const converts = eligible.sort((a, b) => a.state.sanity - b.state.sanity).slice(0, Math.max(1, Math.ceil(eligible.length * share)))
-    let cult = this.deps.getAgents().find((a) => a.state.alive && a.state.cult && !a.state.cult.id.startsWith('cult_christian_') && (a.state.cult.role === 'leader' || a.state.cult.role === 'founder'))?.state.cult
-    const now = this.deps.getAbsoluteMinute()
-    converts.forEach((a, i) => {
-      if (!cult) {
-        cult = { id: `cult_dream_${Math.round(now)}`, name: 'The Congregation of the Sleeper', role: 'leader', joinedAtMinute: now, joinMethod: 'devotion' }
-        a.state.cult = { ...cult }
-      } else {
-        a.state.cult = { id: cult.id, name: cult.name, role: i === 0 && cult.role === 'leader' && cult.id.startsWith('cult_dream_') ? 'leader' : 'member', joinedAtMinute: now, joinMethod: 'devotion' }
-      }
-      a.state.beliefSystem.religiousStance = 'believer'
-      a.state.beliefSystem.faith = Math.max(60, a.state.beliefSystem.faith)
-    })
-    const names = converts.map((a) => a.state.name).join(', ')
-    const logged = this.emit('mass_conversion', `Unanswered, the dream did its work: ${names} have woken as believers, and speak of the Sleeper as one speaks of a master.`)
-    this.deps.story.queueStoryMoment('world_event', 'The Dreamers Wake', `The whole village dreamed the same dream, and the village did nothing. ${names} woke changed, devoted to what they saw.`, 'narrative', logged.id)
+    const open = this.living().filter((a) => !a.state.permanentInsanity)
+    if (!open.length) return
+    const deepest = open.sort((a, b) => a.state.sanity - b.state.sanity).slice(0, Math.max(1, Math.ceil(open.length * share)))
+    for (const a of deepest) {
+      sanityLog.set(a.state, Math.max(25, a.state.sanity - 6), 'nightmare', 'The dream came again, and stayed longer')
+      this.deps.eventBus.emit({
+        type: 'dream_planted', agentId: a.state.id, actionType: ActionType.IDLE, outcome: 'returned',
+        description: `${a.state.name} dreamed again of ${DREAM_TEXT}`, causationIds: [], worldStateDelta: {}, observers: [a.state.id],
+      })
+    }
+    const names = deepest.map((a) => a.state.name).join(', ')
+    const logged = this.emit('dream_returns', `The dreaming went on unanswered. ${names} dreamed it longest, and have not spoken of it.`)
+    this.deps.story.queueStoryMoment('world_event', 'The Dream Returns', `The whole village dreamed the same dream, and the village did nothing. It came back, and ${names} woke last and slowest.`, 'narrative', logged.id)
   }
 
   // ---- Nyarlathotep: the stranger -------------------------------------------------------
