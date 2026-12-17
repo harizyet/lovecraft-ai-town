@@ -122,7 +122,7 @@ export class ScheduleSystem {
     }
   }
 
-  // An ordinary day, without asking the model: work, a meal, work, a call somewhere, home.
+  // An ordinary day, without asking the model: three meals (fewer and they slowly starve), work, a call, home.
   private planByRule(agent: Agent, day: number): void {
     const minuteOfDay = this.getMinuteOfDay()
     const work = this.deps.findJobBuilding(agent)?.name ?? null
@@ -130,10 +130,12 @@ export class ScheduleSystem {
     const places = this.deps.world.getBuildings()
     const call = places[Math.floor(Math.random() * places.length)]?.name ?? null
     const plan: [number, number, string, string | null, string][] = [
-      [360, 360, 'work', work, "the morning's work"],
+      [360, 30, 'eat', home, 'breakfast'],
+      [390, 330, 'work', work, "the morning's work"],
       [720, 60, 'eat', home, 'the midday meal'],
       [780, 240, 'work', work, "the afternoon's work"],
-      [1020, 180, 'move', call, 'an evening call'],
+      [1020, 120, 'move', call, 'an evening call'],
+      [1140, 60, 'eat', home, 'supper'],
       [1200, 120, 'rest', home, 'the end of the day'],
     ]
     const blocks = plan
