@@ -976,6 +976,8 @@ export class SimulationManager {
       storyReady: moments.filter((m) => m.status === 'ready' && (m.format ?? 'chronicle') === 'chronicle').length,
       churchConverted,
       policyCount: this.agentManager?.getPolicySessions().length ?? 0,
+      endTimes: this.agentManager?.isNearingEnd() ?? false,
+      ended: this.ending !== null,
     })
   }
 

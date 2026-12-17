@@ -564,6 +564,16 @@ export class AgentManager {
   //   religious_domination  village_remains / cult_leader_sole_survivor: every resident belongs to a cosmic cult
   //   societal_collapse     a remnant with no order left (never while the Entity is in the world)
   //   cult_dissolution, investigator_victory   the cosmic cults are gone (Cosmic Entity mode only)
+  // Close to the end of the world: the Entity walks, most of the village is gone, or the faith has nearly all of
+  // those who are left.
+  public isNearingEnd(): boolean {
+    if (this.agents.some((a) => a.state.alive && a.state.demon)) return true
+    const living = this.agents.filter((a) => a.state.alive && !a.state.demon && !a.state.outsider)
+    const peak = this.endingTracker.peakResidents
+    if (peak > 0 && living.length / peak <= 0.4) return true
+    return living.length > 0 && living.filter((a) => isCosmicCult(a.state.cult)).length / living.length >= 0.7
+  }
+
   public getEnding(): { kind: string; title: string; outcome: string } | null {
     const s = this.storySystem.state
     if (this.isDeserted()) {
