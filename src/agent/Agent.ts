@@ -24,7 +24,7 @@ import {
 } from '@/types'
 import { World } from '@/world/World'
 import { SimulationManager } from '@/simulation/SimulationManager'
-import { AStarPathfinder } from '@/utils/AStarPathfinder'
+import { AStarPathfinder, isClosedBuilding } from '@/utils/AStarPathfinder'
 import { FEMALE_FIRST_NAMES, Gender, inferGender, LAST_NAMES, MALE_FIRST_NAMES } from '@/utils/Gender'
 
 
@@ -395,6 +395,12 @@ export class Agent {
     }
     // a spot under a tree or a monument is no destination either: take the nearest open tile
     if (!occupied.has(`${tx},${ty}`) && this.world.isWalkable(tx, ty)) return { x: targetX, y: targetY }
+    // whoever is indoors is met indoors, and nobody waits for someone outside by standing in a house
+    const indoors = (x: number, y: number): string => {
+      const building = this.world.getBuildingAt(x, y)
+      return building && isClosedBuilding(building) ? building.id : ''
+    }
+    const wanted = indoors(tx, ty)
 
     for (let radius = 1; radius <= 6; radius++) {
       const candidates: Vector2[] = []
@@ -403,7 +409,7 @@ export class Agent {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue
           const cx = tx + dx
           const cy = ty + dy
-          if (this.world.isWalkable(cx, cy) && !occupied.has(`${cx},${cy}`)) {
+          if (this.world.isWalkable(cx, cy) && !occupied.has(`${cx},${cy}`) && indoors(cx, cy) === wanted) {
             candidates.push({ x: cx, y: cy })
           }
         }
