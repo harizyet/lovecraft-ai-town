@@ -956,7 +956,7 @@ export class DecisionEngine {
             agent.state.pathIndex = 0
             const result = this.deps.agentInteraction.handleAttack(agent, targetAgent, this.deps.getAgents())
             targetId = targetAgent.state.id
-            description = `Attacked ${targetAgent.state.name} for ${result.damage} damage${result.died ? ' - KILLED' : ''}`
+            description = `Attacked ${targetAgent.state.name}${result.died ? ' and killed them' : ' and hurt them'}`
           }
         }
         break

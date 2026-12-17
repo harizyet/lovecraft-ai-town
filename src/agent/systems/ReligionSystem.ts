@@ -297,7 +297,7 @@ export class ReligionSystem {
     if (this.state.demonSummonCredits <= 0) {
       return { success: false, message: 'A cult of at least three living members must complete a summon ritual first.' }
     }
-    const baseName = 'Azrath the Bound'
+    const baseName = 'The Nameless'
     let name = baseName
     let suffix = 2
     while (this.deps.getAgents().some((agent) => agent.state.name === name)) name = `${baseName} ${suffix++}`
@@ -312,8 +312,6 @@ export class ReligionSystem {
     demon.state.relationships = []
     demon.state.wealth = 0
     demon.state.reputation = 0
-    demon.state.maxHealth = 666
-    demon.state.health = 666
     demon.state.position = this.state.demonSummonSites.shift() ?? this.deps.findTownEntrance()
     demon.state.beliefSystem.religiousStance = 'atheist'
     demon.state.beliefSystem.faith = 0
@@ -348,7 +346,7 @@ export class ReligionSystem {
       agentId: demon.state.id,
       actionType: ActionType.SUMMON,
       outcome: 'created',
-      description: `${demon.state.name} manifested at the cult's summoning site under a command supplied by the user.`,
+      description: `Something came through where the circle stood. Nobody can say what shape it has.`,
       causationIds: [],
       worldStateDelta: {
         demonId: demon.state.id,
@@ -362,7 +360,7 @@ export class ReligionSystem {
     this.deps.story.queueStoryMoment(
       'demon_created',
       demon.state.name,
-      `${demon.state.name}, a monstrous entity bound to obedience, was ritually summoned into the village at the cult's summoning site, witnessed by ${witnesses.length} villager(s).`,
+      `Something came into the village at the place where people had gathered to call it. ${witnesses.length} villager(s) were close enough to see it, and no two of them describe it alike.`,
       demon.state.id,
       event.id
     )
@@ -1726,6 +1724,7 @@ export class ReligionSystem {
 
   public maybeAppointProphet(agent: Agent, rumour: Rumour, deityName: string): void {
     if (rumour.origin !== 'whisper' || rumour.provenance.kind !== 'divine') return
+    if (!this.deps.pacingAllows('prophet')) return // too early for anyone to be taken
     if (this.state.prophetAgentId) {
       const incumbent = this.deps.getAgents().find((candidate) => candidate.state.id === this.state.prophetAgentId)
       if (incumbent?.state.alive) return

@@ -969,6 +969,10 @@ export class OutsiderSystem {
     const said = transcript.filter((l) => l.startsWith(`${target.state.name}:`)).map((l) => l.slice(target.state.name.length + 1).trim()).join(' ')
     const speaker = calledByInvestigator(agent, target, this.deps.getAgents())
     if (said) this.record(p, 'testimony', said, speaker)
+    const memory = target.state.halfMemory
+    if (memory && said && !(p.evidence ?? []).some((e) => e.text.includes(memory))) {
+      this.record(p, 'testimony', `Pressed about old times, they let this slip: ${memory}`, speaker)
+    }
     // a cultist does not pass on what is said against their own
     const own = isCosmicCult(target.state.cult) ? target.state.cult!.id : undefined
     const stories = Array.from(this.deps.rumours.values())

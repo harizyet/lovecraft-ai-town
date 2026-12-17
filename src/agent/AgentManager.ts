@@ -1,3 +1,5 @@
+import { PastSystem, createPastState } from './systems/PastSystem'
+import { PacingState, Stage, advancePacing, allows, createPacingState } from './systems/Pacing'
 import { MS_PER_GAME_HOUR } from './WorldConditions'
 import { isInvestigatorAgent, strangerLabel } from '@/agent/systems/Strangers'
 import { Agent } from '@/agent/Agent'
@@ -63,6 +65,8 @@ export class AgentManager {
   // high-water marks and holds that the ending check needs (see Endings.ts); saved with the game
   private endingTracker: { peakResidents: number; peakCosmic: number; collapseSince: number | null; dissolvedSince: number | null } = { peakResidents: 0, peakCosmic: 0, collapseSince: null, dissolvedSince: null }
   private madnessSystem!: MadnessSystem
+  private pastSystem!: PastSystem
+  private pacing: PacingState = createPacingState()
   private narrativeSystem!: NarrativeSystem
   private newsDesk!: NewsDesk
   private romanceSystem!: RomanceSystem
@@ -251,6 +255,7 @@ export class AgentManager {
         // charge never stacks past one and none is granted while it is in the world.
         // (If it withdraws, a fresh rite can call it again.)
         if (
+          allows(this.pacing, 'summoning') &&
           this.religionSystem.state.demonSummonCredits < 1 &&
           !this.agents.some((agent) => agent.state.demon)
         ) {
@@ -339,9 +344,12 @@ export class AgentManager {
       },
       suppressEncounters: (ids, minutes) => this.socialSystem.suppressEncounters(ids, minutes),
       afflictMadness: (agent, demon, how, causationIds) => { this.madnessSystem.afflict(agent, demon, how, causationIds) },
+      glimpse: (agent, loss, cause, how) => { this.madnessSystem.glimpse(agent, loss, cause, how) },
+      pacingAllows: (what) => allows(this.pacing, what),
       madnessAttackTarget: (agent) => this.madnessSystem.overrideAction(agent)?.target ?? null,
     }
     this.madnessSystem = new MadnessSystem(deps)
+    this.pastSystem = new PastSystem(deps, createPastState())
     // (NarrativeSystem is created after the political and rumour systems exist; see below.)
 
     this.storySystem = new StorySystem(deps, createStoryState())
@@ -524,6 +532,8 @@ export class AgentManager {
       // the story so far: chronicle, village paper, world events and plots, and what the paper has reported
       story: this.storySystem.exportState(),
       narrative: this.narrativeSystem.exportState(),
+      pacing: this.pacing,
+      past: this.pastSystem.state,
       newsDesk: this.newsDesk.exportState(),
     }
   }
@@ -637,6 +647,8 @@ export class AgentManager {
     if (storyKind) {
       this.storySystem.queueStoryMoment(storyKind, ending.title, description, entity?.state.id ?? this.agents.find((a) => a.state.alive && !a.state.outsider)?.state.id ?? '', event.id)
     }
+    // now, and only now, what was behind it all
+    this.storySystem.revealAll(this.pastSystem.reveal())
   }
 
   public hasPendingDeaths(): boolean { return Boolean(this.newsDesk?.hasPendingDeaths()) }
@@ -765,6 +777,9 @@ export class AgentManager {
     this.cultSystem.state.lastCultSchemeProposalDay = snapshot.lastCultSchemeProposalDay ?? {}
     this.storySystem.importState(snapshot.story)
     this.narrativeSystem.importState(snapshot.narrative)
+    // a village saved before stages existed is taken to be as far along as its days allow
+    this.pacing = snapshot.pacing ?? { stage: Math.min(4, Math.max(1, Math.floor((snapshot.currentDay ?? 1) / 2) + 1)) as Stage, since: snapshot.currentDay ?? 1 }
+    Object.assign(this.pastSystem.state, createPastState(), snapshot.past)
     this.newsDesk.importState(snapshot.newsDesk)
     // entries unfinished at save time are written again once the model provider is up
     setTimeout(() => this.storySystem.resumeUnfinished(), 1500)
@@ -991,6 +1006,13 @@ export class AgentManager {
     this.religionSystem.crushBuildingsUnder()
     this.religionSystem.tick()
     this.madnessSystem.update()
+    this.pastSystem.update(this.pacing.stage)
+    advancePacing(this.pacing, {
+      day: this.simManager.getDayNight().day,
+      cluesFound: this.pastSystem.cluesFound(),
+      cosmicCults: this.agents.some((a) => a.state.alive && isCosmicCult(a.state.cult)),
+      entityPresent: this.agents.some((a) => a.state.alive && a.state.demon),
+    })
     this.narrativeSystem.update()
     this.newsDesk.checkRumours(this.getAbsoluteMinute())
     this.romanceSystem.advance(this.getAbsoluteMinute())

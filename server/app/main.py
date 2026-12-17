@@ -179,7 +179,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         """Every narrative entry the run ever wrote (chronicle prose and newspaper pieces), oldest first.
         Kept independent of save retention, so it is complete even after old saves have rotated out."""
         need_run(run_id)
-        return store.chronicle(run_id)
+        return [m for m in store.chronicle(run_id) if m.get("status") != "sealed"]
 
     @app.get("/api/runs/{run_id}/chronicle.md", response_class=PlainTextResponse)
     def chronicle_md(run_id: str) -> str:
@@ -188,6 +188,8 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         if run["status"] == "ended":
             lines += [f"*Ended on day {run['ending_day']}: {run['ending_title'] or run['ending_kind']}*", ""]
         for m in store.chronicle(run_id):
+            if m.get("status") == "sealed":
+                continue
             head = m.get("headline") or m.get("title") or m.get("id")
             kind = m.get("format") or "chronicle"
             day = f" (day {m['edition']})" if m.get("edition") else ""

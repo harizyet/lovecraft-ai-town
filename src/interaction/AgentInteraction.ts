@@ -36,7 +36,7 @@ export class AgentInteraction {
       outcome: died ? 'death' : demonProtected ? 'invulnerable' : 'injury',
       description: demonProtected
         ? `${attacker.state.name} attacked ${target.state.name}, but the Entity is not a thing that can be slain by mortal weapons - the blow passed through it as if it were smoke.`
-        : `${attacker.state.name} attacked ${target.state.name} for ${damage} damage${instantKill ? ' - LETHAL STRIKE' : died ? ' - KILLED' : ''}`,
+        : `${attacker.state.name} attacked ${target.state.name}${instantKill ? ' and struck them dead' : died ? ' and killed them' : ' and hurt them'}`,
       causationIds: this.findCausation(attacker.state.id, 'aggression'),
       worldStateDelta: {
         eventClassification: 'violent_incident',

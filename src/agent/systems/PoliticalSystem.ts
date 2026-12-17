@@ -82,7 +82,7 @@ export class PoliticalSystem {
   // living agents must be cult members.
   private findAldermanCandidate(): Agent | undefined {
     if (this.deps.getAgents().some((agent) => agent.state.alive && agent.state.alderman)) return undefined
-    const living = this.deps.getAgents().filter((agent) => agent.state.alive)
+    const living = this.deps.getAgents().filter((agent) => agent.state.alive && !agent.state.demon)
     if (living.length === 0) return undefined
     const cultMemberCount = living.filter((agent) => agent.state.cult).length
     if (cultMemberCount / living.length < 0.9) return undefined
@@ -93,7 +93,7 @@ export class PoliticalSystem {
 
   public maybeStartPolicyVote(): void {
     if (this.deps.isCourtActive() || this.state.activePolicySessionId) return
-    const living = this.deps.getAgents().filter((agent) => agent.state.alive)
+    const living = this.deps.getAgents().filter((agent) => agent.state.alive && !agent.state.demon)
     if (living.length < 2) return
     const day = this.deps.getCurrentDay()
     const pending = this.pendingProposals[0]
@@ -641,7 +641,7 @@ export class PoliticalSystem {
       worldStateDelta: { policySessionId: session.id, vote: vote.choice },
       observers: session.participantIds,
     })
-    for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive)) agent.addRecentMemory(event)
+    for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive && !candidate.state.demon)) agent.addRecentMemory(event)
 
     if (voter.state.cult?.role === 'associate' && voter.state.cult.joinMethod === 'bribery') {
       const cultName = voter.state.cult.name
@@ -796,7 +796,7 @@ export class PoliticalSystem {
       worldStateDelta: { ...worldStateDelta, ballot: this.ballotReport(session) },
       observers: session.participantIds,
     })
-    for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive)) agent.addRecentMemory(event)
+    for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive && !candidate.state.demon)) agent.addRecentMemory(event)
 
     if (newlyNamedAlderman) {
       this.deps.story.queueStoryMoment(

@@ -228,6 +228,7 @@ export class Labels {
       const hpColor = hpPct > 0.5 ? '#4caf50' : hpPct > 0.25 ? '#ff9800' : '#f44336'
       l.hp.style.width = `${Math.round(hpPct * 100)}%`
       l.hp.style.background = hpColor
+      l.hp.style.visibility = agent.demon ? 'hidden' : '' // nothing about it can be measured
       l.el.classList.toggle('sel', agent.id === f.selectedId)
       l.el.classList.toggle('small', !showDetail)
       l.el.classList.toggle('far', f.zoom < 0.7)

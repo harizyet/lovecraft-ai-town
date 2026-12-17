@@ -660,7 +660,7 @@ export interface Rumour {
   timelineSummary?: string
 }
 
-export type StoryMomentKind = 'cult_formed' | 'prophet_appointed' | 'demon_created' | 'entity_killed_all' | 'entity_remains' | 'priest_corrupted' | 'cult_leader_corrupted' | 'church_corrupted' | 'flock_corrupted' | 'first_cultist_recruited' | 'believer_poached' | 'deity_ability_first_used' | 'land_corrupted' | 'eldritch_blight' | 'forbidden_relic_created' | 'deity_relic_created' | 'alderman_named' | 'investigator_called' | 'investigator_left' | 'investigator_closed' | 'investigator_successor' | 'investigator_party' | 'examiner_called' | 'investigator_killed' | 'examiner_killed' | 'only_cultists_survive' | 'cult_leader_sole_survivor' | 'cults_extinguished' | 'village_collapse' | 'cult_dissolved' | 'investigator_victory' | 'cult_fallen' | 'cult_scheme_relic_planted' | 'cult_scheme_influence_spread' | 'cult_obsession' | 'relic_blessed' | 'world_event' | 'faction_plot'
+export type StoryMomentKind = 'sign' | 'clue_found' | 'never_known' | 'cult_formed' | 'prophet_appointed' | 'demon_created' | 'entity_killed_all' | 'entity_remains' | 'priest_corrupted' | 'cult_leader_corrupted' | 'church_corrupted' | 'flock_corrupted' | 'first_cultist_recruited' | 'believer_poached' | 'deity_ability_first_used' | 'land_corrupted' | 'eldritch_blight' | 'forbidden_relic_created' | 'deity_relic_created' | 'alderman_named' | 'investigator_called' | 'investigator_left' | 'investigator_closed' | 'investigator_successor' | 'investigator_party' | 'examiner_called' | 'investigator_killed' | 'examiner_killed' | 'only_cultists_survive' | 'cult_leader_sole_survivor' | 'cults_extinguished' | 'village_collapse' | 'cult_dissolved' | 'investigator_victory' | 'cult_fallen' | 'cult_scheme_relic_planted' | 'cult_scheme_influence_spread' | 'cult_obsession' | 'relic_blessed' | 'world_event' | 'faction_plot'
   | 'murder' | 'mob_killing' | 'cult_mob' | 'news_killing' | 'news_council' | 'news_verdict' | 'news_event' | 'news_arrival' | 'news_obituary' | 'news_tabloid' | 'news_notices' | 'news_digest'
 
 export interface StoryMoment {
@@ -674,7 +674,8 @@ export interface StoryMoment {
   // remains traceable for debugging even when the display title is prose.
   headline: string
   narrative: string
-  status: 'pending' | 'ready' | 'failed'
+  status: 'pending' | 'ready' | 'failed' | 'sealed' // sealed: a secret, not shown until the village ends
+  truth?: string // what a sealed entry really records
   createdAtMinute: number
   sourceEventId: string
   agentId?: string // the villager the entry is about, whose likeness its picture shows
@@ -899,6 +900,8 @@ export interface AgentState {
   // Any cult founder/leader (not only a Priest, not only the seeded Church
   // of Christ) goes secret this way; see prophetFormerJob below.
   secretProphet?: boolean
+  halfMemory?: string // something from before the game that they cannot quite recall (see PastSystem)
+  lastSightMinute?: number // when they last saw the Entity, so that one sight is not counted every minute
   // The mundane job this agent held immediately before becoming the
   // village's Prophet. Kept so that if they later found or take over a
   // cult in secret, their currentJob can be restored to this cover

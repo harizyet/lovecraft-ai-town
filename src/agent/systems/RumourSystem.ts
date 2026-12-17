@@ -1,3 +1,4 @@
+import { BREAKING_POINT } from './MadnessSystem'
 import { sanityLog } from '@/monitor/sanityLog'
 import { factionBeliefShift, factionSpin } from '@/utils/RumourBias'
 import { condemnation, exposureOf, scandalsAbout } from '@/utils/Society'
@@ -1929,7 +1930,7 @@ Your private reaction: ${thoughtEvent.description}`,
         break
       }
       case 'obsession':
-        sanityLog.set(recipient.state, Math.max(0, previousSanity - Math.round(severity / 2)), 'revelation', `Became obsessed: "${sourceText.slice(0, 90)}"`)
+        sanityLog.set(recipient.state, Math.max(0, previousSanity - Math.round(Math.min(severity, 30) / 2)), 'revelation', `Became obsessed: "${sourceText.slice(0, 90)}"`)
         recipient.state.obsession = recipient.state.obsession ?? {
           since: this.deps.getAbsoluteMinute(),
           evidenceCount: 0,
@@ -1939,7 +1940,7 @@ Your private reaction: ${thoughtEvent.description}`,
         description += ` A quiet, obsessive need to know more took root: "${interpretation.response}"`
         break
       case 'nihilism':
-        sanityLog.set(recipient.state, Math.max(0, previousSanity - Math.round(severity * 0.6)), 'revelation', `Concluded nothing matters: "${sourceText.slice(0, 90)}"`)
+        sanityLog.set(recipient.state, Math.max(0, previousSanity - Math.round(Math.min(severity, 30) * 0.6)), 'revelation', `Concluded nothing matters: "${sourceText.slice(0, 90)}"`)
         recipient.state.reputation = Math.max(0, recipient.state.reputation - 3)
         recipient.state.emotionalState = EmotionalState.SAD
         description += ` They concluded nothing matters anymore: "${interpretation.response}"`
@@ -1948,16 +1949,17 @@ Your private reaction: ${thoughtEvent.description}`,
         description += ` They accepted it with unsettling calm: "${interpretation.response}"`
         break
       case 'madness':
-        sanityLog.set(recipient.state, Math.max(0, previousSanity - severity), 'revelation', `Could not bear it: "${sourceText.slice(0, 90)}"`)
-        if (!recipient.state.permanentInsanity) {
+        sanityLog.set(recipient.state, Math.max(0, previousSanity - Math.min(severity, 30)), 'revelation', `Could not bear it: "${sourceText.slice(0, 90)}"`)
+        // one truth does not finish a sound mind; it finishes one already worn thin
+        if (!recipient.state.permanentInsanity && recipient.state.sanity <= BREAKING_POINT) {
           recipient.state.permanentInsanity = {
             causedAtMinute: this.deps.getAbsoluteMinute(),
             source: insanitySource,
             reason: `Learned forbidden knowledge: ${interpretation.response}`,
           }
         }
-        outcome = 'sanity_shattered'
-        description += ` Their mind broke under the weight of it. Sanity fell from ${previousSanity.toFixed(0)} to ${recipient.state.sanity.toFixed(0)}.`
+        if (recipient.state.sanity <= BREAKING_POINT) outcome = 'sanity_shattered'
+        description += `${recipient.state.sanity <= BREAKING_POINT ? ' Their mind broke under the weight of it.' : ' It shook them badly.'} Sanity fell from ${previousSanity.toFixed(0)} to ${recipient.state.sanity.toFixed(0)}.`
         break
     }
 
