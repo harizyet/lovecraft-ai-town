@@ -617,7 +617,8 @@ export class Agent {
     obs += `Location: ${building?.name ?? 'Outside'}\n`
     const weather = this.simManager.getWeather()
     obs += `Weather: ${weather.condition}, ${weather.temperatureC}°C\n`
-    obs += `Health: ${this.state.health}/${this.state.maxHealth}\n`
+    if (!this.state.demon) obs += `Health: ${this.state.health}/${this.state.maxHealth}\n`
+    if (this.state.halfMemory) obs += `Something you half remember and have never understood: ${this.state.halfMemory}\n`
     if (worldConditions.headline) obs += `Village situation: ${worldConditions.headline}\n`
 
     if (nearby.length > 0) {

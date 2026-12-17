@@ -92,7 +92,7 @@ export function timelineView(timeline: Timeline, moments: StoryMoment[], now: nu
   const chosen = all.find((r) => r.point.id === sel.point)
   const card = (m: StoryMoment, full: boolean): string => {
     const paper = (m.format ?? 'chronicle') !== 'chronicle'
-    const head = `<b>${esc(m.headline || m.title)}</b><p class="note">${paper ? 'Gazette' : 'Chronicle'} · ${esc(m.kind.replace(/_/g, ' '))}${m.status === 'ready' ? '' : m.status === 'pending' ? ' · still being written' : ' · could not be written'}</p>`
+    const head = `<b>${esc(m.status === 'sealed' ? 'Something kept secret' : m.headline || m.title)}</b><p class="note">${paper ? 'Gazette' : 'Chronicle'} · ${esc(m.kind.replace(/_/g, ' '))}${m.status === 'ready' ? '' : m.status === 'pending' ? ' · still being written' : ' · could not be written'}</p>`
     const text = full && m.status === 'ready' ? m.narrative.split(/\n{2,}/).map((p) => `<p>${esc(p)}</p>`).join('') : ''
     const open = m.status === 'ready' ? `<button data-open-story="${esc(m.id)}" data-paper="${paper}">Open in the ${paper ? 'Gazette' : 'Chronicle'}</button>` : ''
     return `<div style="margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--grid)">${head}${text}${open}</div>`

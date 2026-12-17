@@ -1,5 +1,6 @@
 import { Agent } from '@/agent/Agent'
 import { isCosmicCult } from './Endings'
+import { OUTWARD_SIGN, SEALED_KINDS, peopleLine, redact, unlearnedNames } from './Witness'
 import { ActionType, BuildingType, IllustrationShot, StoryMoment, StoryMomentKind } from '@/types'
 import { ArticleFormat, ShotDirection } from '@/ai/AIProvider'
 import { chronicleImages } from '@/rendering/ChronicleImages'
@@ -41,7 +42,7 @@ export function createStoryState(): StoryState {
 
 // Stories about a place, a whole congregation or the village at large: their pictures are not portraits.
 // An obituary's subject is gone, and must not be pictured as whoever else its headline names.
-const PLACE_STORIES = new Set<StoryMomentKind>(['church_corrupted', 'flock_corrupted', 'land_corrupted', 'eldritch_blight', 'cults_extinguished', 'cult_fallen', 'only_cultists_survive', 'entity_killed_all', 'entity_remains', 'world_event', 'news_council', 'news_event', 'news_obituary', 'news_notices', 'news_digest'])
+const PLACE_STORIES = new Set<StoryMomentKind>(['church_corrupted', 'flock_corrupted', 'land_corrupted', 'eldritch_blight', 'cults_extinguished', 'cult_fallen', 'only_cultists_survive', 'entity_killed_all', 'entity_remains', 'world_event', 'news_council', 'news_event', 'news_obituary', 'news_notices', 'news_digest', 'never_known'])
 
 // Chronicle stories in which something may show on the plate. The paper never does: it prints only what
 // the village can see.
@@ -134,6 +135,11 @@ export class StorySystem {
   private facts = new Map<string, { facts: string; agentId: string }>()
 
   public queueStoryMoment(kind: StoryMomentKind, title: string, facts: string, agentId: string, sourceEventId: string): void {
+    // a secret is put away as it is; the village may notice only its outward sign
+    if (SEALED_KINDS.has(kind) || (kind === 'cult_fallen' && this.secrets().cults.some((name) => facts.includes(name)))) {
+      this.seal(kind, facts, agentId, sourceEventId)
+      return
+    }
     const moment: StoryMoment = {
       // Includes a timestamp, not just the per-session counter: the counter
       // alone would restart at 1 on every page reload, while the panel's
@@ -163,6 +169,34 @@ export class StorySystem {
     this.state.storyMomentNarrationChain = this.state.storyMomentNarrationChain.then(
       () => this.generateStoryMomentNarration(moment, facts, agentId)
     )
+  }
+
+  private secrets() {
+    return unlearnedNames(this.deps.getAgents(), this.deps.rumours.values())
+  }
+
+  private seal(kind: StoryMomentKind, facts: string, agentId: string, sourceEventId: string): void {
+    this.state.storyMoments.push({
+      id: `story_${Date.now()}_${++this.state.storyMomentCounter}`,
+      kind, title: 'Sealed', headline: '', narrative: '', truth: facts, status: 'sealed',
+      createdAtMinute: this.deps.getAbsoluteMinute(), sourceEventId, agentId,
+    })
+    const agent = this.deps.getAgents().find((a) => a.state.id === agentId)
+    const sign = OUTWARD_SIGN[kind]
+    if (sign && agent) this.queueStoryMoment('sign', 'Something Noticed', sign(agent.state.name), agentId, sourceEventId)
+  }
+
+  // At the end the seals are broken: the old secret, then each hidden turn in the order it happened.
+  public revealAll(past: string): void {
+    const hidden = this.state.storyMoments.filter((m) => m.status === 'sealed' && m.truth)
+    if (this.state.storyMoments.some((m) => m.kind === 'never_known') || (!past && hidden.length === 0)) return
+    const turns = hidden.map((m) => `Day ${Math.floor(m.createdAtMinute / 1440) + 1}. ${m.truth}`)
+    this.state.storyMoments.push({
+      id: `story_${Date.now()}_${++this.state.storyMomentCounter}`,
+      kind: 'never_known', title: 'What Was Never Known', headline: 'What Was Never Known',
+      narrative: [past, ...turns].filter(Boolean).join('\n\n'), status: 'ready',
+      createdAtMinute: this.deps.getAbsoluteMinute(), sourceEventId: '',
+    })
   }
 
   // Emits a debug-visible event for every stage of a story moment's life
@@ -390,18 +424,20 @@ export class StorySystem {
     }
     if (gotSlot) this.deps.setLLMRequestInFlight(true)
     try {
-      const prompt = this.deps.promptBuilder.buildKeyMomentNarrationPrompt(moment.kind, facts)
+      const secrets = this.secrets()
+      const seen = redact(facts, secrets)
+      const prompt = this.deps.promptBuilder.buildKeyMomentNarrationPrompt(moment.kind, seen, peopleLine(seen, this.deps.getAgents()))
       const result = await this.deps.runLLMRequestWithRetry(
         agentId,
         'story moment narration',
         () => this.deps.aiProvider!.narrateKeyMoment(prompt),
         4
       )
-      moment.narrative = result.narrative
+      moment.narrative = redact(result.narrative, secrets)
       // Falls back to the plain context label when the model omits a title:
       // the narration itself is the load-bearing part of the moment, so a
       // missing headline shouldn't fail the whole thing.
-      moment.headline = result.title || moment.title
+      moment.headline = redact(result.title || moment.title, secrets)
       moment.status = 'ready'
       const preview = moment.narrative.length > 120 ? `${moment.narrative.slice(0, 120)}...` : moment.narrative
       this.logStoryMomentEvent(moment, agentId, 'ready', `Story moment narrated: ${moment.kind} (${moment.title}) -- headline "${moment.headline}" -- "${preview}"`)
@@ -427,8 +463,9 @@ export class StorySystem {
   // A turn of events is never left out of the chronicle: the panel shows only finished entries, so an
   // entry the model could not write is finished with the facts themselves.
   private recordPlainMoment(moment: StoryMoment, facts: string): void {
-    moment.headline = moment.title
-    moment.narrative = facts
+    const secrets = this.secrets()
+    moment.headline = redact(moment.title, secrets)
+    moment.narrative = redact(facts, secrets)
     moment.status = 'ready'
     chronicleImages.announce(moment.id)
   }
@@ -468,7 +505,7 @@ export class StorySystem {
       }
       if (!image) throw new Error('the renderer could not take the picture after three tries')
       chronicleImages.put(moment.id, image)
-      moment.illustration = { status: 'ready', caption: shot.caption }
+      moment.illustration = { status: 'ready', caption: redact(shot.caption, this.secrets()) }
       this.logStoryMomentEvent(moment, agentId, 'illustrated', `Story moment illustrated: ${moment.kind} (${moment.title}) -- ${shot.subjectLabel}, ${shot.framing}, ${shot.angle}, ${shot.time} -- "${shot.caption}"`)
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
@@ -521,23 +558,25 @@ export class StorySystem {
   private async writeArticle(moment: StoryMoment, facts: string, agentId: string): Promise<void> {
     const format = moment.format as ArticleFormat
     let draft: { headline: string; deck: string; byline: string; paragraphs: string[]; pullQuote: string } | null = null
+    const secrets = this.secrets()
+    const known = redact(facts, secrets)
     if (this.deps.aiProvider?.isAvailable()) {
       try {
-        const prompt = `Today is day ${this.deps.getCurrentDay()} in the village.\nWhat is to be written: ${moment.title}\nThe facts you may use (use nothing else, and invent no events, names or numbers beyond them):\n${facts}`
+        const prompt = `Today is day ${this.deps.getCurrentDay()} in the village.\nWhat is to be written: ${moment.title}\nThe facts you may use (use nothing else, and invent no events, names or numbers beyond them):\n${known}\n${peopleLine(known, this.deps.getAgents())}`
         draft = await this.deps.runLLMRequestWithRetry('gazette', 'gazette article', () => this.deps.aiProvider!.writeArticle(format, prompt), 2)
       } catch (error) {
         if (!this.deps.isAgentRefreshCancellation(error)) console.warn('[StorySystem] The newspaper could not get this piece from the model; using a plain version.', error)
       }
     }
     if (!draft) {
-      draft = this.plainArticle(moment, facts)
+      draft = this.plainArticle(moment, known)
       llmLog.fallback(VILLAGE, 'gazette article')
     }
-    moment.headline = draft.headline
-    moment.deck = draft.deck
+    moment.headline = redact(draft.headline, secrets)
+    moment.deck = redact(draft.deck, secrets)
     moment.byline = draft.byline
-    moment.pullQuote = draft.pullQuote
-    moment.narrative = draft.paragraphs.join('\n\n')
+    moment.pullQuote = redact(draft.pullQuote, secrets)
+    moment.narrative = redact(draft.paragraphs.join('\n\n'), secrets)
     moment.status = 'ready'
     this.logStoryMomentEvent(moment, agentId, 'ready', `Gazette ${format}: "${moment.headline}"`)
     chronicleImages.announce(moment.id)

@@ -1,13 +1,12 @@
-import { sanityLog } from '@/monitor/sanityLog'
+import { sanityLog, SanityCause } from '@/monitor/sanityLog'
 import { isCultist } from '@/utils/Obsession'
 import { Agent } from '@/agent/Agent'
 import { ActionType, BuildingType, EmotionalState } from '@/types'
 import { SystemDeps } from './SystemDeps'
 
-// What happens to a mind that looks at the Entity. Everyone who sees it is broken -- sanity goes
-// to zero and the insanity is permanent -- but *how* they break is a roll on a d10 table, the way
-// a tabletop game would do it. The roll is shown in the event log; the result shapes what the
-// villager does and how the model plays them.
+// How a mind gives way. Nothing takes all of it at once: each glimpse costs some sanity, and only when
+// there is almost none left does it break -- and *how* it breaks is a roll on a d10 table, the way a
+// tabletop game would do it. The result shapes what the villager does and how the model plays them.
 
 export type MadnessKind =
   | 'amnesia'
@@ -45,6 +44,8 @@ export const MADNESS_TABLE: MadnessEntry[] = [
 ]
 
 const SIGHT_RADIUS = 10 // tiles
+export const BREAKING_POINT = 10 // at or below this much sanity, something gives
+const SIGHT_EVERY = 45 // game minutes before the same eyes can be hurt by it again
 const CLOSED_BUILDINGS = new Set<BuildingType>([
   BuildingType.HOME, BuildingType.SHOP, BuildingType.RESTAURANT, BuildingType.TAVERN, BuildingType.MANOR,
   BuildingType.CHURCH, BuildingType.PIER, BuildingType.WORKSHOP, BuildingType.GUARDHOUSE, BuildingType.APOTHECARY,
@@ -70,21 +71,50 @@ export class MadnessSystem {
     for (const agent of agents) {
       if (agent === demon || !agent.state.alive || agent.state.demon || agent.state.madness) continue
       if (demon.distanceTo(agent.state) > SIGHT_RADIUS) continue
+      if (minute - (agent.state.lastSightMinute ?? -SIGHT_EVERY) < SIGHT_EVERY) continue
       const building = this.deps.world.getBuildingAt(Math.round(agent.state.position.x), Math.round(agent.state.position.y))
       if (building && CLOSED_BUILDINGS.has(building.type)) continue // behind walls, they have not seen it
       this.afflict(agent, demon, 'saw the Entity')
     }
   }
 
-  // Break a villager. Returns the table entry that was rolled.
+  // The sight of the Entity. Returns the table entry if it was one sight too many.
   public afflict(agent: Agent, demon: Agent | undefined, how: string, causationIds: string[] = []): MadnessEntry | null {
     const s = agent.state
     if (!s.alive || s.demon || s.madness) return null
+    s.lastSightMinute = this.deps.getAbsoluteMinute()
     // what would break another only binds a cultist closer
     if (isCultist(s)) {
-      sanityLog.set(s, 0, 'entity', `${how}, and it only bound them closer`)
+      sanityLog.set(s, Math.max(0, s.sanity - 10), 'entity', `${how}, and it only bound them closer`)
       return null
     }
+    const near = demon ? agent.distanceTo(demon.state) <= SIGHT_RADIUS / 2 : false
+    const loss = (near ? 35 : 25) + Math.round(Math.random() * 25)
+    return this.glimpse(agent, loss, 'entity', how, demon, causationIds)
+  }
+
+  // Lose some sanity to something seen, read or understood. Breaks the mind only if little is left.
+  public glimpse(agent: Agent, loss: number, cause: SanityCause, how: string, demon?: Agent, causationIds: string[] = []): MadnessEntry | null {
+    const s = agent.state
+    if (!s.alive || s.demon || s.madness || s.permanentInsanity) return null
+    sanityLog.set(s, Math.max(0, Math.round(s.sanity - loss)), cause, how)
+    if (s.sanity > BREAKING_POINT || isCultist(s)) {
+      if (loss >= 15) {
+        const event = this.deps.eventBus.emit({
+          type: 'sanity_shaken', agentId: s.id, targetId: demon?.state.id, actionType: ActionType.IDLE, outcome: 'shaken',
+          description: `${s.name} ${how}, and is not sure of their own senses.`, causationIds,
+          worldStateDelta: { loss, sanity: s.sanity }, observers: [s.id],
+        })
+        agent.addRecentMemory(event)
+        s.emotionalState = EmotionalState.PANICKED
+      }
+      return null
+    }
+    return this.breakMind(agent, demon, how, causationIds)
+  }
+
+  private breakMind(agent: Agent, demon: Agent | undefined, how: string, causationIds: string[]): MadnessEntry {
+    const s = agent.state
     const entry = this.roll()
     const minute = this.deps.getAbsoluteMinute()
     sanityLog.set(s, 0, 'entity', `${how}: ${entry.label.toLowerCase()}`)

@@ -27,7 +27,7 @@ export class JusticeSystem {
     // village can otherwise keep that lane occupied indefinitely even after
     // the rumour has reached the entire living village.
     if (this.state.activeCourtRumourId || this.deps.isPolicyVoteActive()) return
-    const living = this.deps.getAgents().filter((agent) => agent.state.alive)
+    const living = this.deps.getAgents().filter((agent) => agent.state.alive && !agent.state.demon)
     if (living.length < 2) return
     const livingIds = new Set(living.map((agent) => agent.state.id))
 
@@ -131,7 +131,7 @@ export class JusticeSystem {
     for (const rumour of courtRumours) rumour.resolutionCourt = undefined
     this.state.activeCourtRumourId = null
     const affected = this.deps.getAgents().filter((agent) =>
-      agent.state.alive && (agent.state.id === court.accusedAgentId || court.participantIds.includes(agent.state.id))
+      agent.state.alive && !agent.state.demon && (agent.state.id === court.accusedAgentId || court.participantIds.includes(agent.state.id))
     )
     for (const agent of affected) {
       agent.state.path = []
@@ -182,7 +182,7 @@ export class JusticeSystem {
     }
     if (belief.justiceResponseExplicit) return
     const livingOthers = this.deps.getAgents().filter(
-      (candidate) => candidate.state.alive && candidate.state.id !== accused.state.id
+      (candidate) => candidate.state.alive && !candidate.state.demon && candidate.state.id !== accused.state.id
     )
     const crowdSupport = livingOthers.length === 0 ? 0 : rumour.beliefs.filter(
       (candidate) => candidate.stance === 'believer' && livingOthers.some(
@@ -617,7 +617,7 @@ export class JusticeSystem {
       outcome: 'defense', description: `${accused.state.name} defended themselves before the resolution court: "${court.defenseStatement}"`,
       causationIds: [], worldStateDelta: { rumourId: rumour.id, courtSessionId: court.id }, observers: court.participantIds,
     })
-    for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive)) agent.addRecentMemory(event)
+    for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive && !candidate.state.demon)) agent.addRecentMemory(event)
   }
 
   private recordCourtVote(court: NonNullable<Rumour['resolutionCourt']>, rumour: Rumour, accused: Agent, voter: Agent, vote: CourtVote | Omit<CourtVote, 'agentId'>): void {
@@ -639,7 +639,7 @@ export class JusticeSystem {
       outcome: recordedVote.choice, description: `${voter.state.name} told the resolution court: "${recordedVote.statement}" and voted to ${recordedVote.choice} ${accused.state.name}.`,
       causationIds: [], worldStateDelta: { rumourId: rumour.id, courtSessionId: court.id, vote: recordedVote.choice }, observers: court.participantIds,
     })
-    for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive)) agent.addRecentMemory(event)
+    for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive && !candidate.state.demon)) agent.addRecentMemory(event)
   }
 
   // A living Alderman holds binding authority over the court: their own vote
@@ -724,7 +724,7 @@ export class JusticeSystem {
       remaining.relatedRumourIds = remaining.relatedRumourIds.filter((id) => !resolvedClaimIds.has(id))
     }
     court.postVerdictStatements = this.deps.getAgents()
-      .filter((agent) => agent.state.alive)
+      .filter((agent) => agent.state.alive && !agent.state.demon)
       .map((agent) => {
         if (agent.state.id === accused.state.id) {
           return {
@@ -764,7 +764,7 @@ export class JusticeSystem {
       worldStateDelta: { rumourId: rumour.id, courtSessionId: court.id, outcome: court.outcome },
       observers: court.participantIds,
     })
-    for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive)) agent.addRecentMemory(statementEvent)
+    for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive && !candidate.state.demon)) agent.addRecentMemory(statementEvent)
     for (const statement of court.postVerdictStatements.filter((candidate) => candidate.agentId !== accused.state.id)) {
       const reactionEvent = this.deps.eventBus.emit({
         type: 'court_statement',
@@ -776,7 +776,7 @@ export class JusticeSystem {
         worldStateDelta: { rumourId: rumour.id, courtSessionId: court.id, outcome: court.outcome },
         observers: court.participantIds,
       })
-      for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive)) agent.addRecentMemory(reactionEvent)
+      for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive && !candidate.state.demon)) agent.addRecentMemory(reactionEvent)
     }
 
     const event = this.deps.eventBus.emit({
@@ -789,7 +789,7 @@ export class JusticeSystem {
       worldStateDelta: { rumourId: rumour.id, courtSessionId: court.id, outcome: court.outcome },
       observers: court.participantIds,
     })
-    for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive)) {
+    for (const agent of this.deps.getAgents().filter((candidate) => candidate.state.alive && !candidate.state.demon)) {
       agent.addRecentMemory(event)
     }
 
@@ -835,7 +835,7 @@ export class JusticeSystem {
     court: NonNullable<Rumour['resolutionCourt']>,
     resolutionEvent: SimulationEvent
   ): void {
-    const survivors = this.deps.getAgents().filter((agent) => agent.state.alive)
+    const survivors = this.deps.getAgents().filter((agent) => agent.state.alive && !agent.state.demon)
     // Only a few villagers pick up the post-court talk: the accused, and the two nearest to them. If
     // every one of them asked the model for a conversation at once, it would be swamped.
     const accused = survivors.find((a) => a.state.id === court.accusedAgentId)

@@ -353,6 +353,11 @@ export class ScheduleSystem {
         action.reasoning = 'Returning to regular duties because no rumour remains undecided'
       }
     }
+    // early on, tempers run to words: neighbours do not yet lay hands on one another
+    if (action.action === 'attack' && !agent.state.demon && agent.state.madness?.kind !== 'homicidal' && !this.deps.pacingAllows('violence')) {
+      action.action = 'talk'
+      action.reasoning = 'Held back from violence, and had words instead'
+    }
     const eventId = this.deps.executeLLMDecision(agent, action, causationIds)
     if (propheticTask?.kind === 'form_cult') {
       // Founding is a state transition, not a delayed reward. Commit it as

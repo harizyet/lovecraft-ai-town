@@ -187,6 +187,7 @@ export class CultSystem {
   }
 
   public gatherCultForSummoning(leader: Agent, action: AgentAction): void {
+    if (!this.deps.pacingAllows('summoning')) return // the time is not yet come
     const site = this.deps.resolveTarget(action.target)
     if (!site || !leader.state.cult) return
     const scheduleBlockId = (action as Partial<ScheduleBlock>).id
@@ -664,7 +665,7 @@ export class CultSystem {
   }
 
   public maybeFormCultMobs(): void {
-    if (this.deps.isCourtActive()) return
+    if (this.deps.isCourtActive() || !this.deps.pacingAllows('mob')) return
     const now = this.deps.getAbsoluteMinute()
     const cults = new Map<string, Agent[]>()
     for (const member of this.deps.getAgents().filter((agent) => agent.state.alive && agent.state.cult)) {
@@ -1419,6 +1420,11 @@ export class CultSystem {
         description = `${agent.state.name} completed a conjuring rite for ${cult.name}; witnesses report an unexplained manifestation.`
         break
       case 'summon': {
+        if (!this.deps.pacingAllows('summoning')) {
+          outcome = 'failed'
+          description = `${agent.state.name} spoke the words for ${cult.name}, and nothing answered. It is not yet time.`
+          break
+        }
         const summonSite = this.deps.resolveTarget(action.target)
         const summoningMembers = agent.state.cult && summonSite
           ? this.deps.getAgents().filter((candidate) =>
