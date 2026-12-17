@@ -562,7 +562,7 @@ export class StorySystem {
     const known = redact(facts, secrets)
     if (this.deps.aiProvider?.isAvailable()) {
       try {
-        const prompt = `Today is day ${this.deps.getCurrentDay()} in the village.\nWhat is to be written: ${moment.title}\nThe facts you may use (use nothing else, and invent no events, names or numbers beyond them):\n${known}\n${peopleLine(known, this.deps.getAgents())}`
+        const prompt = `Today is day ${this.deps.getCurrentDay()} in the village.\nWhat is to be written: ${moment.title}\nWhat happened (build your story on this; keep these people, events and numbers as they are):\n${known}\n${peopleLine(known, this.deps.getAgents())}`
         draft = await this.deps.runLLMRequestWithRetry('gazette', 'gazette article', () => this.deps.aiProvider!.writeArticle(format, prompt), 2)
       } catch (error) {
         if (!this.deps.isAgentRefreshCancellation(error)) console.warn('[StorySystem] The newspaper could not get this piece from the model; using a plain version.', error)

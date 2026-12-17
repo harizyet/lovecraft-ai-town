@@ -23,7 +23,7 @@ const THEMES: Record<OmenTheme, { about: string; fallback: string; rite: string 
 }
 
 const HALF_LIFE_HOURS = 60
-const BELIEVE_AT = 26
+const BELIEVE_AT = 32
 const CONFIDE_AT = 40
 const ALONE_AT = 85 // conviction at which someone stops waiting for company
 const RITE_HOUR = 19
@@ -145,10 +145,10 @@ export class BeliefSystem {
       if (a.state.needs.hunger > 70) this.omen(a, 'harvest', 0.4, 'Went hungry, again.')
       if (a.state.health < 45) this.omen(a, 'sickness', 0.5, 'Has not been well in body.')
       if (!headline) continue
-      if (/famine|harvest|hunger|drought/.test(headline)) this.omen(a, 'harvest', 0.6, worldConditions.headline)
-      else if (/plague|sick|fever/.test(headline)) this.omen(a, 'sickness', 0.7, worldConditions.headline)
-      else if (/winter|storm|frost|flood/.test(headline)) this.omen(a, 'sky', 0.6, worldConditions.headline)
-      else this.omen(a, 'unseen', 0.3, worldConditions.headline)
+      if (/famine|harvest|hunger|drought/.test(headline)) this.omen(a, 'harvest', 0.25, worldConditions.headline)
+      else if (/plague|sick|fever/.test(headline)) this.omen(a, 'sickness', 0.3, worldConditions.headline)
+      else if (/winter|storm|frost|flood/.test(headline)) this.omen(a, 'sky', 0.25, worldConditions.headline)
+      else this.omen(a, 'unseen', 0.15, worldConditions.headline)
     }
   }
 
@@ -280,7 +280,8 @@ Places in the village: ${places.join('; ')}.`
   private confide(agent: Agent, creed: Creed): void {
     const mine = agent.state.cult
     const leads = mine && !mine.id.startsWith('cult_christian_') && (mine.role === 'leader' || mine.role === 'founder')
-    if (creed.lastConfided === this.deps.getCurrentDay()) return
+    // speaking of it takes nerve: not two days running
+    if (creed.lastConfided && this.deps.getCurrentDay() - creed.lastConfided < 2) return
     const near = agent.getNearbyAgents(this.folk()).filter((other) =>
       other !== agent && !other.state.demon && !other.state.outsider && other.state.alive &&
       !(other.state.cult && !other.state.cult.id.startsWith('cult_christian_')))
@@ -293,7 +294,9 @@ Places in the village: ${places.join('; ')}.`
     creed.lastConfided = this.deps.getCurrentDay()
     const bond = agent.state.relationships.find((r) => r.agentId === other.state.id)?.strength ?? 40
     const shared = other.state.omens?.[creed.theme]?.weight ?? 0
-    const chance = Math.max(0.02, Math.min(0.75, (bond - 35) / 200 + shared / 60 + this.openness(other, creed.theme) * 0.12 + (creed.strength - CONFIDE_AT) / 200 - other.state.personality.caution * 0.2))
+    // a place in the church is something to give up
+    const churched = other.state.cult?.id.startsWith('cult_christian_') ? other.state.beliefSystem.faith / 400 : 0
+    const chance = Math.max(0.02, Math.min(0.5, (bond - 35) / 200 + shared / 60 + this.openness(other, creed.theme) * 0.12 + (creed.strength - CONFIDE_AT) / 200 - other.state.personality.caution * 0.2 - churched))
     this.omen(other, creed.theme, 6, `${agent.state.name} spoke in private of ${creed.power}.`)
     if (Math.random() >= chance) {
       creed.strength -= 3
