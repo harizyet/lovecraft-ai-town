@@ -16,7 +16,7 @@ export interface HeadlessOptions {
   mode: GameMode
   days: number
   maxMinutes: number // real time
-  whispers: string[] // "DAY|WHO|TEXT": WHO is priest, random or a job; a bare text goes out on the next free morning
+  whispers: string[] // "DAY|WHO|TEXT" or "DAY|WHO|TEXT|VOICE": WHO is priest, random or a job; VOICE names who is speaking (a god's name makes it a divine whisper, without one it is gossip); a bare text goes out on the next free morning
   investigatorDay: number // 0: only if the village's own troubles bring one
   entityPlayer: boolean // Entity mode: stand in for the player
   log: (line: string) => void
@@ -102,13 +102,13 @@ export async function runHeadless(options: HeadlessOptions): Promise<void> {
     outsiderSystem: { createOutsider(kind: 'investigator'): unknown }
     religionSystem: { state: { unlockedNodes: string[]; demonSummonCredits: number; influence: number; godInterventionCredits: number } }
   }
-  const whisper = (text: string, who: string) => {
+  const whisper = (text: string, who: string, voice = 'a voice in the night') => {
     const living = host.getAgentsArray().filter((a) => a.alive && !a.demon && !a.outsider)
     const fits = living.filter((a) => (a.currentJob ?? '').toLowerCase() === who.toLowerCase())
     const pool = fits.length ? fits : living
     const target = pool[Math.floor(Math.random() * pool.length)]
     if (!target) return
-    village.whisperRumour(text, target.id, 0.75, 'a voice in the night')
+    village.whisperRumour(text, target.id, 0.75, voice)
     options.log(`${when()}  [whisper] to ${target.name}: ${text}`)
   }
   const started = Date.now()
@@ -176,9 +176,9 @@ export async function runHeadless(options: HeadlessOptions): Promise<void> {
 
     if (dayNight.hour >= 8) {
       for (let i = 0; i < whispers.length; i++) {
-        const [day, who, ...text] = whispers[i].split('|')
+        const [day, who, text, voice] = whispers[i].split('|')
         if (Number(day) !== dayNight.day) continue
-        whisper(text.join('|'), who)
+        whisper(text, who, voice || undefined)
         whispers.splice(i--, 1)
       }
       if (options.investigatorDay && dayNight.day >= options.investigatorDay && !sent) {
