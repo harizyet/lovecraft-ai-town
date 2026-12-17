@@ -12,6 +12,7 @@ import { SocialSystem } from './SocialSystem'
 import { OutsiderSystem } from './OutsiderSystem'
 import { SystemDeps } from './SystemDeps'
 import { llmLog } from '@/monitor/llmLog'
+import { isOrdinary, routineByRules } from '@/utils/Routine'
 
 // Duplicated from AgentManager's module-level maps (kept private there)
 // rather than imported, to avoid a circular import between AgentManager.ts
@@ -410,6 +411,15 @@ export class DecisionEngine {
       const isInvestigator = agent.state.currentJob === 'Investigator' || agent.state.outsider?.kind === 'investigator'
       if (agent.state.demon || isInvestigator) {
         this.state.decisionQueue.delete(agentId)
+        continue
+      }
+
+      // by rule, a finished task needs no thought: the plan or the usual duties carry on
+      if (routineByRules() && isOrdinary(agent) && !agent.isConversationActive() &&
+        triggers.every((t) => !t.rumourId && (t.type === 'task_complete' || t.type === 'day_start' || t.type === 'idle_recovery'))) {
+        this.state.decisionQueue.delete(agentId)
+        this.state.llmRequestStatuses.set(agentId, 'idle')
+        llmLog.dequeued(agent.state.name)
         continue
       }
 

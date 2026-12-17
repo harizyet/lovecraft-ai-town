@@ -15,7 +15,9 @@ llmLog.emotions = EMOTION_VALUES
 // Every method that asks the model something, for the call log. Those in VILLAGE_QUERIES speak for
 // no one villager; the rest take the villager's name first.
 const VILLAGE_QUERIES = ['generatePoliticalEventText', 'generateNarrativeText', 'directIllustration', 'writeArticle', 'classifyForbiddenKnowledge', 'generateCultName', 'narrateKeyMoment', 'generateInvestigatorSuccessor', 'generateInvestigatorCaseNote']
-const QUERIES = [...VILLAGE_QUERIES, 'decide', 'planDay', 'generateConversation', 'voteOnCourt', 'defendAtCourt', 'respondToDeity', 'voteOnPolicy', 'commentOnCourtOutcome', 'interpretDivineRevelation', 'generateDailyPropheticClaim', 'interpretExistentialReaction', 'generateCultScheme', 'concludeObsession']
+// asked in a villager's own name
+
+const QUERIES = [...VILLAGE_QUERIES, 'formBelief', 'decide', 'planDay', 'generateConversation', 'voteOnCourt', 'defendAtCourt', 'respondToDeity', 'voteOnPolicy', 'commentOnCourtOutcome', 'interpretDivineRevelation', 'generateDailyPropheticClaim', 'interpretExistentialReaction', 'generateCultScheme', 'concludeObsession']
 
 // Decisions are ~80% of all LLM calls, so every output token counts. The decoder enforces the
 // length cap on reasoning (the prompt's "brief" averaged 158 characters), and justiceResponse
@@ -290,6 +292,7 @@ export interface AIProvider {
   generateCultScheme(agentName: string, job: string, prompt: string): Promise<RawSchemeProposal>
   narrateKeyMoment(prompt: string): Promise<{ title: string; narrative: string }>
   concludeObsession(agentName: string, prompt: string, feelings: string[]): Promise<ObsessionConclusion>
+  formBelief(agentName: string, prompt: string): Promise<{ power: string; belief: string; practice: string; place: string; cultName: string }>
   getLastTransaction(agentName: string): { query: string; response: string } | undefined
   isAvailable(): boolean
   getQueryStats(): LLMQueryStats
@@ -1184,6 +1187,36 @@ Return ONLY valid JSON: {"forbidden": true|false, "severity": 0-100, "category":
       return truncated.slice(0, lastSentenceEnd + 1).trim()
     }
     return truncated.trim()
+  }
+
+  public async formBelief(agentName: string, prompt: string): Promise<{ power: string; belief: string; practice: string; place: string; cultName: string }> {
+    if (!this.available) throw new Error('LLM not available')
+    this.queryStats.made++
+    const fields = { power: 60, belief: 420, practice: 180, place: 60, cultName: 60 }
+    const response = await this.postStructured(
+      {
+        model: this.config.model,
+        messages: [
+          {
+            role: 'system',
+            content: `You are voicing an ordinary person in a work of weird fiction set in a 1920s New England village, at the moment they first come to believe something. It grows out of what they have actually seen and their own trade and worries. It is homely, particular and a little wrong, not grand. Do not use the names of any existing god or of any fictional mythos, and do not use the words ancient, eldritch, void, abyss or cosmic. Return ONLY valid JSON: {"power":"what they call it, in their own plain words","belief":"one or two short sentences, under 45 words in all, first person: what it is and what it is angry or hungry about","practice":"the small, concrete thing they will do to appease it, starting with a verb ending in -ing","place":"one of the listed places","cultName":"what they would call the few who did this together"}. Your name is ${agentName}.`,
+          },
+          { role: 'user', content: prompt },
+        ],
+        temperature: this.config.dialogueTemperature,
+        stream: false,
+      },
+      'belief',
+      { type: 'object', properties: Object.fromEntries(Object.entries(fields).map(([k, max]) => [k, { type: 'string', maxLength: max }])), required: Object.keys(fields), additionalProperties: false }
+    )
+    if (!response.ok) throw new Error(`LLM error: ${response.status}`)
+    const data = await response.json()
+    const parsed = this.parseJSONObject(String(data.choices?.[0]?.message?.content ?? '{}'))
+    const clean = (k: keyof typeof fields) => String(parsed[k] ?? '').trim().slice(0, fields[k])
+    const belief = { power: clean('power'), belief: clean('belief'), practice: clean('practice').replace(/[.]+$/, ''), place: clean('place'), cultName: clean('cultName') }
+    if (!belief.power || !belief.belief) throw new Error('[AI] Belief incomplete')
+    this.queryStats.successful++
+    return belief
   }
 
   public async concludeObsession(agentName: string, prompt: string, feelings: string[]): Promise<ObsessionConclusion> {

@@ -618,6 +618,7 @@ export class Agent {
     const weather = this.simManager.getWeather()
     obs += `Weather: ${weather.condition}, ${weather.temperatureC}°C\n`
     if (!this.state.demon) obs += `Health: ${this.state.health}/${this.state.maxHealth}\n`
+    if (this.state.creed?.belief) obs += `What you have privately come to believe: "${this.state.creed.belief}" You appease ${this.state.creed.power} by ${this.state.creed.practice} at ${this.state.creed.place}.\n`
     if (this.state.halfMemory) obs += `Something you half remember and have never understood: ${this.state.halfMemory}\n`
     if (worldConditions.headline) obs += `Village situation: ${worldConditions.headline}\n`
 

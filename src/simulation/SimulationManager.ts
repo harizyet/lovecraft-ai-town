@@ -37,6 +37,7 @@ import { MonitorPanel } from '@/monitor/MonitorPanel'
 import { llmLog } from '@/monitor/llmLog'
 import { chronicleImages } from '@/rendering/ChronicleImages'
 import { placeStructures } from '@/world/Structures'
+import { advanceDayNight, advanceWeather, weatherEvent } from './clock'
 
 export interface VillageEnding { kind: string; title: string; day: number; outcome?: string }
 
@@ -1056,88 +1057,17 @@ export class SimulationManager {
   }
 
   private updateDayNight(deltaMs: number): void {
-    const simSecondsPerMs = 0.01
-    const secondsElapsed = deltaMs * simSecondsPerMs
-
-    this.dayNight.minute += secondsElapsed / 60
-
-    if (this.dayNight.minute >= 60) {
-      this.dayNight.minute -= 60
-      this.dayNight.hour++
-    }
-
-    if (this.dayNight.hour >= 24) {
-      this.dayNight.hour = 0
-      this.dayNight.day++
-    }
-
-    this.dayNight.isDaytime =
-      this.dayNight.hour >= 6 && this.dayNight.hour < 20
-
-    const dawnStart = 5
-    const dawnEnd = 7
-    const duskStart = 17
-    const duskEnd = 19
-
-    const hour = this.dayNight.hour + this.dayNight.minute / 60
-
-    if (hour >= dawnEnd && hour <= duskStart) {
-      this.dayNight.brightness = 1
-    } else if (hour >= duskStart && hour <= duskEnd) {
-      // Interpolate from 1.0 down to 0.2 over 2 hours
-      this.dayNight.brightness = 1 - (hour - duskStart) * 0.4
-    } else if (hour >= duskEnd || hour <= dawnStart) {
-      this.dayNight.brightness = 0.2
-    } else if (hour >= dawnStart && hour <= dawnEnd) {
-      // Interpolate from 0.2 up to 1.0 over 2 hours
-      this.dayNight.brightness = 0.2 + (hour - dawnStart) * 0.4
-    } else {
-      this.dayNight.brightness = 0.2
-    }
+    advanceDayNight(this.dayNight, deltaMs)
   }
 
   private updateWeather(): void {
-    const absoluteMinute =
-      (this.dayNight.day - 1) * 1440 + this.dayNight.hour * 60 + this.dayNight.minute
-    if (absoluteMinute < this.nextWeatherChangeMinute) return
-
+    const change = advanceWeather(this.weather, this.dayNight, this.nextWeatherChangeMinute)
+    if (!change) return
+    this.nextWeatherChangeMinute = change.nextChangeMinute
+    if (!change.weather) return
     const previous = this.weather.condition
-    const next = this.chooseWeatherCondition()
-    this.nextWeatherChangeMinute = absoluteMinute + 90 + Math.random() * 150
-    if (next === previous) return
-
-    const temperatureRanges: Record<WeatherCondition, [number, number]> = {
-      clear: [23, 31],
-      cloudy: [20, 27],
-      rain: [18, 24],
-      storm: [17, 22],
-    }
-    const [minimum, maximum] = temperatureRanges[next]
-    this.weather = {
-      condition: next,
-      temperatureC: Math.round(minimum + Math.random() * (maximum - minimum)),
-      hazardousOutdoors: next === 'rain' || next === 'storm',
-      changedAtMinute: absoluteMinute,
-    }
-
-    this.logEvent({
-      type: 'weather',
-      agentId: 'world',
-      actionType: ActionType.IDLE,
-      outcome: next,
-      description: `Weather changed from ${previous} to ${next}`,
-      causationIds: [],
-      worldStateDelta: { weather: this.weather },
-      observers: this.getActiveAgents().map((agent) => agent.id),
-    })
-  }
-
-  private chooseWeatherCondition(): WeatherCondition {
-    const roll = Math.random()
-    if (roll < 0.42) return 'clear'
-    if (roll < 0.7) return 'cloudy'
-    if (roll < 0.92) return 'rain'
-    return 'storm'
+    this.weather = change.weather
+    this.logEvent(weatherEvent(previous, change.weather, this.getActiveAgents().map((agent) => agent.id)))
   }
 
   public setWeatherByDivineIntervention(condition: WeatherCondition): WeatherCondition {

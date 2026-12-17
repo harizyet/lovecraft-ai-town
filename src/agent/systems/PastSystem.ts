@@ -5,7 +5,7 @@ import { isClosedBuilding } from '@/utils/AStarPathfinder'
 import { isInvestigatorAgent } from './Strangers'
 import { SystemDeps } from './SystemDeps'
 
-export interface PastClue { key: string; buildingId: string; buildingName: string; find: string; minStage: number; foundBy?: string; foundAt?: number }
+export interface PastClue { key: string; buildingId: string; buildingName: string; find: string; foundBy?: string; foundAt?: number }
 
 export interface PastState {
   id: string
@@ -52,29 +52,29 @@ export class PastSystem {
       const place = c.places.map((t) => buildings.find((b) => b.type === t && !used.has(b.id))).find(Boolean)
         ?? buildings.find(fits) ?? buildings.find((b) => !used.has(b.id)) ?? buildings[0]
       used.add(place.id)
-      return { key: c.key, buildingId: place.id, buildingName: place.name, find: c.find, minStage: c.minStage }
+      return { key: c.key, buildingId: place.id, buildingName: place.name, find: c.find }
     })
     spec.memories.forEach((memory, i) => { if (shuffled[i]) shuffled[i].state.halfMemory = memory })
   }
 
-  public update(stage: number): void {
+  public update(): void {
     const now = this.deps.getAbsoluteMinute()
     // the game clock runs in fractions of a minute, so compare half-hour slots, not exact minutes
     const slot = Math.floor(now / CHECK_EVERY)
     if (slot === this.lastCheck) return
     this.lastCheck = slot
     this.seed()
-    this.lookForClues(stage, now)
-    if (stage <= 3) this.privateSign(now)
+    this.lookForClues(now)
+    this.privateSign(now)
   }
 
-  private lookForClues(stage: number, now: number): void {
+  private lookForClues(now: number): void {
     if (now - this.state.lastFindMinute < BETWEEN_FINDS) return
     for (const agent of [...this.deps.getAgents()].sort(() => Math.random() - 0.5)) {
       if (!agent.state.alive || agent.state.demon) continue
       const here = this.deps.world.getBuildingAt(Math.round(agent.state.position.x), Math.round(agent.state.position.y))
       if (!here) continue
-      const clue = this.state.clues.find((c) => !c.foundBy && c.buildingId === here.id && stage >= c.minStage)
+      const clue = this.state.clues.find((c) => !c.foundBy && c.buildingId === here.id)
       if (!clue) continue
       const chance = (isInvestigatorAgent(agent) ? 0.3 : 0.06) * (0.5 + agent.state.personality.curiosity)
       if (Math.random() >= chance) continue
@@ -104,7 +104,7 @@ export class PastSystem {
     this.deps.story.queueStoryMoment('clue_found', 'Something Found', text, agent.state.id, event.id)
   }
 
-  // Early on, one person alone notices something that might be nothing, and begins to doubt their own senses.
+  // Now and then one person alone notices something that might be nothing, and begins to doubt their own senses.
   private privateSign(now: number): void {
     if (now - this.state.lastSignMinute < BETWEEN_SIGNS) return
     const hour = Math.floor(this.deps.getMinuteOfDay() / 60)

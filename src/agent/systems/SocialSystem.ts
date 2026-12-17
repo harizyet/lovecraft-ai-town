@@ -1,3 +1,4 @@
+import { isOrdinary, routineByRules } from '@/utils/Routine'
 import { Agent } from '@/agent/Agent'
 import { isInvestigatorAgent, knowsNameOf, recognises } from '@/agent/systems/Strangers'
 import { ActionType, AgentAction, AgentState, RelationshipType, EmotionalState } from '@/types'
@@ -176,6 +177,8 @@ export class SocialSystem {
         initiator.addRecentMemory(encounterEvent)
         encountered.addRecentMemory(encounterEvent)
         if (!acknowledges) continue
+        // by rule, most small talk goes unheard: only a few idle chats, and any that may carry a rumour
+        if (routineByRules() && isOrdinary(first) && isOrdinary(second) && !this.deps.hasRumourPropagationOpportunity(initiator, encountered) && Math.random() > 0.1) continue
 
         const simTime = this.deps.simManager.getSimTime()
         const eligibility = this.deps.conversationManager.checkConversationEligibility(

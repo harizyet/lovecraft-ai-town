@@ -10,12 +10,17 @@ export const SEALED_KINDS = new Set<StoryMomentKind>([
   'cult_formed', 'cult_leader_corrupted', 'priest_corrupted', 'church_corrupted', 'flock_corrupted',
   'first_cultist_recruited', 'believer_poached', 'cult_obsession', 'faction_plot',
   'cult_leader_sole_survivor', 'only_cultists_survive',
+  'belief_formed', 'belief_deepened', 'belief_joined', 'belief_abandoned',
 ])
 
 // What an outsider to the secret might have noticed at the time.
 export const OUTWARD_SIGN: Partial<Record<StoryMomentKind, (name: string) => string>> = {
   priest_corrupted: (name) => `Those who passed the church after dark say a lamp burned there into the small hours. ${name} would not say why.`,
   cult_leader_corrupted: (name) => `${name} has been seen out late, and has lately been short with old acquaintances.`,
+  belief_formed: (name) => `${name} has been quieter than usual, and was seen to stop on the road and look a long while at nothing anyone else could find.`,
+  belief_deepened: (name) => `${name} has lately spoken of something being owed, and would not say to whom.`,
+  belief_joined: (name) => `${name} has been seen talking low with a neighbour, the pair of them breaking off when anyone came near.`,
+  belief_abandoned: (name) => `${name} has been at home of an evening again, and seems to sleep.`,
   cult_formed: (name) => `Lamps have been seen where ${name} is, at hours when there is no work to do.`,
 }
 

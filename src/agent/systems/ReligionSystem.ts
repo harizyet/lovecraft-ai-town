@@ -1724,7 +1724,6 @@ export class ReligionSystem {
 
   public maybeAppointProphet(agent: Agent, rumour: Rumour, deityName: string): void {
     if (rumour.origin !== 'whisper' || rumour.provenance.kind !== 'divine') return
-    if (!this.deps.pacingAllows('prophet')) return // too early for anyone to be taken
     if (this.state.prophetAgentId) {
       const incumbent = this.deps.getAgents().find((candidate) => candidate.state.id === this.state.prophetAgentId)
       if (incumbent?.state.alive) return
