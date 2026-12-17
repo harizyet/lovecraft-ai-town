@@ -1,4 +1,5 @@
 import type { Agent } from '@/agent/Agent'
+import { BuildingType } from '@/types'
 import { ActionType, AgentAction, SimulationEvent } from '@/types'
 import { SystemDeps } from './SystemDeps'
 
@@ -132,8 +133,12 @@ export class MurderInquiry {
 
     const investigator = this.find(c.investigatorId)
     if (!investigator?.state.alive || investigator.isInsane()) { c.investigatorId = undefined; c.current = undefined; return }
+    // nights, sleep and a sickbed come first: the inquiry waits rather than pulling against them
     const hour = Math.floor(this.deps.getMinuteOfDay() / 60)
-    if (hour < 7 || hour >= 21) return
+    const occupied = this.deps.activeBlocks.get(investigator.state.id)?.action
+    const laidUp = occupied?.action === 'sleep' || this.deps.world.getBuildings()
+      .some((b) => b.type === BuildingType.APOTHECARY && b.name === occupied?.target)
+    if (hour < 7 || !this.deps.simManager.getDayNight().isDaytime || laidUp) { c.current = undefined; return }
 
     const best = this.strongest(c)
     const left = this.folk().filter((a) => a !== investigator && !c.asked.includes(a.state.id))
@@ -176,7 +181,15 @@ export class MurderInquiry {
       if (investigator.state.pathIndex >= investigator.state.path.length) investigator.moveTo(Math.round(other.state.position.x), Math.round(other.state.position.y))
       return
     }
-    if (eligibility === 'busy') return
+    if (eligibility === 'busy') {
+      // face to face with them: whatever else either was saying can wait
+      for (const a of [investigator, other]) {
+        const partner = this.find(a.getConversationPartnerId() ?? '')
+        if (partner) this.deps.conversationManager.closeConversation(a, partner)
+        else a.closeActiveConversation()
+      }
+      return
+    }
     const question = `${victim.state.name} is dead by someone's hand. What did you see, and what have you heard?`
     const started = eligibility === 'active'
       ? this.deps.conversationManager.addTurn(investigator, other, question, sim)

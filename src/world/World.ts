@@ -687,6 +687,67 @@ export class World {
         }
       }
     }
+    this.ensureReachable()
+  }
+
+  // Water or trees can seal a doorstep into a pocket, and then nobody can ever walk there.
+  // Lay a footbridge (or clear a way) from any such place back to the road.
+  private ensureReachable(): void {
+    const roadY = this.tiles.findIndex((row) => row.some((t) => t.type === TileType.ROAD))
+    if (roadY < 0) return
+    const root = { x: this.tiles[roadY].findIndex((t) => t.type === TileType.ROAD), y: roadY }
+    const walled = (x: number, y: number): boolean => {
+      const id = this.tiles[y][x].buildingId
+      const b = id ? this.buildings.get(id) : undefined
+      return Boolean(b && isClosedBuilding(b))
+    }
+    const around = (p: Vector2): Vector2[] => [[1, 0], [-1, 0], [0, 1], [0, -1]]
+      .map(([dx, dy]) => ({ x: p.x + dx, y: p.y + dy }))
+      .filter((n) => this.getTile(n.x, n.y) && !walled(n.x, n.y))
+    const key = (p: Vector2): number => p.y * this.width + p.x
+
+    for (const b of this.buildings.values()) {
+      const reached = new Set<number>([key(root)])
+      const open: Vector2[] = [root]
+      while (open.length) {
+        for (const n of around(open.pop()!)) {
+          if (reached.has(key(n)) || !this.isWalkable(n.x, n.y)) continue
+          reached.add(key(n))
+          open.push(n)
+        }
+      }
+      const door = doorOf(b)
+      const goal = isClosedBuilding(b)
+        ? { x: door.ax, y: door.ay }
+        : { x: b.position.x + Math.floor(b.size.x / 2), y: b.position.y + Math.floor(b.size.y / 2) }
+      if (!this.getTile(goal.x, goal.y) || reached.has(key(goal))) continue
+
+      // the way back that has the fewest tiles to bridge or clear
+      const from = new Map<number, Vector2 | null>([[key(goal), null]])
+      let ring: Vector2[] = [goal]
+      let next: Vector2[] = []
+      let end: Vector2 | null = null
+      while (!end && (ring.length || next.length)) {
+        if (!ring.length) { ring = next; next = [] }
+        const p = ring.shift()!
+        if (reached.has(key(p))) { end = p; break }
+        for (const n of around(p)) {
+          if (from.has(key(n))) continue
+          from.set(key(n), p)
+          if (this.isWalkable(n.x, n.y)) ring.unshift(n)
+          else next.push(n)
+        }
+      }
+      for (let p: Vector2 | null | undefined = end; p; p = from.get(key(p))) {
+        const tile = this.tiles[p.y][p.x]
+        if (tile.walkable) continue
+        if (tile.type === TileType.WATER) this.tiles[p.y][p.x] = { type: TileType.ROAD, walkable: true, bridge: true, cobble: true }
+        else {
+          tile.type = TileType.GRASS
+          tile.walkable = true
+        }
+      }
+    }
   }
 
   private generateTrees(): void {
