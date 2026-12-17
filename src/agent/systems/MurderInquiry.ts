@@ -63,6 +63,14 @@ export class MurderInquiry {
     })
   }
 
+  // While a killing is being looked into, talk about it waits for the constable before it comes to court.
+  public covers(claim: string): boolean {
+    return this.state.open.some((c) => {
+      const name = this.find(c.victimId)?.state.name
+      return Boolean(name) && claim.includes(name!)
+    })
+  }
+
   private involved(c: MurderCase, id: string): boolean {
     return id === c.killerId || c.mob.includes(id)
   }
@@ -105,6 +113,8 @@ export class MurderInquiry {
     const victim = this.find(c.victimId)
     // raised from the dead, or gone from the record
     if (!victim || victim.state.alive && !victim.state.exiled) return this.close(c)
+    // already gone from the village by some other road: there is nobody left to name
+    if (!this.find(c.killerId)?.state.alive) return this.close(c)
     const now = this.deps.getAbsoluteMinute()
 
     if (!c.investigatorId) {
@@ -158,6 +168,8 @@ export class MurderInquiry {
     } else held.endsAt = now + 30
 
     const sim = this.deps.simManager.getSimTime()
+    // an hour on and still not face to face: they are sent for, and give their account
+    if (now - c.current!.since >= 60) return this.answer(c, investigator, other, victim)
     const eligibility = this.deps.conversationManager.checkConversationEligibility(investigator, other, sim)
     if (eligibility === 'tooFar') {
       // arrived where they were, or never set out: they have moved on since
@@ -171,10 +183,14 @@ export class MurderInquiry {
       : this.deps.conversationManager.initiateConversation(investigator, other, question, `the killing of ${victim.state.name}`, sim, true)
     if (!started) return
     this.deps.agentInteraction.handleConversation(investigator, other, question, [c.eventId])
+    this.answer(c, investigator, other, victim)
+  }
+
+  private answer(c: MurderCase, investigator: Agent, other: Agent, victim: Agent): void {
     this.testimony(c, investigator, other, victim)
     c.asked.push(other.state.id)
     c.current = undefined
-    c.lastAsked = now
+    c.lastAsked = this.deps.getAbsoluteMinute()
     this.deps.activeBlocks.delete(investigator.state.id)
   }
 
@@ -235,6 +251,7 @@ export class MurderInquiry {
     const eventId = this.record(investigator, 'accused', `${investigator.state.name} has named ${accused.state.name} for the killing of ${victim.state.name}, and called for the court.`, c, accused.state.id)
     this.deps.story.queueStoryMoment('murder_inquiry', 'The Constable Names a Killer', `After going from door to door, ${investigator.state.name} has named ${accused.state.name} for the killing of ${victim.state.name} and called the village to sit in judgment.`, investigator.state.id, eventId)
 
+    this.close(c) // the constable is done: the court may sit
     const rumour = this.deps.createRumour(text, 'natural', investigator.state.id, c.eventId, 0.9)
     rumour.courtEligible = true
     rumour.accusedAgentId = accused.state.id
@@ -250,7 +267,6 @@ export class MurderInquiry {
       belief.stance = believes ? 'believer' : 'denier'
       belief.confidence = believes ? (this.witnesses(c).includes(a.state.id) ? 1 : Math.min(0.95, 0.4 + best![1] / 150)) : 0
     }
-    this.close(c)
   }
 
   private close(c: MurderCase): void {

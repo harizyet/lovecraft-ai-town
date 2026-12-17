@@ -669,6 +669,11 @@ If a claim is marked REQUIRED FIRST SHARE, weave its meaning naturally into your
       event.id,
       0.8
     )
+    // who did it is on the record: the other one named is the one it was done to
+    const culprit = event.type === 'death' ? event.targetId : event.agentId
+    if (culprit && (event.type !== 'death' || culprit !== event.agentId) && this.deps.getAgents().some((agent) => agent.state.id === culprit)) {
+      rumour.accusedAgentId = culprit
+    }
     const source = this.deps.getAgents().find((agent) => agent.state.id === event.agentId)
     const recipients = this.deps.getAgents().filter((agent) => {
       if (!agent.state.alive) return false
