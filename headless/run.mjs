@@ -23,8 +23,19 @@ const { values: args } = parseArgs({
     verbose: { type: 'boolean', default: false },
     investigator: { type: 'string', default: '0' },
     'entity-player': { type: 'boolean', default: false },
+    seed: { type: 'string' },
   },
 })
+
+// the same seed rolls the same dice; the model's answers and their timing still vary from run to run
+const seed = Number(args.seed ?? Math.floor(Math.random() * 2 ** 31)) >>> 0
+let dice = seed
+Math.random = () => {
+  dice = (dice + 0x6d2b79f5) >>> 0
+  let t = Math.imul(dice ^ (dice >>> 15), 1 | dice)
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
 
 const endpoint = args.llm.replace(/\/+$/, '').replace(/\/v1$/, '')
 const out = resolve(args.out)
@@ -54,9 +65,9 @@ try {
   let model = args.model
   if (!model) model = (await (await fetch(`${endpoint}/v1/models`)).json()).data[0].id
   const { runHeadless } = await server.ssrLoadModule('/src/headless/Headless.ts')
-  say(`Running headless against ${endpoint} (${model}). Writing to ${out}`)
+  say(`Running headless against ${endpoint} (${model}), seed ${seed}. Writing to ${out}`)
   await runHeadless({
-    endpoint, model, mode: args.mode, days: Number(args.days), maxMinutes: Number(args.minutes), whispers: args.whisper,
+    endpoint, model, seed, mode: args.mode, days: Number(args.days), maxMinutes: Number(args.minutes), whispers: args.whisper,
     investigatorDay: Number(args.investigator), entityPlayer: args['entity-player'],
     log: (line) => { say(line); appendFileSync(join(out, 'events.log'), `${line}\n`) },
     write: (file, text) => writeFileSync(join(out, file), text),

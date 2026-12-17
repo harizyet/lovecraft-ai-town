@@ -40,6 +40,7 @@ const CONCERNS: Record<string, Partial<Record<OmenTheme, number>>> = {
 export class BeliefSystem {
   private lastHour = -1
   private badHours = 0
+  private mourned = new Map<string, number>() // a killing is reported more than once
 
   constructor(
     private deps: SystemDeps,
@@ -75,13 +76,18 @@ export class BeliefSystem {
     const find = (id?: string) => (id ? this.deps.getAgents().find((a) => a.state.id === id) : undefined)
     const self = find(event.agentId)
     const watchers = (event.observers ?? []).map(find).filter((a): a is Agent => Boolean(a))
-    const all = (theme: OmenTheme, weight: number) => (watchers.length ? watchers : this.folk()).forEach((a) => this.omen(a, theme, weight, event.description))
+    // only those who were there have seen it: nobody learns of a thing from the engine's own account of it
+    const all = (theme: OmenTheme, weight: number) => watchers.forEach((a) => this.omen(a, theme, weight, event.description))
     switch (event.type) {
       case 'sign_seen': if (self) this.omen(self, 'unseen', 12, event.description); break
       case 'clue_found': if (self) this.omen(self, 'old', 14, event.description); break
       case 'demon_witnessed': all('unseen', 25); break
-      case 'earthquake': case 'destroy_building': all('earth', 9); break
-      case 'death': this.folk().filter((a) => a !== self).forEach((a) => this.omen(a, 'death', a.state.relationships.some((r) => r.agentId === event.agentId && r.strength >= 60) ? 14 : 5, event.description)); break
+      case 'earthquake': this.folk().forEach((a) => this.omen(a, 'earth', 9, 'The ground shook under the whole village.')); break
+      case 'destroy_building':
+        if (watchers.length) all('earth', 9)
+        else this.folk().forEach((a) => this.omen(a, 'earth', 6, 'Came upon ruins where a building had stood.'))
+        break
+      case 'death': if (self) this.mourn(self, find(event.targetId), watchers, Boolean((event.worldStateDelta as { suicide?: boolean }).suicide)); break
       case 'cult_forsaken': if (self) this.omen(self, 'silence', 18, event.description); break
       case 'sanity_shaken': if (self) this.omen(self, 'unseen', 6, event.description); break
       case 'resurrection_witnessed': all('death', 18); break
@@ -93,6 +99,25 @@ export class BeliefSystem {
       case 'eldritch_blight': case 'land_corrupted': all('unseen', 10); break
       case 'dream_planted': if (self) this.omen(self, 'dream', 14, event.description); break
       default: break
+    }
+  }
+
+  // Those close by see how it happened; the rest only hear that someone is dead.
+  private mourn(dead: Agent, killer: Agent | undefined, watchers: Agent[], ownHand: boolean): void {
+    const now = this.deps.getAbsoluteMinute()
+    const last = this.mourned.get(dead.state.id)
+    if (last !== undefined && now - last < 60) return
+    this.mourned.set(dead.state.id, now)
+    const name = dead.state.name
+    for (const a of this.folk()) {
+      if (a === dead) continue
+      const there = watchers.includes(a) || a === killer || a.distanceTo(dead.state) <= 6
+      const what = !there ? `Heard that ${name} is dead.`
+        : ownHand ? `Saw ${name} dead by their own hand.`
+        : killer && killer !== dead ? (a === killer ? `Killed ${name}.` : `Saw ${killer.state.name} kill ${name}.`)
+        : `Saw ${name} die.`
+      const close = a.state.relationships.some((r) => r.agentId === dead.state.id && r.strength >= 60)
+      this.omen(a, 'death', close ? 14 : 5, what)
     }
   }
 

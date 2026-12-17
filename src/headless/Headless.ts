@@ -9,6 +9,7 @@ import { AgentState, DayNightCycle, SimulationConfig, SimulationEvent, StoryMome
 import { World } from '@/world/World'
 
 export interface HeadlessOptions {
+  seed: number
   endpoint: string
   model: string
   mode: GameMode
@@ -130,7 +131,7 @@ export async function runHeadless(options: HeadlessOptions): Promise<void> {
     ].filter(Boolean).join('\n')).join('\n\n')
     options.write('investigation.md', `### Outside investigators\n\n${casebook || 'No investigator ever came.'}\n\n### The village's own inquiries, courts, finds and deaths\n\n${inquiry.map((l) => `- ${l}`).join('\n') || 'None.'}\n`)
     options.write('village.json', JSON.stringify({
-      when: when(), stage, ending, llm: village.getLLMQueryStats(), realMinutes: (Date.now() - started) / 60000,
+      when: when(), seed: options.seed, stage, ending, telemetry: village.getTelemetry(), llm: village.getLLMQueryStats(), realMinutes: (Date.now() - started) / 60000,
       past: (village as unknown as { pastSystem: { state: { id: string } } }).pastSystem.state.id,
       people: host.getAgentsArray().map((a) => ({ name: a.name, job: a.currentJob, alive: a.alive, sanity: Math.round(a.sanity), cult: a.cult?.name, creed: a.creed && { power: a.creed.power, belief: a.creed.belief, strength: Math.round(a.creed.strength), rites: a.creed.rites }, omens: Object.fromEntries(Object.entries(a.omens ?? {}).map(([k, v]) => [k, Math.round(v!.weight)])) })),
     }, null, 1))
