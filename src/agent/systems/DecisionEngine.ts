@@ -505,7 +505,7 @@ export class DecisionEngine {
           decision = await this.deps.runLLMRequestWithRetry(
             agentId,
             `${agent.state.name} ${trigger.type} decision`,
-            () => this.deps.aiProvider!.decide(agent.state.name, prompt)
+            () => this.deps.aiProvider!.decide(agent.state.name, prompt, mustRespondToPartner ? 'reply in conversation' : trigger.type)
           )
           this.recordDecisionForAnalysis(agent, trigger, schedule, decision)
         }

@@ -60,7 +60,7 @@ export const CATEGORY_OF: Record<string, Category> = {
   formBelief: 'Belief and cult', classifyForbiddenKnowledge: 'Belief and cult', generateCultName: 'Belief and cult', generateCultScheme: 'Belief and cult', interpretDivineRevelation: 'Belief and cult', interpretExistentialReaction: 'Belief and cult',
   generateInvestigatorSuccessor: 'Investigation', generateInvestigatorCaseNote: 'Investigation',
 }
-export const categoryOf = (kind: string): Category => CATEGORY_OF[kind] ?? 'Villager decisions'
+export const categoryOf = (kind: string): Category => CATEGORY_OF[kind.split(' · ')[0]] ?? 'Villager decisions'
 
 export const VILLAGE = 'The village'
 export const FAILURES: CallOutcome[] = ['timeout', 'network', 'http', 'unreadable', 'rejected', 'error', 'abandoned']
@@ -82,6 +82,7 @@ export const emptyTally = (): Tally => ({
 export interface PendingCall {
   agent: string
   kind: string
+  label?: string // what a decision was for (its trigger), so the by-kind table can tell them apart
   started: number
   sent: boolean
   status: number
@@ -154,7 +155,7 @@ export class LlmLog {
     if (this.calls.length > MAX_CALLS) this.calls.shift()
     for (const issue of issues) this.issues[issue] = (this.issues[issue] ?? 0) + 1
     const category = categoryOf(pending.kind)
-    for (const tally of [this.of(this.agents, pending.agent), this.of(this.kinds, pending.kind), this.of(this.categories, category)]) {
+    for (const tally of [this.of(this.agents, pending.agent), this.of(this.kinds, pending.label ?? pending.kind), this.of(this.categories, category)]) {
       tally.calls++
       tally[outcome]++
       if (outcome === 'ok' && issues.length) tally.flawed++

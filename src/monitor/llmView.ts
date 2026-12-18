@@ -12,6 +12,10 @@ const KIND_NAMES: Record<string, string> = {
   generateDailyPropheticClaim: 'Prophecy', classifyForbiddenKnowledge: 'Forbidden knowledge check', interpretExistentialReaction: 'Existential reaction',
   generateCultName: 'Cult name', generateCultScheme: 'Cult scheme', narrateKeyMoment: 'Chronicle entry', concludeObsession: 'Obsession',
 }
+const kindName = (kind: string): string => {
+  const [base, why] = kind.split(' · ')
+  return `${KIND_NAMES[base] ?? esc(base)}${why ? ` · ${esc(why.replace(/_/g, ' '))}` : ''}`
+}
 const OUTCOME_NAMES: Record<string, string> = {
   ok: 'ok', timeout: 'timed out', network: 'no connection', http: 'server error', unreadable: 'unreadable reply', rejected: 'reply rejected', error: 'failed', abandoned: 'given up on',
 }
@@ -73,7 +77,7 @@ export function llmView(pick: LlmSelection, log: LlmLog = llmLog): string {
     }).join('')}</table></div>` : '<p class="note">Nothing yet.</p>'}</section>
     <section class="wide"><h4>Model time by purpose, seconds per period</h4>${legend([...lines, ['Everything else', 'var(--other)']])}${lineChart(times, [...lines.map(([name, color]) => ({ name, color, values: log.buckets.map((b) => Math.round((b.cat?.[name] ?? 0) / 1000)) })), { name: 'Everything else', color: 'var(--other)', values: log.buckets.map((b) => Math.round(rest(b) / 1000)) }])}</section>`
   const kinds = `<section class="wide"><h4>By kind of query</h4><div class="scroll"><table><tr><th>Query</th><th>Purpose</th><th>Calls</th><th>Model time</th><th>Share</th><th>Succeeded</th><th>Never answered</th><th>No connection / server</th><th>Unreadable / rejected</th><th>Flawed</th><th>Median</th><th>95th</th><th>Prompt tokens (avg)</th><th>Reply tokens (avg)</th></tr>${Object.entries(log.kinds).sort((a, b) => b[1].calls - a[1].calls).map(([kind, t]) =>
-    `<tr><td>${KIND_NAMES[kind] ?? esc(kind)}</td><td>${categoryOf(kind)}</td><td>${t.calls}</td><td>${secs(t.totalMs)}</td><td>${totalMs ? Math.round((t.totalMs / totalMs) * 100) : 0}%</td><td>${t.ok}</td><td>${t.timeout + t.abandoned}</td><td>${t.network + t.http}</td><td>${t.unreadable + t.rejected}</td><td>${t.flawed}</td><td>${secs(percentile(t.recent, 50))}</td><td>${secs(percentile(t.recent, 95))}</td><td>${t.calls ? Math.round(t.promptTokens / t.calls) : 0}</td><td>${t.calls ? Math.round(t.replyTokens / t.calls) : 0}</td></tr>`).join('')}</table></div></section>`
+    `<tr><td>${kindName(kind)}</td><td>${categoryOf(kind)}</td><td>${t.calls}</td><td>${secs(t.totalMs)}</td><td>${totalMs ? Math.round((t.totalMs / totalMs) * 100) : 0}%</td><td>${t.ok}</td><td>${t.timeout + t.abandoned}</td><td>${t.network + t.http}</td><td>${t.unreadable + t.rejected}</td><td>${t.flawed}</td><td>${secs(percentile(t.recent, 50))}</td><td>${secs(percentile(t.recent, 95))}</td><td>${t.calls ? Math.round(t.promptTokens / t.calls) : 0}</td><td>${t.calls ? Math.round(t.replyTokens / t.calls) : 0}</td></tr>`).join('')}</table></div></section>`
 
   const counted = (title: string, counts: Record<string, number>, empty: string): string => {
     const rows = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value }))
