@@ -1,5 +1,5 @@
 import { Agent } from '@/agent/Agent'
-import { ActionType, AgentAction, DailySchedule, DecisionTrigger, EmotionalState, LLMRequestStatus, SimulationEvent } from '@/types'
+import { ActionType, AgentAction, DailySchedule, DecisionTrigger, EmotionalState, LLMRequestStatus, RelationshipType, SimulationEvent } from '@/types'
 import { LLMQueryStats, PropheticInterpretation } from '@/ai/AIProvider'
 import { RumourSystem } from './RumourSystem'
 import { CultSystem } from './CultSystem'
@@ -12,7 +12,7 @@ import { SocialSystem } from './SocialSystem'
 import { OutsiderSystem } from './OutsiderSystem'
 import { SystemDeps } from './SystemDeps'
 import { llmLog } from '@/monitor/llmLog'
-import { isOrdinary, routineByRules } from '@/utils/Routine'
+import { isCalm, routineByRules } from '@/utils/Routine'
 
 // Duplicated from AgentManager's module-level maps (kept private there)
 // rather than imported, to avoid a circular import between AgentManager.ts
@@ -222,6 +222,104 @@ export class DecisionEngine {
     }
   }
 
+  // What a calm villager does when a task ends and the next planned block is not yet due: what the body needs
+  // first, then company, then the day's work. Every target is a real person or building (so none can be made up),
+  // and talk is never chosen here: walking toward someone is how a chat starts, and the encounter system gives it
+  // its opener and the model its dialogue, once, instead of a 3,000-token decision for each villager.
+  // 1 in 10 still goes to the model so the day is not uniform. ?autopilot=0 turns it off.
+  private buildRoutineDecision(agent: Agent, trigger: DecisionTrigger, shadow = false): AgentAction | null {
+    if (trigger.type !== 'task_complete') return null
+    if (new URLSearchParams(window.location.search).get('autopilot') === '0') return null
+    if (!shadow && Math.random() < 0.1) return null
+    const s = agent.state
+    const world = this.deps.world
+    const here = world.getBuildingAt(Math.round(s.position.x), Math.round(s.position.y))?.name
+    const home = this.deps.findBuildingOfType(agent, 'home')
+    const work = this.deps.findJobBuilding(agent)
+    const clock = this.deps.simManager.getDayNight()
+    const minute = clock.hour * 60 + clock.minute
+    const day = minute >= 6 * 60 && minute < 17 * 60
+    // the next planned block is soon: let the plan have it
+    const next = this.deps.getRemainingSchedule(s.id)?.blocks[0]
+    const gap = next ? next.startMinute - minute : 90
+    if (gap < 12 && gap > -30) return null
+    const long = (low: number, high: number): number => Math.max(15, Math.min(gap > 0 ? gap : high, low + Math.floor(Math.random() * (high - low + 1))))
+
+    const options: { weight: number; make: () => AgentAction }[] = []
+    const act = (weight: number, make: () => AgentAction): void => { if (weight > 0) options.push({ weight, make }) }
+    const mood = s.emotionalState
+    const base = (action: string, target: string | null, reasoning: string, minutes: number): AgentAction =>
+      ({ action, target, reasoning, dialogue: '', emotionalState: mood, durationMinutes: minutes })
+
+    // hunger runs 0 to about 60 in practice; the model ate at any of it, most at midday and supper
+    const mealtime = (minute >= 11 * 60 && minute < 14 * 60) || (minute >= 17 * 60 && minute < 20 * 60)
+    if (s.needs.hunger >= 15) act((s.needs.hunger / 10) * (mealtime ? 2 : 0.5), () => base('eat', null, 'Hungry; going to get a meal.', 30))
+    if (s.needs.energy <= 30 && home) act(5, () => base('rest', null, 'Worn out; going home to rest.', long(30, 60)))
+
+    // company: someone they like, who is free to be walked up to; the lonelier and friendlier, the likelier
+    const loneliness = (100 - s.needs.social) / 100
+    const wantsCompany = 0.4 + s.personality.friendliness * 2 + loneliness * 2
+    const free = this.deps.getAgents().filter((other) => other.state.id !== s.id && other.state.alive && !other.state.demon &&
+      !other.isConversationActive() && other.state.currentJob !== 'Investigator')
+    const liked = free.map((other) => {
+      const rel = s.relationships.find((r) => r.agentId === other.state.id)
+      const regard = rel?.type === RelationshipType.FRIEND || rel?.type === RelationshipType.ALLY || rel?.type === RelationshipType.ROMANTIC ? 3
+        : rel?.type === RelationshipType.ENEMY || rel?.type === RelationshipType.FEAR ? 0 : 1
+      return { other, regard }
+    }).filter((x) => x.regard > 0)
+    const pickPerson = (): Agent | null => {
+      const total = liked.reduce((n, x) => n + x.regard, 0)
+      if (!total) return null
+      let roll = Math.random() * total
+      return (liked.find((x) => (roll -= x.regard) < 0) ?? liked[0]).other
+    }
+    if (liked.length) {
+      act(wantsCompany * 2, () => {
+        const person = pickPerson()
+        return person ? base('move', person.state.name, `Wanting company; going to find ${person.state.name}.`, long(15, 40)) : base('idle', null, 'Taking a moment.', 15)
+      })
+    }
+    // somewhere people gather
+    const hubs = world.getBuildings().filter((b) => ['tavern', 'market', 'church', 'town_square'].includes(String(b.type).toLowerCase()) && b.name !== here)
+    if (hubs.length) act(day ? 0.8 : 1.2, () => { const hub = hubs[Math.floor(Math.random() * hubs.length)]; return base('move', hub.name, `Heading to ${hub.name}.`, long(20, 45)) })
+    // the planned stop, a little early; the workplace by day; home by evening
+    if (next?.target && next.target !== here && world.getBuildings().some((b) => b.name === next.target)) act(3, () => base('move', next.target!, `Heading to ${next.target} ahead of the day's plan.`, long(15, 30)))
+    if (work && work.name !== here && day) act(3, () => base('work', work.name, `Back to work at ${work.name}.`, long(30, 90)))
+    else if (work && day) act(2, () => base('work', work.name, 'Getting on with the work.', long(30, 90)))
+    if (home && home.name !== here && !day) act(3, () => base('move', home.name, 'Heading home for the evening.', long(20, 40)))
+    // staying where people are is how most chats start
+    act(liked.some((x) => x.other.distanceTo(s) < 8) ? 2 + wantsCompany : 1, () => base('idle', null, 'Lingering a while.', 15 + Math.floor(Math.random() * 16)))
+
+    const total = options.reduce((n, o) => n + o.weight, 0)
+    if (total === 0) return null
+    let roll = Math.random() * total
+    return (options.find((o) => (roll -= o.weight) < 0) ?? options[0]).make()
+  }
+
+  // The model sometimes names a place or person that is not there ("the church bell", "Mr Harlow"). Rather than
+  // waste the answer, point it at the closest real name sharing a word with it; no second request.
+  private snapTarget(decision: AgentAction, agent: Agent): void {
+    const target = decision.target?.trim()
+    if (!target || !['move', 'talk', 'help', 'steal', 'attack', 'interrogate', 'investigate', 'flee'].includes(decision.action)) return
+    if (this.deps.resolveTarget(target) !== null) return
+    const words = target.toLowerCase().split(/[^a-z']+/).filter((w) => w.length > 2 && !['the', 'and', 'old', 'mrs', 'mr', 'miss'].includes(w))
+    if (!words.length) return
+    const names = [
+      ...this.deps.getAgents().filter((a) => a.state.alive && a.state.id !== agent.state.id).map((a) => a.state.name),
+      ...this.deps.world.getBuildings().map((b) => b.name),
+    ]
+    let best: string | null = null
+    let bestScore = 0
+    for (const name of names) {
+      const parts = name.toLowerCase().split(/[^a-z']+/)
+      const score = words.filter((w) => parts.includes(w)).length
+      if (score > bestScore) { best = name; bestScore = score }
+    }
+    if (best) {
+      decision.target = best
+    }
+  }
+
   // Dev aid (?logDecisions=1): records what the model chose alongside the villager's full state,
   // so rule-based replacements for routine decisions can be scored against it offline.
   // Read it with `JSON.stringify(window.__decisionLog)`. Does nothing unless the flag is set.
@@ -262,6 +360,9 @@ export class DecisionEngine {
       insane: agent.isInsane(),
       plan: schedule?.blocks.slice(0, 2).map((block) => ({ start: block.startMinute, action: block.action, target: block.target })) ?? [],
       decision: { action: decision.action, target: decision.target, dialogue: Boolean(decision.dialogue), duration: decision.durationMinutes, mood: decision.emotionalState },
+      // what the rule would have done, to score it against the model
+      rule: source === 'model' && trigger.type === 'task_complete' ? (() => { const r = this.buildRoutineDecision(agent, trigger, true); return r ? { action: r.action, target: r.target, duration: r.durationMinutes } : null })() : undefined,
+      calm: isCalm(agent),
     })
   }
 
@@ -414,13 +515,24 @@ export class DecisionEngine {
         continue
       }
 
-      // by rule, a finished task needs no thought: the plan or the usual duties carry on
-      if (routineByRules() && isOrdinary(agent) && !agent.isConversationActive() &&
+      // by rule, a finished task needs no thought: the plan or the usual duties carry on, and in the gap before the
+      // next planned block a calm villager does what their needs, nature and company suggest (buildRoutineDecision)
+      let ruled: AgentAction | null = null
+      // ?shadowRules=1 (with ?logDecisions=1): ask the model for these too, and log what the rule would have done
+      if (routineByRules() && new URLSearchParams(window.location.search).get('shadowRules') !== '1' && isCalm(agent) && !agent.isConversationActive() &&
         triggers.every((t) => !t.rumourId && (t.type === 'task_complete' || t.type === 'day_start' || t.type === 'idle_recovery'))) {
-        this.state.decisionQueue.delete(agentId)
-        this.state.llmRequestStatuses.set(agentId, 'idle')
-        llmLog.dequeued(agent.state.name)
-        continue
+        // someone near has a rumour to hear or tell: that conversation is the model's (the rumour spreading is the point)
+        // (not at night: everyone is sent to bed then, so a chat at three in the morning is not the point)
+        const night = !this.deps.simManager.getDayNight().isDaytime
+        const rumourNear = !night && agent.getNearbyAgents(this.deps.getAgents()).some((other) => this.deps.hasRumourPropagationOpportunity(agent, other))
+        // at night the plan (sleep) carries on; by day the rule decides
+        if (!rumourNear && !night) ruled = triggers.every((t) => t.type === 'task_complete') ? this.buildRoutineDecision(agent, triggers[triggers.length - 1]) : null
+        if (!ruled && !rumourNear) {
+          this.state.decisionQueue.delete(agentId)
+          this.state.llmRequestStatuses.set(agentId, 'idle')
+          llmLog.dequeued(agent.state.name)
+          continue
+        }
       }
 
       const priorityProphecyIndex = triggers.findIndex((candidate) =>
@@ -453,9 +565,9 @@ export class DecisionEngine {
           lastExchange.speakerId !== agentId
         const schedule = this.deps.getRemainingSchedule(agentId)
         let decision: AgentAction
-        const autopilot = selectedTriggers.length === 1
+        const autopilot = ruled ?? (selectedTriggers.length === 1
           ? this.buildPostConversationDecision(agent, trigger, mustRespondToPartner)
-          : null
+          : null)
         if (autopilot) {
           decision = autopilot
           this.state.autopilotDecisions++
@@ -507,6 +619,7 @@ export class DecisionEngine {
             `${agent.state.name} ${trigger.type} decision`,
             () => this.deps.aiProvider!.decide(agent.state.name, prompt, mustRespondToPartner ? 'reply in conversation' : trigger.type)
           )
+          this.snapTarget(decision, agent)
           this.recordDecisionForAnalysis(agent, trigger, schedule, decision)
         }
         if (

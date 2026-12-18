@@ -20,6 +20,8 @@ const { values: args } = parseArgs({
     whisper: { type: 'string', multiple: true, default: [] },
     concurrency: { type: 'string', default: '6' },
     'full-routine': { type: 'boolean', default: false },
+    'log-decisions': { type: 'boolean', default: false },
+    'shadow-rules': { type: 'boolean', default: false },
     verbose: { type: 'boolean', default: false },
     investigator: { type: 'string', default: '0' },
     'entity-player': { type: 'boolean', default: false },
@@ -44,7 +46,7 @@ mkdirSync(out, { recursive: true })
 // the few browser things the village's code reaches for
 const store = new Map()
 const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) }
-const search = `?llmConcurrency=${Number(args.concurrency)}${args['full-routine'] ? '' : '&routine=rules'}`
+const search = `?llmConcurrency=${Number(args.concurrency)}${args['full-routine'] ? '' : '&routine=rules'}${args['log-decisions'] ? '&logDecisions=1' : ''}${args['shadow-rules'] ? '&shadowRules=1' : ''}`
 globalThis.localStorage = storage
 globalThis.sessionStorage = storage
 globalThis.document = { body: { dataset: {} } }

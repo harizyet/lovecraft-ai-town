@@ -12,3 +12,14 @@ export function isOrdinary(agent: Agent): boolean {
   return !covert && !s.secretProphet && !s.antiCultGroup && !s.demon && !s.outsider && !s.obsession && !s.creed &&
     s.currentJob !== 'Prophet' && !agent.isInsane() && s.sanity > 70 && s.health >= 50
 }
+
+// Ordinary enough that the day can be lived by rule: as isOrdinary, but only the truly shaken keep the model.
+// By day five most villagers have seen a few omens and sit between 45 and 70 without being any different to live
+// with, so the bar is low sanity, not less-than-serene.
+export const CALM_SANITY = 40
+export function isCalm(agent: Agent): boolean {
+  const s = agent.state
+  const covert = Boolean(s.cult && !s.cult.id.startsWith('cult_christian_'))
+  return !covert && !s.secretProphet && !s.antiCultGroup && !s.demon && !s.outsider && !s.obsession && !s.creed &&
+    s.currentJob !== 'Prophet' && !agent.isInsane() && s.sanity > CALM_SANITY && s.health >= 50
+}
