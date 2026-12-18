@@ -1850,7 +1850,9 @@ export class CultSystem {
     const now = this.deps.getAbsoluteMinute()
     for (const cultist of this.deps.getAgents().filter((agent) => agent.state.alive && agent.state.cult && agent.state.cultDesperation)) {
       const desperation = cultist.state.cultDesperation!
-      if (now - desperation.feltForsakenAtMinute < 120 || now - desperation.lastConsideredMinute < 60) continue
+      // days of silence first (the same bar as the model's deeds in ObsessionSystem); and a sound mind does it unseen
+      if (now - desperation.feltForsakenAtMinute < 3 * 24 * 60 || now - desperation.lastConsideredMinute < 60) continue
+      if (cultist.state.sanity >= 35 && this.deps.agentInteraction.witnessesAt(cultist.state.position, this.deps.getAgents()).some((a) => a !== cultist && cultist.distanceTo(a.state) > 0 && a.state.cult?.id !== cultist.state.cult?.id)) continue
       desperation.lastConsideredMinute = now
       const sacrificeChance = Math.max(0.01, Math.min(0.18,
         0.02 + cultist.state.personality.aggression * 0.08 + cultist.state.personality.ambition * 0.06 +

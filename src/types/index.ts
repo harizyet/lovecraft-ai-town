@@ -447,6 +447,8 @@ export interface ObsessionDeed {
   since?: number
   busyUntil?: number
   accepted?: boolean
+  site?: string // a sacrifice is made somewhere private: the building they mean to take them to
+  tried?: number // when they first sought a moment alone for it
 }
 
 export interface VoiceObsession {
@@ -999,6 +1001,8 @@ export interface AgentState {
   warpCount?: number
   lastDeath?: {
     witnessIds: string[]
+    room?: string // the closed building it happened in, if it did
+    nearby?: string[] // out of doors beside that building at the time: they saw nothing, but they were there
     courtSessionId?: string
     executeVoterIds?: string[]
   }

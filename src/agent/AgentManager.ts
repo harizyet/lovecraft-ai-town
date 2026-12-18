@@ -110,6 +110,8 @@ export class AgentManager {
 
     this.eventBus = sharedEventBus ?? new EventBus()
     this.agentInteraction = new AgentInteraction(this.eventBus)
+    this.agentInteraction.setWorld(world)
+    this.agentInteraction.nowMinute = () => this.getAbsoluteMinute()
     this.worldInteraction = new WorldInteraction(world, this.eventBus)
     this.worldInteraction.nowMinute = () => this.getAbsoluteMinute()
     this.conversationManager = new ConversationManager(this.eventBus)
@@ -372,6 +374,7 @@ export class AgentManager {
     this.relicSystem = new RelicSystem(deps, createRelicState())
     this.outsiderSystem = new OutsiderSystem(deps, createOutsiderState())
     this.murderInquiry = new MurderInquiry(deps)
+    this.newsDesk.isFound = (id) => this.murderInquiry.isFound(id)
     this.justiceSystem.underInquiry = (claim) => this.murderInquiry.covers(claim)
     this.beliefSystem = new BeliefSystem(
       deps,
@@ -1081,6 +1084,7 @@ export class AgentManager {
     this.cultSystem.maybeProposeCultScheme()
     this.cultSystem.advanceCultSchemes()
     this.obsessionSystem.update()
+    this.agentInteraction.trackMovements(this.agents)
 
     this.rumourSystem.advanceRumourInvestigations()
     this.socialSystem.detectAgentEncounters()

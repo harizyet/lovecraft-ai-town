@@ -134,6 +134,8 @@ export async function runHeadless(options: HeadlessOptions): Promise<void> {
     options.write('investigation.md', `### Outside investigators\n\n${casebook || 'No investigator ever came.'}\n\n### The village's own inquiries, courts, finds and deaths\n\n${inquiry.map((l) => `- ${l}`).join('\n') || 'None.'}\n`)
     // every model call by kind (count, time, failures) and by hour: what the village asked for, and how long it took
     options.write('llm.json', JSON.stringify({ ...llmLog.export(), calls: undefined, slowest: [...llmLog.calls].sort((a, b) => b.ms - a.ms).slice(0, 40).map((c) => ({ t: c.t, agent: c.agent, kind: c.kind, ms: c.ms, outcome: c.outcome, promptChars: c.prompt?.length })) }))
+    const decisionLog = (globalThis as unknown as { window?: { __decisionLog?: unknown[] } }).window?.__decisionLog
+    if (decisionLog) options.write('decisions.json', JSON.stringify(decisionLog))
     options.write('village.json', JSON.stringify({
       when: when(), seed: options.seed, stage, ending, telemetry: village.getTelemetry(), llm: village.getLLMQueryStats(), realMinutes: (Date.now() - started) / 60000,
       past: (village as unknown as { pastSystem: { state: { id: string } } }).pastSystem.state.id,

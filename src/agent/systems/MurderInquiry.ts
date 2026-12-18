@@ -15,6 +15,8 @@ export interface MurderCase {
   eventId: string
   mob: string[] // who set out with the killer
   investigatorId?: string
+  framedId?: string // the one the killer meant to be blamed
+  foundAt?: number // when the body was found, by someone with no part in it
   asked: string[]
   current?: { id: string; since: number }
   lastAsked: number
@@ -31,7 +33,6 @@ export const createMurderState = (): MurderState => ({ open: [], closed: [], mob
 const ACCUSE_AT = 45 // one honest eyewitness is enough
 const CERTAIN_AT = 90
 const MOST_QUESTIONED = 6
-const FOUND_AFTER = 24 * 60 // nobody goes unmissed longer than this
 
 export class MurderInquiry {
   constructor(private deps: SystemDeps, public state: MurderState = createMurderState()) {}
@@ -57,11 +58,19 @@ export class MurderInquiry {
     if (this.state.closed.includes(victim.state.id) || this.state.open.some((c) => c.victimId === victim.state.id)) return
     const now = this.deps.getAbsoluteMinute()
     const mob = this.state.mobs[victim.state.id]
+    const framedId = (event.worldStateDelta as { framedId?: string }).framedId
+    const scapegoat = this.find(framedId)
     this.state.open.push({
       victimId: victim.state.id, killerId: killer.state.id, diedAt: now, eventId: event.id,
       mob: mob && now - mob.at < 6 * 60 && mob.members.includes(killer.state.id) ? mob.members : [],
-      asked: [], lastAsked: 0, evidence: {}, shields: {},
+      asked: [], lastAsked: 0, evidence: scapegoat?.state.alive ? { [scapegoat.state.id]: 30 } : {}, shields: {},
+      framedId: scapegoat?.state.alive ? scapegoat.state.id : undefined,
     })
+    // the killer sees to it that talk goes the right way
+    if (scapegoat?.state.alive) {
+      const talk = this.deps.createRumour(`${scapegoat.state.name} killed ${victim.state.name}`, 'natural', killer.state.id, event.id, 0.7)
+      for (const a of this.folk().filter((x) => x !== killer && x !== scapegoat && x.distanceTo(killer.state) <= 20).slice(0, 3)) this.deps.deliverRumour(talk, a, killer.state.id, [event.id])
+    }
   }
 
   // While a killing is being looked into, talk about it waits for the constable before it comes to court.
@@ -108,9 +117,31 @@ export class MurderInquiry {
     return event.id
   }
 
+  // Whether the death has come out. A killing that was seen is known at once; one that was not is known only when
+  // somebody who had no part in it comes upon the body. Until then the dead are only missing.
+  public isFound(victimId: string): boolean {
+    const c = this.state.open.find((k) => k.victimId === victimId)
+    return !c || c.foundAt !== undefined
+  }
+
+  private findBody(c: MurderCase): void {
+    if (c.foundAt !== undefined) return
+    const victim = this.find(c.victimId)
+    if (!victim) return
+    const killer = this.find(c.killerId)
+    const here = this.deps.agentInteraction.witnessesAt(victim.state.position, this.folk())
+    const near = this.folk().filter((a) => a.distanceTo(victim.state) <= 3)
+    const seen = this.witnesses(c).length > 0
+    const finder = [...here, ...near].find((a) => a.state.id !== c.victimId && !this.involved(c, a.state.id) &&
+      !(killer?.state.cult && a.state.cult?.id === killer.state.cult.id) && !a.isInsane())
+    if (seen || finder) c.foundAt = this.deps.getAbsoluteMinute()
+  }
+
   public update(): void {
+    for (const k of this.state.open) this.findBody(k)
     if (this.state.open.length === 0) return
-    const c = this.state.open[0] // one at a time, oldest first
+    const c = this.state.open.find((k) => k.foundAt !== undefined) // one at a time, oldest first
+    if (!c) return
     const victim = this.find(c.victimId)
     // raised from the dead, or gone from the record
     if (!victim || victim.state.alive && !victim.state.exiled) return this.close(c)
@@ -121,10 +152,10 @@ export class MurderInquiry {
     if (!c.investigatorId) {
       const investigator = this.chooseInvestigator(c)
       if (!investigator) return
-      const discovered = this.witnesses(c).length > 0 || now - c.diedAt >= FOUND_AFTER ||
-        this.folk().some((a) => !this.involved(c, a.state.id) && a.distanceTo(victim.state) <= 6)
-      if (!discovered) return
       c.investigatorId = investigator.state.id
+      // a killing nobody saw is only now known: the body is found, and the talk of it begins with the one who takes it up
+      const found = [...this.deps.rumours.values()].find((r) => r.sourceEventId === c.eventId && !r.accusedAgentId)
+      if (found) this.deps.deliverRumour(found, investigator, investigator.state.id, [c.eventId])
       // what they saw with their own eyes needs nobody's word
       if (this.witnesses(c).includes(investigator.state.id)) this.weigh(c, investigator, c.killerId, 60)
       this.record(investigator, 'murder_opened', `${investigator.state.name}, the village's ${(investigator.state.currentJob ?? 'villager').toLowerCase()}, has taken up the killing of ${victim.state.name}.`, c)
@@ -214,6 +245,25 @@ export class MurderInquiry {
     c.evidence[suspectId] = (c.evidence[suspectId] ?? 0) + weight * slow
   }
 
+  // Nobody saw it done, but someone watched two people go through a door and one come out, or was beside the building.
+  // It proves nothing, and it is more than hearsay.
+  private circumstance(c: MurderCase, witnessId: string, killer: Agent, victim: Agent): { weight: number; text: string } | null {
+    const room = victim.state.lastDeath?.room
+    if (!room) return null
+    const mine = this.deps.agentInteraction.sightings.filter((x) => x.observer === witnessId && x.room === room && x.minute >= c.diedAt - 180)
+    const wentIn = (id: string): boolean => mine.some((x) => x.who === id && x.kind === 'enter' && x.minute <= c.diedAt)
+    if (wentIn(killer.state.id) && wentIn(victim.state.id)) {
+      return { weight: 30, text: 'said they had seen {killer} and {victim} go in together, and only {killer} come out.' }
+    }
+    if (mine.some((x) => x.who === killer.state.id && x.kind === 'exit' && x.minute >= c.diedAt - 5)) {
+      return { weight: 18, text: 'said they were by the door, and saw {killer} come out of it.' }
+    }
+    if (victim.state.lastDeath?.nearby?.includes(witnessId)) {
+      return { weight: 8, text: 'said they had been close by, and had noticed {killer} about the place.' }
+    }
+    return null
+  }
+
   private testimony(c: MurderCase, investigator: Agent, witness: Agent, victim: Agent): void {
     const killer = this.find(c.killerId)!
     const id = witness.state.id
@@ -229,6 +279,15 @@ export class MurderInquiry {
         for (const m of c.mob) if (m !== c.killerId) this.weigh(c, investigator, m, 20)
         const others = c.mob.filter((m) => m !== c.killerId).map((m) => this.find(m)?.state.name).filter(Boolean)
         said = `${witness.state.name} said they saw ${killer.state.name}${others.length ? ` kill ${victim.state.name}, with ${others.join(' and ')} beside them` : ` kill ${victim.state.name}`}.`
+      }
+    } else if (this.circumstance(c, id, killer, victim)) {
+      const seen = this.circumstance(c, id, killer, victim)!
+      if (this.shields(c, witness, killer)) {
+        this.weigh(c, investigator, c.killerId, -10)
+        said = `${witness.state.name} had seen ${killer.state.name} about, but said there was nothing in it.`
+      } else {
+        this.weigh(c, investigator, c.killerId, seen.weight)
+        said = `${witness.state.name} ${seen.text.replace('{killer}', killer.state.name).replace('{victim}', victim.state.name)}`
       }
     } else {
       // only what has reached their ears

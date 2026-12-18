@@ -2,16 +2,21 @@
 // What would bring the voice back is for the model to decide, in its own words: converting the town, a death,
 // a building, a silence, anything. The game only carries out the deeds it names, tells it what came of them,
 // and, if the voice does return, lets the leader believe that whatever they did is what worked.
-// A god's notice costs sanity: leaders start out unsettled, and each hearing takes more.
+// A god's notice costs sanity: leaders start out unsettled, and the first hearing takes more.
+// After that the voice is something like a drug. Once it has been heard, the silence wears the mind down hour
+// by hour (withdrawal), and hearing it again brings relief. A life is not given up in the first days of that:
+// it takes days of silence, and a mind that has begun to come apart.
 // Long silence can also break someone, leader or follower: the model may answer with despair (which a
 // friend or a priest can lift, and which can end in suicide), a murderous rage, or turning from the faith.
 
 import { sanityLog } from '@/monitor/sanityLog'
 import { Agent } from '@/agent/Agent'
-import { ActionType, EmotionalState, type ObsessionDeed, type VoiceObsession } from '@/types'
+import { ActionType, EmotionalState, RelationshipType, type ObsessionDeed, type VoiceObsession } from '@/types'
 import { isCultist, isDevoted, isGripped, isSteadfast, leadsCult, longingWords, OBSESSION_ACTIONS } from '@/utils/Obsession'
 import type { ObsessionConclusion } from '@/ai/AIProvider'
 import { llmLog } from '@/monitor/llmLog'
+import { isClosedBuilding } from '@/utils/AStarPathfinder'
+import { BuildingType } from '@/types'
 import type { SystemDeps } from './SystemDeps'
 
 // deeds done to someone, which need the doer to be beside them
@@ -24,6 +29,16 @@ const RECONSIDER_REGARDLESS = 12 * 60
 const FORSAKEN_AFTER = 8 * 60 // of silence, once something has been tried
 const DESPAIR_BEFORE_END = 6 * 60 // nobody goes from hope to the end in one step
 const WRATH_LASTS = 4 * 60
+// withdrawal: after half a day of silence, two points of sanity every five hours, down to a floor
+const WITHDRAWAL_GRACE = 12 * 60
+const WITHDRAWAL_LOSS = 2
+const WITHDRAWAL_EVERY_HOURS = 5
+const WITHDRAWAL_FLOOR = 20
+// a life is given only after this long without the voice. How it is done depends on the mind: a sound one plans it and
+// keeps it secret, a fraying one cannot wait and does it where it stands.
+const SACRIFICE_AFTER = 3 * 24 * 60
+const PLANNED_SANITY = 60
+const IMPULSIVE_SANITY = 35
 
 export class ObsessionSystem {
   private lastMinute = -1
@@ -37,8 +52,13 @@ export class ObsessionSystem {
     const said = words.trim().slice(0, 400)
     if (!agent.state.alive || !said) return
     const now = this.deps.getAbsoluteMinute()
-    this.unsettle(agent, 8 + Math.random() * 8, `Heard ${deityName} speak`)
     const o = agent.state.voiceObsession
+    if (o && o.timesHeard > 0) {
+      // heard before: the voice is a relief, and the sanity the silence took comes back in part
+      sanityLog.set(agent.state, Math.round(Math.min(100, agent.state.sanity + 20 + Math.random() * 15)), 'voice', `${deityName} spoke again, and the ache eased`)
+    } else {
+      this.unsettle(agent, 8 + Math.random() * 8, `Heard ${deityName} speak`)
+    }
     if (!o) {
       agent.state.voiceObsession = { deityName, firstHeardMinute: now, lastHeardMinute: now, words: said, timesHeard: 1, longing: 0, conviction: '', deeds: [], history: [], reflectAfterMinute: now + 20 }
       return
@@ -99,6 +119,7 @@ export class ObsessionSystem {
       if (agent.state.alive && agent.state.cult && agent.state.cultDesperation && !agent.state.voiceObsession) this.forsake(agent)
       if (!isGripped(agent.state) || agent.state.madness?.kind === 'catatonia') continue
       const o = agent.state.voiceObsession!
+      if (hourly) this.withdraw(agent, o, now)
       if (o.mood === 'despairing' && hourly) this.despair(agent, o)
       if (o.mood === 'wrathful' && now - (o.moodSince ?? now) > WRATH_LASTS) {
         this.note(agent, 'spent', `The rage has gone out of ${agent.state.name}.`)
@@ -110,6 +131,30 @@ export class ObsessionSystem {
       const stillBusy = o.deeds.some((d) => d.status === 'waiting')
       if (now >= o.reflectAfterMinute && (!stillBusy || now >= o.reflectAfterMinute + RECONSIDER_REGARDLESS - RECONSIDER_AFTER)) this.reflect(agent, o)
     }
+  }
+
+  // Having heard the voice, the silence is hard: past the first half day the mind gives way a little every few hours,
+  // until the voice returns (voiceHeard), a friend reaches them, or there is nothing left but the cult.
+  private withdraw(agent: Agent, o: VoiceObsession, now: number): void {
+    if (o.timesHeard <= 0 || isDevoted(agent.state) || agent.state.sanity <= WITHDRAWAL_FLOOR) return
+    if (now - o.lastHeardMinute < WITHDRAWAL_GRACE) return
+    if (Math.floor(now / 60) % WITHDRAWAL_EVERY_HOURS !== 0) return
+    sanityLog.set(agent.state, Math.max(WITHDRAWAL_FLOOR, agent.state.sanity - WITHDRAWAL_LOSS), 'voice', `Longing for ${o.deityName}, and the silence`)
+  }
+
+  // Whether enough days of silence have passed for a mind to bring itself to give a life.
+  public mayGiveALife(agent: Agent, o: VoiceObsession): boolean {
+    return this.deps.getAbsoluteMinute() - o.firstHeardMinute >= SACRIFICE_AFTER
+  }
+
+  // How they would go about it. A high sanity makes it premeditated: a private place, the two of them alone, all the
+  // patience it takes. A middling one wants that but will not wait long for it. A low one is volatile: it is done at
+  // once, wherever they are and whoever is looking.
+  private composure(agent: Agent): { secret: boolean; patience: number } {
+    const sanity = agent.state.sanity
+    if (sanity >= PLANNED_SANITY) return { secret: true, patience: DEED_PATIENCE }
+    if (sanity >= IMPULSIVE_SANITY) return { secret: true, patience: 90 }
+    return { secret: false, patience: 0 }
   }
 
   // A cultist whose prayers went unanswered waits on a voice they have never heard.
@@ -190,7 +235,10 @@ export class ObsessionSystem {
     const flock = leads ? this.flock(leader) : []
     const was = o.mood ?? 'seeking'
     o.conviction = answer.conviction.replace(/\s+/g, ' ').trim().slice(0, 300).replace(/([^.!?])$/, '$1.')
-    o.deeds = answer.deeds.slice(0, 3).map((d): ObsessionDeed => {
+    // not yet: giving a life takes days of silence and a mind already coming apart
+    const deeds = answer.deeds.filter((d) => d.action !== 'sacrifice' || this.mayGiveALife(leader, o))
+    if (!deeds.length) deeds.push({ action: 'pray', target: null, by: null, words: '', why: 'To be heard', object: undefined } as typeof answer.deeds[number])
+    o.deeds = deeds.slice(0, 3).map((d): ObsessionDeed => {
       const follower = d.by ? this.deps.findAgentByName(d.by, flock) : undefined
       return { action: d.action, target: d.target, by: follower?.state.id ?? leader.state.id, words: d.words.slice(0, 400), object: d.object?.slice(0, 40), why: d.why.slice(0, 160), status: 'waiting' }
     })
@@ -279,7 +327,7 @@ export class ObsessionSystem {
     const latest = o.conviction && o.deeds.length ? [{ conviction: o.conviction, tried: this.tried(o), answered: false }] : []
     const past = [...o.history, ...latest].map((h) => `- You believed: ${h.conviction} You did: ${h.tried.join('; ') || 'nothing that could be done'}. ${h.answered ? 'THE VOICE CAME BACK.' : 'The voice stayed silent.'}`).join('\n')
     return `You are ${s.name}, ${s.currentJob ?? 'a villager'}, secretly ${leadsCult(s) ? 'the leader' : 'a member'} of "${s.cult!.name}" in a small 1920s New England hill village.
-Sanity ${Math.round(s.sanity)}/100. Faith ${Math.round(s.beliefSystem.faith)}/100. Personality: aggression ${s.personality.aggression.toFixed(1)}, friendliness ${s.personality.friendliness.toFixed(1)}, caution ${s.personality.caution.toFixed(1)}, ambition ${s.personality.ambition.toFixed(1)}, creativity ${s.personality.creativity.toFixed(1)}.
+Sanity ${Math.round(s.sanity)}/100${s.sanity >= PLANNED_SANITY ? ' (your mind is clear: anything you do, you can plan and keep to yourself)' : s.sanity < IMPULSIVE_SANITY ? ' (your mind is fraying: you act on impulse, and do not care who sees)' : ''}. Faith ${Math.round(s.beliefSystem.faith)}/100. Personality: aggression ${s.personality.aggression.toFixed(1)}, friendliness ${s.personality.friendliness.toFixed(1)}, caution ${s.personality.caution.toFixed(1)}, ambition ${s.personality.ambition.toFixed(1)}, creativity ${s.personality.creativity.toFixed(1)}.
 
 ${o.timesHeard > 0
   ? `${o.deityName} spoke to you ${Math.max(0, Math.round((now - o.lastHeardMinute) / 60))} hours ago, ${o.timesHeard === 1 ? 'the only time it ever has' : `one of ${o.timesHeard} times`}. The last words were: "${o.words}"\nYou want, more than anything, to be spoken to again: ${longingWords(o.longing)}.`
@@ -292,7 +340,7 @@ Places: ${places.join(', ')}
 Decide for yourself why it is silent and what would make it speak to you again. Nobody will tell you: reason as this particular person would, from its words, your nature and what has or has not worked. It may be anything at all, gentle or terrible, patient or desperate, plain or very strange. Do not repeat a belief the silence has already disproved without changing it.
 "feeling" is how this has left you: ${feelings.join(', ')}.${feelings.length > 1 ? ' You may be forsaken now; answer as this person truly would. despairing = hollow, hopeless, withdrawn (deeds such as cry, rest, pray, or none). summoning (leaders only) = if your god will not speak, begin the summoning ritual and call something that will come (include a summon deed; you need two of your people with you, so recruit first if you have fewer; a life given just before will bring them to the rite at once). wrathful = a murderous rampage (deeds are attack or destroy; name who). renouncing = you turn from it and leave the faith (no deeds).' : ''}${feelings.includes('ending') ? ' ending = you cannot go on living (no deeds).' : ''}
 
-Then name one to three deeds toward it, in order. Each deed is one of: ${OBSESSION_ACTIONS.join(', ')}.
+Then name one to three deeds toward it, in order. Each deed is one of: ${OBSESSION_ACTIONS.filter((a) => a !== 'sacrifice' || this.mayGiveALife(leader, o)).join(', ')}.
 spread = put a story of your own making about into the village (words = the story). sacrifice = a life is given; target is who, and it may be yourself. preach, ritual, pray = your rite. invite_cult = draw one outsider in. make_relic = make a thing to carry the voice: a diary, a carving, a stitched hide (object = what it is; words = what you set down in it, in your own fevered hand, as strange and broken as your mind now is; target = a place to leave it, or null). It stays only scrawling unless your god blesses it. build_shrine needs no target. summon needs a place as target and three of your people.
 "by" is yourself (leave it null)${leadsCult(s) ? ' or the name of a follower you order to do it' : ''}. "words" is what is said aloud while doing it, or the story to spread. "why" is one short line on what this deed is for.`
   }
@@ -356,9 +404,34 @@ spread = put a story of your own making about into the village (words = the stor
         return
       }
       if (deed.action === 'sacrifice') {
+        // in secret: with no third person who could see, so a private building, the two of them alone
+        const everyone = this.deps.getAgents()
+        const seen = this.deps.agentInteraction.witnessesAt(actor.state.position, everyone).some((a) => a !== actor && a !== found)
+        const manner = this.composure(actor)
+        if (seen && manner.secret) {
+          deed.tried = deed.tried ?? now
+          if (now - deed.tried > manner.patience) return this.finish(deed, 'failed', 'there was never a moment alone with them')
+          const site = deed.site ? this.deps.world.getBuildings().find((b) => b.name === deed.site) : this.privateSite(actor, found)
+          if (site) {
+            deed.site = site.name
+            this.deps.startBlock(actor, this.order('move', site.name, deed, '', 20))
+            // the one to be given is asked to come
+            if (found !== actor && found.state.alive) {
+              this.deps.startBlock(found, { action: 'move', target: site.name, reasoning: `${actor.state.name} asked ${found.state.name} to come to ${site.name}`, dialogue: '', emotionalState: 'neutral', durationMinutes: 20 })
+            }
+          }
+          deed.busyUntil = now + 15
+          return
+        }
         const day = Math.floor(now / 1440)
         if (o.lastSacrificeDay === day) return // one life a day is as much as anyone can bring themselves to
         o.lastSacrificeDay = day
+        // a clear mind may use the death: someone they have no love for is made to look like the one who did it
+        const scapegoat = this.composure(actor).secret && actor.state.sanity >= PLANNED_SANITY && Math.random() < 0.5
+          ? actor.state.relationships.filter((r) => r.type === RelationshipType.ENEMY && r.agentId !== found.state.id)
+              .map((r) => this.deps.getAgents().find((a) => a.state.id === r.agentId)).find((a) => a?.state.alive && !a.state.demon && a.state.cult?.id !== actor.state.cult?.id)
+          : undefined
+        if (scapegoat) this.deps.agentInteraction.frame(found.state.id, scapegoat.state.id)
         const result = this.deps.agentInteraction.handleCultSacrifice(actor, found, this.deps.getAgents(), `to make ${o.deityName} speak again`)
         if (result.eventId) this.deps.fulfillCultRequests(actor.state.cult?.id ?? '', (r) => r.kind === 'leader_power', result.eventId)
         return this.finish(deed, result.died ? 'done' : 'failed', result.died ? `${found.state.name} was given` : 'the offering lived')
@@ -388,6 +461,16 @@ spread = put a story of your own making about into the village (words = the stor
       return this.finish(deed, began ? 'done' : 'failed', began ? 'the summoning has begun' : 'it could not be held')
     }
     this.finish(deed, 'done', 'done')
+  }
+
+  // Somewhere with nobody in it: the cult's own shrine or the actor's home if empty, else the nearest empty closed building.
+  private privateSite(actor: Agent, victim: Agent) {
+    const everyone = this.deps.getAgents()
+    const empty = this.deps.world.getBuildings().filter((b) => isClosedBuilding(b) && b.type !== BuildingType.TOWN_SQUARE &&
+      !everyone.some((a) => a.state.alive && a !== actor && a !== victim && this.deps.world.getBuildingAt(Math.round(a.state.position.x), Math.round(a.state.position.y))?.id === b.id))
+    const home = this.deps.findBuildingOfType(actor, 'home')
+    return empty.find((b) => b.id === home?.id) ?? [...empty].sort((x, y) =>
+      Math.hypot(x.position.x - actor.state.position.x, x.position.y - actor.state.position.y) - Math.hypot(y.position.x - actor.state.position.x, y.position.y - actor.state.position.y))[0]
   }
 
   private order(action: string, target: string | null, deed: ObsessionDeed, dialogue: string, durationMinutes: number) {
