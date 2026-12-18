@@ -33,6 +33,7 @@ export class World {
     this.layFootpaths()
     this.generateTrees()
     this.ensureDoorAccess()
+    this.layFootpaths(true)
     placeStructures(this)
   }
 
@@ -535,7 +536,8 @@ export class World {
   // nearest road, and about half of the homes are joined to the church, inn or market by a path that wanders over
   // the ground the way a path worn by feet does (cheapest route through a patchwork of easy and awkward ground),
   // not a ruled line.
-  private layFootpaths(): void {
+  // `repair`: a second pass once doors are cleared and cut-off places bridged, giving a path to any door still without one.
+  private layFootpaths(repair = false): void {
     const W = this.width
     const H = this.height
     const salt = Math.random() * 1000
@@ -649,12 +651,14 @@ export class World {
     const centre = (b: Building): { x: number; y: number } => ({ x: b.position.x + b.size.x / 2, y: b.position.y + b.size.y / 2 })
     for (const b of closed) {
       const d = doorOf(b)
+      if (repair && isRoad(d.ax, d.ay)) continue
       // from the door to the nearest road
       roadCost = 0.35
       const toRoad = route(d.ax, d.ay, (x, y) => isRoad(x, y))
       if (toRoad && toRoad.length > 1) lay(toRoad.slice(0, -1))
       // and from most homes and shops across the ground to somewhere people go: the church, the inn, the pier...
       // Walking along a road earns nothing here (the road is already there), so these cut across the grass.
+      if (repair) continue
       if (b.type === BuildingType.HOME || b.type === BuildingType.SHOP || b.type === BuildingType.CARPENTER_WORKSHOP || b.type === BuildingType.APOTHECARY) {
         if (Math.random() < 0.6) {
           const me = centre(b)
