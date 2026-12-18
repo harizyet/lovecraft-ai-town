@@ -1,4 +1,5 @@
 import { PastSystem, createPastState } from './systems/PastSystem'
+import { GrudgeMurder } from '@/agent/systems/GrudgeMurder'
 import { MurderInquiry, createMurderState } from '@/agent/systems/MurderInquiry'
 import { BeliefSystem } from './systems/BeliefSystem'
 import { PacingState, advancePacing, createPacingState } from './systems/Pacing'
@@ -70,6 +71,7 @@ export class AgentManager {
   private pastSystem!: PastSystem
   private beliefSystem!: BeliefSystem
   private murderInquiry!: MurderInquiry
+  private grudgeMurder!: GrudgeMurder
   private pacing: PacingState = createPacingState()
   private narrativeSystem!: NarrativeSystem
   private newsDesk!: NewsDesk
@@ -374,6 +376,7 @@ export class AgentManager {
     this.relicSystem = new RelicSystem(deps, createRelicState())
     this.outsiderSystem = new OutsiderSystem(deps, createOutsiderState())
     this.murderInquiry = new MurderInquiry(deps)
+    this.grudgeMurder = new GrudgeMurder(deps)
     this.newsDesk.isFound = (id) => this.murderInquiry.isFound(id)
     this.justiceSystem.underInquiry = (claim) => this.murderInquiry.covers(claim)
     this.beliefSystem = new BeliefSystem(
@@ -1073,6 +1076,7 @@ export class AgentManager {
     this.justiceSystem.maybeStartResolutionCourt()
     if (this.justiceSystem.advanceResolutionCourt()) return
     this.murderInquiry.update()
+    this.grudgeMurder.update()
     this.politicalSystem.maybeStartPolicyVote()
     if (this.politicalSystem.advancePolicyVote()) return
     this.rumourSystem.resolveRejectedRumours()
@@ -1107,7 +1111,7 @@ export class AgentManager {
     this.religionSystem.ensureDailyPropheticClaim()
     this.decisionEngine.processDecisionQueue()
     this.scheduleSystem.ensureDailyPlans()
-    this.storySystem.checkSurvivorComposition(this.agents)
+    this.storySystem.checkSurvivorComposition(this.agents, this.getAbsoluteMinute())
     this.storySystem.checkFallenCults(this.agents)
     this.storySystem.checkCultExtinction(this.agents)
   }
