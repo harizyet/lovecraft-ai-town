@@ -206,6 +206,29 @@ export class AgentInteraction {
     return { eventId: event.id, died }
   }
 
+  // A killing meant to kill, done on a grudge: not a rite and not a brawl.
+  public handleMurder(killer: Agent, victim: Agent, allAgents: Agent[]): { eventId: string; died: boolean } {
+    if (!killer.state.alive || !victim.state.alive || victim.state.demon) return { eventId: '', died: false }
+    const died = victim.takeDamage(victim.state.health, killer.state.id)
+    const event = this.eventBus.emit({
+      type: 'attack',
+      agentId: killer.state.id,
+      targetId: victim.state.id,
+      actionType: ActionType.ATTACK,
+      outcome: 'death',
+      description: `${killer.state.name} murdered ${victim.state.name}.`,
+      causationIds: this.findCausation(killer.state.id, 'aggression'),
+      worldStateDelta: { eventClassification: 'violent_incident', eventOccurred: true, targetHealth: 0, targetAlive: false },
+      observers: [],
+    })
+    killer.addRecentMemory(event)
+    victim.addRecentMemory(event)
+    this.updateRelationships(killer, victim, 'hostile')
+    this.notifyWitnesses(killer.state.position, event.id, allAgents, 'murder')
+    if (died) this.handleDeath(victim, killer, allAgents)
+    return { eventId: event.id, died }
+  }
+
   public handleHelp(
     helper: Agent,
     target: Agent

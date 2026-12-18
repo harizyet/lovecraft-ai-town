@@ -270,12 +270,17 @@ export class StorySystem {
   // reliable than threading this check through every one of those sites.
   // Each of the two beats below narrates only once per game, same as the
   // other "first time" story moments.
-  public checkSurvivorComposition(agents: Agent[]): void {
+  // How long every living villager has belonged to a cult. A village that has only just been swept into one belief
+  // after something frightening is not yet a village that has been taken; cults come and go in days.
+  private allCultSince: number | null = null
+  private static readonly ALL_CULT_HOLD = 2 * 24 * 60
+
+  public checkSurvivorComposition(agents: Agent[], now = 0): void {
     if (this.state.onlyCultistsSurviveNarrated && this.state.cultLeaderSoleSurvivorNarrated) return
     // residents only (visitors and the Entity are not the village), and only cosmic cults count: the Church of Christ is not one
     const living = agents.filter((agent) => agent.state.alive && !agent.state.demon && !agent.state.outsider)
     if (living.length === 0) return
-    if (!living.every((agent) => isCosmicCult(agent.state.cult))) return
+    if (!living.every((agent) => isCosmicCult(agent.state.cult))) { this.allCultSince = null; return }
 
     if (living.length === 1) {
       const survivor = living[0]
@@ -285,6 +290,8 @@ export class StorySystem {
         return
       }
     }
+    this.allCultSince ??= now
+    if (now - this.allCultSince < StorySystem.ALL_CULT_HOLD) return
     this.queueOnlyCultistsSurviveMoment(living)
   }
 
