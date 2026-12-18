@@ -1167,6 +1167,11 @@ export class AgentManager {
     return this.rumourSystem.whisperRumour(text, targetAgentId, initialCredibility, sourceHint)
   }
 
+  // Playing as the Entity, a whisper to the whole town must be bought (Chorus); one villager is always open.
+  public canWhisperTown(): { ok: boolean; message: string } {
+    return this.religionSystem.powerOpen('whisper_all') ? { ok: true, message: '' } : { ok: false, message: this.religionSystem.lockedMessage('whisper_all') }
+  }
+
   public setWhisperGroundTruth(rumourId: string, groundTruth: boolean): boolean {
     return this.rumourSystem.setWhisperGroundTruth(rumourId, groundTruth)
   }

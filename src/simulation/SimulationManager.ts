@@ -535,6 +535,12 @@ export class SimulationManager {
         sourceHint?: string
       }>).detail
       const credibilityPercent = Math.max(0, Math.min(100, detail?.credibilityPercent ?? 50))
+      const town = !detail?.targetAgentId || detail.targetAgentId === 'all'
+      const gate = town && this.agentManager ? this.agentManager.canWhisperTown() : { ok: true, message: '' }
+      if (!gate.ok) {
+        window.dispatchEvent(new CustomEvent('debug-whisper-result', { detail: { success: false, message: gate.message } }))
+        return
+      }
       const rumourId = detail?.text && this.agentManager
         ? this.agentManager.whisperRumour(
             detail.text,

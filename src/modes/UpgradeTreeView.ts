@@ -78,7 +78,7 @@ export class UpgradeTreeView {
   }
 
   private render(): void {
-    const start = `<div class="ut-branch"><h3>Already yours</h3><p>Whisper a rumour, and plant a dream.</p></div>`
+    const start = `<div class="ut-branch"><h3>Already yours</h3><p>Whisper a rumour to one villager, and plant a dream.</p></div>`
     this.body.innerHTML = start + BRANCHES.map((b) => `
       <div class="ut-branch">
         <h3>${b.id}</h3><p>${esc(b.blurb)}</p>

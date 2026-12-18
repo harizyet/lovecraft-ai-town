@@ -6,7 +6,7 @@ import { getMode } from '@/modes/GameMode'
 
 export type Power =
   | 'dream' | 'speak' | 'bless' | 'heal' | 'resurrect' | 'weather' | 'smite' | 'manifest'
-  | 'create_relic' | 'bless_relic' | 'entity'
+  | 'create_relic' | 'bless_relic' | 'whisper_all' | 'entity'
 
 export type Branch = 'Mercy' | 'Voice' | 'Wrath' | 'Binding' | 'Growth'
 
@@ -26,7 +26,8 @@ export interface TreeNode {
 
 export const BASE_CAP = 10
 
-// What the player can do before buying anything. Whispering a rumour is never gated.
+// What the player can do before buying anything. Whispering a rumour to one villager is never gated;
+// whispering to the whole town at once is the Chorus.
 export const START_POWERS: Power[] = ['dream']
 
 export const BRANCHES: { id: Branch; blurb: string }[] = [
@@ -43,6 +44,7 @@ export const TREE: TreeNode[] = [
   { id: 'resurrect', name: 'Resurrection', branch: 'Mercy', cost: 8, requires: ['heal'], power: 'resurrect', blurb: 'Call the dead back. The village will notice.' },
 
   { id: 'speak', name: 'Speak', branch: 'Voice', cost: 3, requires: [], power: 'speak', blurb: 'Open a direct conversation with a villager.' },
+  { id: 'chorus', name: 'Chorus', branch: 'Voice', cost: 4, requires: ['speak'], power: 'whisper_all', blurb: 'Whisper to the entire town at once, not just one villager.' },
   { id: 'create_relic', name: 'Forbidden Relic', branch: 'Voice', cost: 4, requires: ['speak'], power: 'create_relic', blurb: 'Leave a relic of your own words on the map.' },
   { id: 'bless_relic', name: 'Sanctify', branch: 'Voice', cost: 5, requires: ['create_relic'], power: 'bless_relic', blurb: 'Bless a relic a villager made, and add your own words.' },
 
