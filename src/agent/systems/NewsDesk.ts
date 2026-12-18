@@ -33,6 +33,9 @@ export class NewsDesk {
   // Buildings the Entity has brought down lately (the ruins are a clue the village can see), and those the court has tried.
   private ruins: { name: string; minute: number }[] = []
   private tried = new Set<string>()
+  // set by the manager: whether a death has come out (a body nobody uninvolved has found is only a missing villager)
+  public isFound: (victimId: string) => boolean = () => true
+  private missing = new Set<string>()
   private pendingDeaths: { event: SimulationEvent; minute: number }[] = []
 
   // Saves: what the desk has already reported, so a reloaded village is not told its own news twice.
@@ -187,15 +190,24 @@ export class NewsDesk {
     return out
   }
 
-  public hasPendingDeaths(): boolean { return this.pendingDeaths.length > 0 }
+  public hasPendingDeaths(): boolean { return this.pendingDeaths.some((p) => this.isFound(p.event.agentId)) }
 
   /** Reports the deaths that were seen last tick, by which time the killing (if there was one) is on record. */
   private flushDeaths(): void {
     if (this.pendingDeaths.length === 0) return
     const now = this.deps.getAbsoluteMinute()
-    const ready = this.pendingDeaths.filter((p) => now > p.minute)
+    // a body not yet found is not yet news: after half a day the village only notices that someone is missing
+    for (const p of this.pendingDeaths) {
+      const gone = this.agent(p.event.agentId)
+      if (gone && !this.isFound(gone.state.id) && now - p.minute >= 12 * 60 && !this.missing.has(gone.state.id)) {
+        this.missing.add(gone.state.id)
+        this.note(`${gone.state.name} has not been seen since ${this.timeOfDay(p.minute)} yesterday, and nobody can say where they have gone.`)
+        this.deps.story.queueArticle('notices', 'news_notices', `${gone.state.name} is missing`, `${this.describe(gone)} has not been seen for half a day, and no one knows where they went. Nobody has found them, and nothing is known of what became of them. Do not say they are dead or guess a cause.`, 'narrative', gone.state.id)
+      }
+    }
+    const ready = this.pendingDeaths.filter((p) => now > p.minute && this.isFound(p.event.agentId))
     if (ready.length === 0) return
-    this.pendingDeaths = this.pendingDeaths.filter((p) => now <= p.minute)
+    this.pendingDeaths = this.pendingDeaths.filter((p) => !ready.includes(p))
     for (const { event } of ready) this.death(event)
   }
 

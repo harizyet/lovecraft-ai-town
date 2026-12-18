@@ -662,6 +662,8 @@ If a claim is marked REQUIRED FIRST SHARE, weave its meaning naturally into your
     if (this.state.naturalRumourKeys.has(key)) return
     this.state.naturalRumourKeys.add(key)
 
+    // a killing nobody saw is talked of only as a death: the village does not know whose doing it was
+    const secret = event.type === 'death' && Boolean((event.worldStateDelta as { secret?: boolean } | undefined)?.secret)
     const rumour = this.createRumour(
       event.description,
       'natural',
@@ -671,15 +673,15 @@ If a claim is marked REQUIRED FIRST SHARE, weave its meaning naturally into your
     )
     // who did it is on the record: the other one named is the one it was done to
     const culprit = event.type === 'death' ? event.targetId : event.agentId
-    if (culprit && (event.type !== 'death' || culprit !== event.agentId) && this.deps.getAgents().some((agent) => agent.state.id === culprit)) {
+    if (!secret && culprit && (event.type !== 'death' || culprit !== event.agentId) && this.deps.getAgents().some((agent) => agent.state.id === culprit)) {
       rumour.accusedAgentId = culprit
     }
     const source = this.deps.getAgents().find((agent) => agent.state.id === event.agentId)
     const recipients = this.deps.getAgents().filter((agent) => {
       if (!agent.state.alive) return false
       if (agent.state.id === event.agentId) return false
-      if (agent.state.id === event.targetId) return true
-      return source ? agent.distanceTo(source.state) <= 8 : false
+      if (agent.state.id === event.targetId) return !secret
+      return source ? this.deps.agentInteraction.witnessesAt(source.state.position, [agent]).length > 0 : false
     })
     for (const recipient of recipients) {
       const directAttackExperience = event.type === 'attack' && recipient.state.id === event.targetId

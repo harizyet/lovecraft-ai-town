@@ -2,15 +2,86 @@ import { noteIntroductions } from '@/agent/systems/Strangers'
 import { Agent } from '@/agent/Agent'
 import { ActionType, RelationshipType, SimulationEvent } from '@/types'
 import { EventBus } from '@/interaction/EventBus'
+import type { World } from '@/world/World'
+import { doorOf, isClosedBuilding } from '@/utils/AStarPathfinder'
 
 export class AgentInteraction {
   private static readonly INSTANT_KILL_CHANCE = 0.1
   private eventBus: EventBus
   private witnessRadius: number
+  private world: World | null = null
+  nowMinute: () => number = () => 0
+  // Who was seen going into and out of which building, and by whom out of doors. A killing behind a door is not seen,
+  // but those who watched two people go in, or the one come out, have something to say.
+  private rooms = new Map<string, string | null>()
+  public sightings: { observer: string; who: string; room: string; kind: 'enter' | 'exit'; minute: number }[] = []
 
   constructor(eventBus: EventBus) {
     this.eventBus = eventBus
     this.witnessRadius = 8
+  }
+
+  // victim id -> the one a killer means the blame to fall on
+  private framed = new Map<string, string>()
+  public frame(victimId: string, scapegoatId: string): void {
+    this.framed.set(victimId, scapegoatId)
+  }
+
+  public setWorld(world: World): void {
+    this.world = world
+  }
+
+  // Called every minute: notes who has just gone into or out of a building, and who was out of doors to see it.
+  public trackMovements(allAgents: Agent[]): void {
+    if (!this.world) return
+    const now = this.nowMinute()
+    for (const agent of allAgents) {
+      if (!agent.state.alive) continue
+      const room = this.roomOf(agent.state.position)
+      const before = this.rooms.get(agent.state.id)
+      this.rooms.set(agent.state.id, room)
+      if (before === undefined || before === room) continue
+      for (const [id, kind] of [[room, 'enter'], [before, 'exit']] as const) {
+        const b = id ? this.world.buildings.get(id) : undefined
+        if (!b) continue
+        const door = doorOf(b)
+        for (const other of allAgents) {
+          if (!other.state.alive || other === agent || this.roomOf(other.state.position)) continue
+          if (Math.hypot(other.state.position.x - door.ax, other.state.position.y - door.ay) <= this.witnessRadius) {
+            this.sightings.push({ observer: other.state.id, who: agent.state.id, room: b.id, kind, minute: now })
+          }
+        }
+      }
+    }
+    if (this.sightings.length > 400) this.sightings = this.sightings.filter((x) => now - x.minute <= 240)
+  }
+
+  // Those out of doors beside a building, who could see its door.
+  private nearDoor(roomId: string, allAgents: Agent[]): string[] {
+    const b = this.world?.buildings.get(roomId)
+    if (!b) return []
+    const door = doorOf(b)
+    return allAgents.filter((a) => a.state.alive && !this.roomOf(a.state.position) &&
+      Math.hypot(a.state.position.x - door.ax, a.state.position.y - door.ay) <= this.witnessRadius).map((a) => a.state.id)
+  }
+
+  // The closed building someone is in, if they are in one.
+  private roomOf(position: { x: number; y: number }): string | null {
+    const b = this.world?.getBuildingAt(Math.round(position.x), Math.round(position.y))
+    return b && isClosedBuilding(b) ? b.id : null
+  }
+
+  // Who could see something done at this spot. Walls matter: indoors only those in the same building see it, and
+  // from indoors nobody sees what is done out of doors. Out of doors it is whoever is within sight of it.
+  public witnessesAt(position: { x: number; y: number }, allAgents: Agent[]): Agent[] {
+    const room = this.roomOf(position)
+    return allAgents.filter((agent) => {
+      if (!agent.state.alive) return false
+      const there = this.roomOf(agent.state.position)
+      if (room) return there === room
+      if (there) return false
+      return Math.hypot(agent.state.position.x - position.x, agent.state.position.y - position.y) <= this.witnessRadius
+    })
   }
 
   public handleAttack(
@@ -277,22 +348,31 @@ export class AgentInteraction {
     killer: Agent,
     allAgents: Agent[]
   ): void {
+    // Who saw it, before anything is said of it: a killing nobody could see is not known to be anyone's doing.
+    const seers = this.witnessesAt(deceased.state.position, allAgents)
+    const secret = seers.every((a) => a.state.id === deceased.state.id || a.state.id === killer.state.id)
     const event = this.eventBus.emit({
       type: 'death',
       agentId: deceased.state.id,
       actionType: ActionType.ATTACK,
       targetId: killer.state.id,
       outcome: 'death',
-      description: `${deceased.state.name} has died, killed by ${killer.state.name}`,
+      description: secret
+        ? `${deceased.state.name} has died, and nobody saw how`
+        : `${deceased.state.name} has died, killed by ${killer.state.name}`,
       causationIds: [],
-      worldStateDelta: { agentAlive: false },
+      worldStateDelta: { agentAlive: false, ...(secret ? { secret: true } : {}), ...(this.framed.has(deceased.state.id) ? { framedId: this.framed.get(deceased.state.id) } : {}) },
       observers: [],
     })
 
     deceased.addRecentMemory(event)
-    const witnessIds = this.notifyWitnesses(deceased.state.position, event.id, allAgents, 'death')
-    deceased.state.lastDeath = { witnessIds: witnessIds.filter((id) => id !== deceased.state.id) }
-    this.spreadGossip(deceased.state.id, killer.state.id, allAgents, deceased.state.position)
+    const witnessIds = this.tellWitnesses(seers, event.id, 'death')
+    const room = this.roomOf(deceased.state.position) ?? undefined
+    deceased.state.lastDeath = {
+      witnessIds: witnessIds.filter((id) => id !== deceased.state.id),
+      ...(room ? { room, nearby: this.nearDoor(room, allAgents).filter((id) => id !== deceased.state.id && id !== killer.state.id) } : {}),
+    }
+    if (!secret) this.spreadGossip(deceased.state.id, killer.state.id, allAgents, deceased.state.position)
   }
 
   private updateRelationships(
@@ -355,29 +435,26 @@ export class AgentInteraction {
     allAgents: Agent[],
     eventType: string
   ): string[] {
-    const witnessIds: string[] = []
-    for (const agent of allAgents) {
-      if (!agent.state.alive) continue
-      const dx = agent.state.position.x - position.x
-      const dy = agent.state.position.y - position.y
-      const dist = Math.sqrt(dx * dx + dy * dy)
+    return this.tellWitnesses(this.witnessesAt(position, allAgents), eventId, eventType)
+  }
 
-      if (dist <= this.witnessRadius) {
-        witnessIds.push(agent.state.id)
-        const event: SimulationEvent = {
-          id: `witness_${eventId}_${agent.state.id}`,
-          timestamp: Date.now(),
-          type: `witnessed_${eventType}`,
-          agentId: agent.state.id,
-          actionType: ActionType.IDLE,
-          outcome: 'observed',
-          description: `${agent.state.name} witnessed a ${eventType}`,
-          causationIds: [eventId],
-          worldStateDelta: {},
-          observers: [],
-        }
-        agent.addRecentMemory(event)
+  private tellWitnesses(seers: Agent[], eventId: string, eventType: string): string[] {
+    const witnessIds: string[] = []
+    for (const agent of seers) {
+      witnessIds.push(agent.state.id)
+      const event: SimulationEvent = {
+        id: `witness_${eventId}_${agent.state.id}`,
+        timestamp: Date.now(),
+        type: `witnessed_${eventType}`,
+        agentId: agent.state.id,
+        actionType: ActionType.IDLE,
+        outcome: 'observed',
+        description: `${agent.state.name} witnessed a ${eventType}`,
+        causationIds: [eventId],
+        worldStateDelta: {},
+        observers: [],
       }
+      agent.addRecentMemory(event)
     }
     return witnessIds
   }
@@ -394,11 +471,7 @@ export class AgentInteraction {
 
     const queue: Agent[] = allAgents
       .filter((a) => a.state.alive && a.state.id !== killerId)
-      .filter((a) => {
-        const dx = a.state.position.x - origin.x
-        const dy = a.state.position.y - origin.y
-        return Math.sqrt(dx * dx + dy * dy) <= this.witnessRadius
-      })
+      .filter((a) => this.witnessesAt(origin, [a]).length > 0)
 
     const informed = new Set<string>(queue.map((a) => a.state.id))
 
