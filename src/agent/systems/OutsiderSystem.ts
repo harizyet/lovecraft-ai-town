@@ -1,7 +1,7 @@
 import { chooseRuse, type Ruse } from '@/agent/systems/Deception'
 import { calledByInvestigator, describeFace, hasHeardOf, hearName, hearNamesIn, isInvestigatorAgent, nameForms, says, knowsNameOf, knowsTrade, recognise, recognises } from '@/agent/systems/Strangers'
 import { Agent } from '@/agent/Agent'
-import { ActionType, AgentAction, Building, BuildingType } from '@/types'
+import { ActionType, AgentAction, AgentState, Building, BuildingType } from '@/types'
 import { doorOf, isClosedBuilding } from '@/utils/AStarPathfinder'
 import { isCultist, isSteadfast, leadsCult } from '@/utils/Obsession'
 import { getMode } from '@/modes/GameMode'
@@ -16,8 +16,13 @@ export interface OutsiderState {
   // successor on the way (see entityInvestigatorTick)
   arrivals: number
   handledDead: string[]
-  dueSuccessor?: { dueMinute: number; predecessorId: string; predecessorName: string; generating?: boolean }
+  dueSuccessor?: { dueMinute: number; predecessorId: string; predecessorName: string; generating?: boolean; villager?: boolean; seeking?: Seeking }
+  deathsSeen?: string[] // villagers whose death has already had its roll
 }
+
+// What brought them: a death. `byCult` is what really happened, which they do not know; `linked` is set
+// once their own enquiries have led them to that cult.
+type Seeking = NonNullable<NonNullable<AgentState['outsider']>['seeking']>
 
 export interface InvestigatorStatus {
   name: string
@@ -48,6 +53,9 @@ export interface CaseFile {
 const DAY = 1440
 const STAY_DAYS = 3 // how long a first look lasts before, with nothing found, they leave
 const SUCCESSOR_ATTEMPTS = 3 // successors after the first investigator
+export const DEATH_ROLL = 1 / 3 // the chance a death brings someone who knew them
+const CULT_TALK = /\b(cults?|cultists?|sects?|coven|rituals?|sacrific\w*|summon\w*)\b/i
+const ESTABLISHED = 3 // villagers who must believe a story of a cult before it counts for anything
 const RELATIONS = ['a younger brother', 'an old friend', 'a partner on the force', 'a fiancée', 'a cousin', 'a former student']
 // the party that comes last: the kind of people who make up a table of Call of Cthulhu investigators
 const PARTY_ROLES = [
@@ -71,22 +79,92 @@ export function createOutsiderState(): OutsiderState {
 export class OutsiderSystem {
   constructor(private deps: SystemDeps, public readonly state: OutsiderState) {}
 
+  // Nobody is sent for. A death may bring someone who knew the dead, on a roll of the dice.
   maybeCreateInvestigatorOutsider(): void {
-    if (getMode() === 'entity') { this.entityInvestigatorTick(); return }
-    // in the simulator the first arrival keeps its old trigger, but a dead investigator still gets a successor
-    this.successorTick()
-    if (this.state.investigatorOutsiderSpawned) return
-    const deathIds = new Set(
-      this.deps.eventBus.getHistory()
-        .filter((event) => event.type === 'death' || event.outcome === 'death')
-        .map((event) => event.type === 'death' ? event.agentId : event.targetId)
-        .filter((agentId): agentId is string => Boolean(agentId))
-    )
-    for (const agent of this.deps.getAgents()) {
-      if (!agent.state.alive && !agent.state.exiled) deathIds.add(agent.state.id)
+    const now = this.deps.getAbsoluteMinute()
+    if (now === this.lastTickMinute) return
+    this.lastTickMinute = now
+    this.noteDeadInvestigators(now)
+    this.rollForDeaths(now)
+    const actives = this.deps.getAgents().filter((a) => a.state.alive && a.state.outsider?.kind === 'investigator')
+    if (actives.length) { for (const a of actives) this.reviewDeparture(a, now); return }
+    const due = this.state.dueSuccessor
+    if (due && !due.generating && now >= due.dueMinute) void this.spawnSuccessor(now)
+  }
+
+  private rollForDeaths(now: number): void {
+    const dead = this.deps.getAgents().filter((a) => !a.state.alive && !a.state.exiled && !a.state.demon && !a.state.outsider)
+    // a village loaded from before this: its old dead are long buried
+    if (!this.state.deathsSeen) { this.state.deathsSeen = now > DAY ? dead.map((a) => a.state.id) : [] }
+    for (const victim of dead) {
+      if (this.state.deathsSeen.includes(victim.state.id)) continue
+      this.state.deathsSeen.push(victim.state.id)
+      // one visitor at a time
+      if (this.state.dueSuccessor || this.deps.getAgents().some((a) => a.state.alive && a.state.outsider?.kind === 'investigator')) continue
+      const roll = Math.random()
+      console.info(`[Outsider] ${victim.state.name} died: rolled ${roll.toFixed(2)}, ${roll < DEATH_ROLL ? 'someone is coming' : 'nobody comes'}.`)
+      if (roll >= DEATH_ROLL) continue
+      this.state.dueSuccessor = {
+        dueMinute: now + DAY + Math.floor(Math.random() * DAY),
+        predecessorId: victim.state.id,
+        predecessorName: victim.state.name,
+        villager: true,
+        seeking: { deadId: victim.state.id, deadName: victim.state.name, byCult: this.cultBehind(victim) },
+      }
     }
-    if (this.deps.getAgents().length === 0 || deathIds.size < this.deps.getAgents().length * 0.5) return
-    this.createOutsider('investigator')
+  }
+
+  // Which cult, if any, is behind a death: its member struck the blow, the dead was one of its own, or the
+  // Entity it called did it.
+  private cultBehind(victim: Agent): string | undefined {
+    const blow = [...this.deps.eventBus.getHistory()].reverse()
+      .find((e) => e.type === 'death' && e.agentId === victim.state.id && e.targetId && e.targetId !== victim.state.id)
+    const killer = this.deps.getAgents().find((a) => a.state.id === blow?.targetId)
+    if (killer && isCosmicCult(killer.state.cult)) return killer.state.cult!.id
+    if (killer?.state.demon) return this.deps.getAgents().find((a) => isCosmicCult(a.state.cult))?.state.cult!.id
+    return isCosmicCult(victim.state.cult) ? victim.state.cult!.id : undefined
+  }
+
+  // To them it is an ordinary killing until something says otherwise: a rite seen with their own eyes, or
+  // talk of a cult that they have heard and that much of the village holds to (or an inquiry has borne out).
+  private weighTheThread(agent: Agent, p: NonNullable<Agent['state']['investigatorPatrol']>): void {
+    const seeking = agent.state.outsider?.seeking
+    if (!seeking || seeking.cultThread) return
+    const living = new Set(this.deps.getAgents().filter((a) => a.state.alive && !a.state.outsider).map((a) => a.state.id))
+    const talk = [...this.deps.rumours.values()].find((r) =>
+      CULT_TALK.test(r.text) && (p.evidence ?? []).some((e) => e.text.includes(r.text)) &&
+      (r.status === 'verified' || r.beliefs.filter((b) => b.stance === 'believer' && living.has(b.agentId)).length >= ESTABLISHED))
+    const rite = this.cultSites().find((b) => this.riteSeen(agent, b))
+    if (!talk && !rite) return
+    seeking.cultThread = true
+    this.note(agent, p, `${agent.state.name} can no longer treat the death of ${seeking.deadName} as an ordinary killing: ${rite ? `what they saw at ${rite.name} was no ordinary thing` : `too many here tell the same story: "${talk!.text}"`}.`)
+  }
+
+  private thinksOfCults(agent: Agent): boolean {
+    const seeking = agent.state.outsider?.seeking
+    return !seeking || Boolean(seeking.cultThread)
+  }
+
+  // Have their own enquiries led them to the cult that did it?
+  private followTheThread(agent: Agent, p: NonNullable<Agent['state']['investigatorPatrol']>): void {
+    const seeking = agent.state.outsider?.seeking
+    if (!seeking?.byCult || !seeking.cultThread || seeking.linked) return
+    const theirs = (id: string): boolean => this.deps.getAgents().find((a) => a.state.id === id)?.state.cult?.id === seeking.byCult
+    const convinced = (p.confirmedCultists ?? []).filter(theirs)
+    const site = (p.confirmedSites ?? []).some((id) => this.deps.world.buildings.get(id)?.cultId === seeking.byCult)
+    if (!convinced.length && !site) return
+    seeking.linked = true
+    this.note(agent, p, `${agent.state.name} is sure now that ${seeking.deadName} did not simply die: a circle meeting in secret is behind it, and they mean to have it out.`)
+    for (const id of convinced) {
+      const who = this.deps.getAgents().find((a) => a.state.id === id && a.state.alive)
+      if (who) this.expose(agent, who)
+    }
+  }
+
+  // Somebody who came over a death goes after a cult only once they have traced that death to it.
+  private afterTheCult(agent: Agent): boolean {
+    const seeking = agent.state.outsider?.seeking
+    return !seeking || Boolean(seeking.linked)
   }
 
   canPriestCallExaminer(priest: Agent): boolean {
@@ -101,12 +179,12 @@ export class OutsiderSystem {
 
   createOutsider(kind: 'investigator' | 'examiner', caller?: Agent, successor?: {
     name: string; gender: 'male' | 'female'; relation: string; backstory: string; predecessorName: string
-    role?: string; title?: string; quietStory?: boolean
+    role?: string; title?: string; quietStory?: boolean; seeking?: Seeking; civilian?: boolean
   }): Agent | undefined {
     if (!successor && (kind === 'investigator' ? this.state.investigatorOutsiderSpawned : this.state.examinerOutsiderSpawned)) return undefined
     const woman = successor ? successor.gender === 'female' : Math.random() < 0.4
     const baseName = successor
-      ? (successor.role ? `${successor.title ? `${successor.title === 'Mr.' && woman ? 'Miss' : successor.title} ` : ''}${successor.name}` : `Inspector ${successor.name}`)
+      ? (successor.role ? `${successor.title ? `${successor.title === 'Mr.' && woman ? 'Miss' : successor.title} ` : ''}${successor.name}` : successor.civilian ? successor.name : `Inspector ${successor.name}`)
       : kind === 'investigator'
         ? (woman ? 'Inspector Marian Vale' : 'Inspector Aldric Vale')
         : (woman ? 'Examiner Seraphine Grey' : 'Examiner Severin Grey')
@@ -126,7 +204,7 @@ export class OutsiderSystem {
       kind,
       enteredAtMinute: this.deps.getAbsoluteMinute(),
       calledByAgentId: caller?.state.id,
-      ...(successor ? { relation: successor.relation, predecessorName: successor.predecessorName, backstory: successor.backstory, role: successor.role } : {}),
+      ...(successor ? { relation: successor.relation, predecessorName: successor.predecessorName, backstory: successor.backstory, role: successor.role, seeking: successor.seeking } : {}),
     }
     if (kind === 'investigator') {
       this.state.arrivals++
@@ -281,6 +359,8 @@ export class OutsiderSystem {
     const lead = [...this.deps.rumours.values()]
       .reverse()
       .find((rumour) =>
+        // somebody here over a death does not chase every tale going until the trail leads further
+        (this.afterTheCult(agent) || rumour.text.includes(agent.state.outsider!.seeking!.deadName)) &&
         this.deps.isRumourUnresolved(rumour.id) &&
         this.deps.isAgentUndecidedAboutRumour(agent.state.id, rumour.id) &&
         this.deps.getInvestigationAuthority(agent, rumour) !== null
@@ -388,34 +468,11 @@ export class OutsiderSystem {
     }
   }
 
-  // ---- Cosmic Entity mode: the investigator's visit -------------------------------------------------
-  // One arrives once the village has plainly begun to go wrong; a suspicion bar shows how much of a case
-  // they have; with nothing found after a few days they leave, and if they die another may come later, a
-  // relative or friend written by the model, carrying the dead one's notes.
+  // ---- the visit --------------------------------------------------------------------------------------
+  // A suspicion bar shows how much of a case they have; with nothing found after a few days they leave, and
+  // if they die another comes later, a relative or friend written by the model, carrying the dead one's notes.
 
   private lastTickMinute = -1
-
-  private entityInvestigatorTick(): void {
-    const now = this.deps.getAbsoluteMinute()
-    if (now === this.lastTickMinute) return
-    this.lastTickMinute = now
-    const agents = this.deps.getAgents()
-    this.noteDeadInvestigators(now)
-    const actives = agents.filter((a) => a.state.alive && a.state.outsider?.kind === 'investigator')
-    if (actives.length) { for (const a of actives) this.reviewDeparture(a, now); return }
-    if (this.state.dueSuccessor) {
-      if (now >= this.state.dueSuccessor.dueMinute && !this.state.dueSuccessor.generating) void this.spawnSuccessor(now)
-      return
-    }
-    if (this.state.arrivals > 0) return // the first one came and went: no one else is sent
-    const day = this.deps.getCurrentDay()
-    if (day < 2) return
-    const dead = agents.filter((a) => !a.state.alive && !a.state.demon && !a.state.outsider && !a.state.exiled).length
-    const cultists = agents.filter((a) => a.state.alive && !a.state.outsider && isCultist(a.state)).length
-    if (dead >= 2 || cultists >= 3 || this.deps.getTownCorruptionLevel() >= 0.3) {
-      this.createOutsider('investigator') // marks the flag itself
-    }
-  }
 
   // A dead investigator sets a successor on the road (both modes).
   private noteDeadInvestigators(now: number): void {
@@ -428,19 +485,10 @@ export class OutsiderSystem {
           dueMinute: now + 2 * DAY + Math.floor(Math.random() * DAY),
           predecessorId: a.state.id,
           predecessorName: a.state.name,
+          seeking: a.state.outsider.seeking,
         }
       }
     }
-  }
-
-  // Simulator mode: only the successor half of the visit.
-  private successorTick(): void {
-    const now = this.deps.getAbsoluteMinute()
-    this.noteDeadInvestigators(now)
-    const due = this.state.dueSuccessor
-    if (!due || due.generating || now < due.dueMinute) return
-    if (this.deps.getAgents().some((a) => a.state.alive && a.state.outsider?.kind === 'investigator')) return
-    void this.spawnSuccessor(now)
   }
 
   private async spawnSuccessor(now: number): Promise<void> {
@@ -450,14 +498,14 @@ export class OutsiderSystem {
     if (ai?.isAvailable() && this.deps.isLLMRequestInFlight() && now < due.dueMinute + 720) return
     due.generating = true
     // the last to come is not one person but a party, as in a table of Call of Cthulhu players
-    const party = this.state.arrivals >= SUCCESSOR_ATTEMPTS
+    const party = !due.villager && this.state.arrivals >= SUCCESSOR_ATTEMPTS
     const roles = party ? PARTY_ROLES.slice().sort(() => Math.random() - 0.5).slice(0, 3 + Math.round(Math.random())) : [undefined]
     const used = new Set<string>()
     const members: NonNullable<Parameters<OutsiderSystem['createOutsider']>[2]>[] = []
     for (const role of roles) {
       const profile = await this.makeSuccessorProfile(due, role, roles.length, used)
       used.add(profile.name)
-      members.push({ ...profile, role: role?.name, title: role?.title, predecessorName: due.predecessorName, quietStory: party })
+      members.push({ ...profile, seeking: due.seeking, civilian: due.villager, role: role?.name, title: role?.title, predecessorName: due.predecessorName, quietStory: party })
     }
     this.state.dueSuccessor = undefined
     const made = members.map((m) => this.createOutsider('investigator', undefined, m)).filter((x): x is Agent => Boolean(x))
@@ -490,7 +538,7 @@ export class OutsiderSystem {
           'narrative',
           'investigator successor',
           () => ai.generateInvestigatorSuccessor(
-            `The dead investigator was ${due.predecessorName}. They died in the village on day ${this.deps.getCurrentDay()}, and the newcomer knows no more of how than the village's own newspaper says.${who}`
+            `The dead ${due.villager ? 'villager' : 'investigator'} was ${due.predecessorName}. They died in the village, word reached the newcomer by day ${this.deps.getCurrentDay()}, and they know no more of how than the village's own newspaper says.${who}`
           ),
           2
         )
@@ -543,7 +591,7 @@ export class OutsiderSystem {
       this.deps.recordInvestigatorEffect('casesClosed', 1)
     } else {
       if (now < p.deadline) return
-      if (p.suspicionLevel >= 35 || this.entityAbroad()) { p.deadline = now + DAY; return }
+      if ((p.suspicionLevel >= 35 && this.afterTheCult(agent)) || this.entityAbroad()) { p.deadline = now + DAY; return }
     }
     p.leaving = true
     p.burnTargetId = undefined
@@ -679,9 +727,11 @@ export class OutsiderSystem {
     if (now - (p.lastCultCheck ?? -99) >= 3) {
       p.lastCultCheck = now
       this.watchCults(agent, p, now)
+      this.weighTheThread(agent, p)
+      this.followTheThread(agent, p)
       p.suspicionLevel = this.suspicionOf(agent, p)
       this.driveHunters(agent, p)
-      if (!p.burnTargetId) this.considerBurning(agent, p)
+      if (!p.burnTargetId && this.afterTheCult(agent)) this.considerBurning(agent, p)
     }
     if (this.carryOutBurning(agent, p)) return true
     return this.casework(agent, p)
@@ -700,7 +750,7 @@ export class OutsiderSystem {
       if (d <= Math.max(site.size.x, site.size.y) / 2 + 5) p.siteWatch![site.id] = watched + 3
       else if (watched > 0) p.siteWatch![site.id] = watched - 1
       // standing about outside a building proves nothing: it is confirmed only if someone has pointed them at it
-      if ((p.siteWatch![site.id] ?? 0) >= 9 && (p.suspectedSites ?? []).includes(site.id) && !p.confirmedSites!.includes(site.id)) {
+      if ((p.siteWatch![site.id] ?? 0) >= 9 && (p.suspectedSites ?? []).includes(site.id) && !p.confirmedSites!.includes(site.id) && this.thinksOfCults(agent)) {
         p.confirmedSites!.push(site.id)
         const ev = this.deps.eventBus.emit({
           type: 'investigator_suspicion', agentId: agent.state.id, actionType: ActionType.INVESTIGATE, outcome: 'site_confirmed',
@@ -790,6 +840,8 @@ export class OutsiderSystem {
     const pred = agent.state.outsider?.predecessorName
     const intro = knowsNameOf(target, agent) ? '' : `I'm ${agent.state.name}. `
     if (recognises(agent, target) && (p.suspicion?.[target.state.id] ?? 0) >= 40) return `${intro}I'm told you're a name in the Gazette. I'd like to hear in your own words what happened. What do you know of the deaths in the village?`
+    const seeking = agent.state.outsider?.seeking
+    if (seeking) return `${intro}I knew ${seeking.deadName}. I've come to find out how they died. What can you tell me?`
     if (pred) return `${intro}I'm looking into what became of ${pred}, who came here before me. Did you speak with them, or notice anything strange since?`
     return `${intro}I've come about the deaths in this village. Might I have your name, and ask whether you've noticed anything strange lately?`
   }
@@ -893,6 +945,10 @@ export class OutsiderSystem {
           `What the Gazette has printed (true): ${gazette.length ? gazette.join('; ') : 'nothing that names anyone'}.`,
           `What has reached you (source in brackets; only the Gazette is certain): ${(p.evidence ?? []).slice(-12).map((e) => `[${e.source}${e.from ? ` from ${e.from}` : ''}] ${e.text}`).join(' | ') || 'nothing yet'}.`,
           `Whom you suspect now (0-100): ${Object.entries(p.suspicion ?? {}).filter(([, v]) => v >= 10).map(([id, v]) => `${(people.some((a) => a.state.id === id) ? called(people.find((a) => a.state.id === id)!) : 'someone gone')} ${Math.round(v)}${p.confirmedCultists?.includes(id) ? ' (you are convinced)' : ''}`).join(', ') || 'no one'}.`,
+          ...(!this.thinksOfCults(agent) ? ['So far as you know this is an ordinary killing: look for a quarrel, money, land, jealousy or grief. You have no reason to suppose any cult, sect, rite or secret meeting, so do not; name no place unless the crime itself touches it.'] : []),
+          ...(agent.state.outsider?.seeking ? [agent.state.outsider.seeking.linked
+            ? `You have traced the death of ${agent.state.outsider.seeking.deadName} to a circle that meets in secret. Find out who belongs to it and where.`
+            : `You are here for one thing: to learn how ${agent.state.outsider.seeking.deadName} died and who is to blame. Ask about that, and follow only where it leads.`] : []),
           ...(frayed ? ['You have barely slept and your nerves are going. Coincidences look like design, and you are no longer sure of your own companions.'] : []),
           `Your notebook so far: ${(p.notebook ?? []).slice(-4).map((n) => n.text).join(' | ') || 'empty'}.`,
           `The people here (refer to them exactly as written; you learn a name or trade only when it is told to you): ${people.map(seen).join(', ')}.`,
@@ -1011,7 +1067,8 @@ export class OutsiderSystem {
       p.confirmedCultists.push(id)
       this.deps.recordInvestigatorEffect('convictions', 1)
       this.note(agent, p, `${agent.state.name} is now convinced ${calledByInvestigator(agent, who, this.deps.getAgents())} is involved: ${reason}`, id)
-      this.expose(agent, who)
+      if (this.afterTheCult(agent)) this.expose(agent, who)
+      else this.followTheThread(agent, p)
     } else if (level < 30 && convinced) {
       p.confirmedCultists = p.confirmedCultists.filter((x) => x !== id)
       this.deps.recordInvestigatorEffect('revisions', 1)

@@ -1499,7 +1499,7 @@ Your name is ${agentName}.`,
         messages: [
           {
             role: 'system',
-            content: `You are the chronicler of a small 1920s New England hill village in the shadow of something old and wrong. A county investigator has died there, and someone who knew them is coming to find out why. Return ONLY valid JSON: {"name":"the newcomer's full name, with no title","gender":"male or female","relation":"what they were to the dead investigator, in two to five words (a younger brother, an old friend, a partner on the force, a fiancée, a cousin...)","backstory":"two sentences: who they are and why they have come, grounded and period-appropriate"}. Use the dead investigator's name exactly as given; invent only this one new person.`,
+            content: `You are the chronicler of a small 1920s New England hill village in the shadow of something old and wrong. Someone has died there, and a relative or friend from outside is coming to find out why. Return ONLY valid JSON: {"name":"the newcomer's full name, with no title","gender":"male or female","relation":"what they were to the dead person, in two to five words (a younger brother, an old friend, a partner on the force, a fiancée, a cousin...)","backstory":"two sentences: who they are and why they have come, grounded and period-appropriate"}. Use the dead person's name exactly as given; invent only this one new person.`,
           },
           { role: 'user', content: prompt },
         ],
