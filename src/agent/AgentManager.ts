@@ -527,7 +527,7 @@ export class AgentManager {
       cultShrineCommandIssued: Array.from(this.cultSystem.state.cultShrineCommandIssued),
       investigatorOutsiderSpawned: this.outsiderSystem.state.investigatorOutsiderSpawned,
       examinerOutsiderSpawned: this.outsiderSystem.state.examinerOutsiderSpawned,
-      outsiderExtra: { arrivals: this.outsiderSystem.state.arrivals, handledDead: this.outsiderSystem.state.handledDead, dueSuccessor: this.outsiderSystem.state.dueSuccessor },
+      outsiderExtra: { arrivals: this.outsiderSystem.state.arrivals, handledDead: this.outsiderSystem.state.handledDead, dueSuccessor: this.outsiderSystem.state.dueSuccessor, deathsSeen: this.outsiderSystem.state.deathsSeen },
       demonSummonCredits: this.religionSystem.state.demonSummonCredits,
       demonSummonSites: this.religionSystem.state.demonSummonSites,
       summonRitual: this.religionSystem.state.summonRitual,
@@ -758,6 +758,7 @@ export class AgentManager {
       this.agents.some((agent) => agent.state.outsider?.kind === 'examiner')
     this.outsiderSystem.state.arrivals = snapshot.outsiderExtra?.arrivals ?? this.agents.filter((a) => a.state.outsider?.kind === 'investigator').length
     this.outsiderSystem.state.handledDead = snapshot.outsiderExtra?.handledDead ?? []
+    this.outsiderSystem.state.deathsSeen = snapshot.outsiderExtra?.deathsSeen
     this.outsiderSystem.state.dueSuccessor = snapshot.outsiderExtra?.dueSuccessor ? { ...snapshot.outsiderExtra.dueSuccessor, generating: false } : undefined
     this.religionSystem.state.demonSummonCredits = snapshot.demonSummonCredits ?? 0
     this.religionSystem.state.demonSummonSites = snapshot.demonSummonSites ?? []

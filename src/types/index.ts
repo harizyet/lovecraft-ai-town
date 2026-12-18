@@ -830,6 +830,9 @@ export interface AgentState {
     predecessorName?: string
     backstory?: string
     role?: string // in the final party: the Antiquarian, the Doctor of Medicine...
+    // the death that brought them: murder until evidence or talk says cult (cultThread). byCult is what really
+    // happened; linked once they have traced it there
+    seeking?: { deadId: string; deadName: string; byCult?: string; cultThread?: boolean; linked?: boolean }
   }
   demon?: {
     createdAtMinute: number
