@@ -45,7 +45,22 @@ export interface Tally {
 
 export interface Lock { t: number; seconds: number; waiting: number; broken: boolean }
 
-export interface Bucket { t: number; calls: number; failed: number; fallbacks: number; ms: number; locks: number }
+// model time (ms) per category in this stretch, to see what the model is busy with as the village grows
+export interface Bucket { t: number; calls: number; failed: number; fallbacks: number; ms: number; locks: number; cat?: Record<string, number> }
+
+// What each query is for, so the load on the model can be read by purpose and not only by method name.
+export const CATEGORIES = ['Villager decisions', 'Planning', 'Conversation', 'Narrative', 'Judgement and politics', 'Belief and cult', 'Investigation'] as const
+export type Category = (typeof CATEGORIES)[number]
+export const CATEGORY_OF: Record<string, Category> = {
+  decide: 'Villager decisions', respondToDeity: 'Villager decisions', concludeObsession: 'Villager decisions',
+  planDay: 'Planning',
+  generateConversation: 'Conversation',
+  writeArticle: 'Narrative', directIllustration: 'Narrative', narrateKeyMoment: 'Narrative', generateNarrativeText: 'Narrative', generatePoliticalEventText: 'Narrative', generateDailyPropheticClaim: 'Narrative',
+  voteOnCourt: 'Judgement and politics', defendAtCourt: 'Judgement and politics', commentOnCourtOutcome: 'Judgement and politics', voteOnPolicy: 'Judgement and politics',
+  formBelief: 'Belief and cult', classifyForbiddenKnowledge: 'Belief and cult', generateCultName: 'Belief and cult', generateCultScheme: 'Belief and cult', interpretDivineRevelation: 'Belief and cult', interpretExistentialReaction: 'Belief and cult',
+  generateInvestigatorSuccessor: 'Investigation', generateInvestigatorCaseNote: 'Investigation',
+}
+export const categoryOf = (kind: string): Category => CATEGORY_OF[kind.split(' · ')[0]] ?? 'Villager decisions'
 
 export const VILLAGE = 'The village'
 export const FAILURES: CallOutcome[] = ['timeout', 'network', 'http', 'unreadable', 'rejected', 'error', 'abandoned']
@@ -67,6 +82,7 @@ export const emptyTally = (): Tally => ({
 export interface PendingCall {
   agent: string
   kind: string
+  label?: string // what a decision was for (its trigger), so the by-kind table can tell them apart
   started: number
   sent: boolean
   status: number
@@ -93,6 +109,7 @@ export class LlmLog {
   calls: Call[] = []
   agents: Record<string, Tally> = {}
   kinds: Record<string, Tally> = {}
+  categories: Record<string, Tally> = {}
   answers: Record<string, Record<string, number>> = { action: {}, emotion: {}, choice: {} }
   issues: Record<string, number> = {}
   fallbackKinds: Record<string, number> = {}
@@ -137,7 +154,8 @@ export class LlmLog {
     this.calls.push(call)
     if (this.calls.length > MAX_CALLS) this.calls.shift()
     for (const issue of issues) this.issues[issue] = (this.issues[issue] ?? 0) + 1
-    for (const tally of [this.of(this.agents, pending.agent), this.of(this.kinds, pending.kind)]) {
+    const category = categoryOf(pending.kind)
+    for (const tally of [this.of(this.agents, pending.agent), this.of(this.kinds, pending.label ?? pending.kind), this.of(this.categories, category)]) {
       tally.calls++
       tally[outcome]++
       if (outcome === 'ok' && issues.length) tally.flawed++
@@ -151,6 +169,8 @@ export class LlmLog {
     const bucket = this.bucket()
     bucket.calls++
     bucket.ms += ms
+    bucket.cat = bucket.cat ?? {}
+    bucket.cat[category] = (bucket.cat[category] ?? 0) + ms
     if (outcome !== 'ok') bucket.failed++
   }
 
@@ -309,7 +329,10 @@ export class LlmLog {
       const t = Math.floor(b.t / this.bucketMinutes) * this.bucketMinutes
       const into = merged[merged.length - 1]
       if (into?.t !== t) merged.push({ ...b, t })
-      else for (const key of ['calls', 'failed', 'fallbacks', 'ms', 'locks'] as const) into[key] += b[key]
+      else {
+        for (const key of ['calls', 'failed', 'fallbacks', 'ms', 'locks'] as const) into[key] += b[key]
+        for (const [c, v] of Object.entries(b.cat ?? {})) { into.cat = into.cat ?? {}; into.cat[c] = (into.cat[c] ?? 0) + v }
+      }
     }
     this.buckets = merged
   }
@@ -318,7 +341,7 @@ export class LlmLog {
   export(): Record<string, unknown> {
     return {
       calls: this.calls.slice(-SAVED_CALLS).map((c) => ({ ...c, prompt: '' })),
-      agents: this.agents, kinds: this.kinds, answers: this.answers, issues: this.issues, fallbackKinds: this.fallbackKinds,
+      agents: this.agents, kinds: this.kinds, categories: this.categories, answers: this.answers, issues: this.issues, fallbackKinds: this.fallbackKinds,
       locks: this.locks, lockCount: this.lockCount, nearLockCount: this.nearLockCount, lockSeconds: this.lockSeconds,
       buckets: this.buckets, bucketMinutes: this.bucketMinutes, nextId: this.nextId,
     }
@@ -328,6 +351,7 @@ export class LlmLog {
     this.calls = saved?.calls ?? []
     this.agents = saved?.agents ?? {}
     this.kinds = saved?.kinds ?? {}
+    this.categories = saved?.categories ?? {}
     this.answers = saved?.answers ?? { action: {}, emotion: {}, choice: {} }
     this.issues = saved?.issues ?? {}
     this.fallbackKinds = saved?.fallbackKinds ?? {}

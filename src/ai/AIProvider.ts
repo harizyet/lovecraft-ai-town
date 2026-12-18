@@ -270,7 +270,7 @@ export interface ExistentialReactionResult {
 }
 
 export interface AIProvider {
-  decide(agentName: string, prompt: string): Promise<AgentAction>
+  decide(agentName: string, prompt: string, why?: string): Promise<AgentAction>
   planDay(agentName: string, prompt: string): Promise<ScheduleBlock[]>
   generateConversation(agentAName: string, agentBName: string, prompt: string): Promise<ConversationTurn[]>
   voteOnCourt(agentName: string, prompt: string): Promise<Omit<CourtVote, 'agentId'>>
@@ -365,6 +365,7 @@ export class LMStudioProvider implements AIProvider {
       const original = methods[kind].bind(this)
       methods[kind] = (...args) => {
         const call = llmLog.begin(kind, VILLAGE_QUERIES.includes(kind) ? VILLAGE : String(args[0]))
+        if (kind === 'decide' && typeof args[2] === 'string' && args[2]) call.label = `decide · ${args[2]}`
         this.asking = call
         let answer: Promise<unknown>
         try {
@@ -556,7 +557,8 @@ export class LMStudioProvider implements AIProvider {
     }
   }
 
-  public async decide(agentName: string, prompt: string): Promise<AgentAction> {
+  // `why` is only for the call log: what the decision was triggered by
+  public async decide(agentName: string, prompt: string, _why?: string): Promise<AgentAction> {
     if (!this.available) {
       throw new Error('LLM not available')
     }
