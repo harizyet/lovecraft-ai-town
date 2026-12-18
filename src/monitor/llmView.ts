@@ -1,7 +1,7 @@
 // The monitor's "Model calls" tab: how the model is serving the village, villager by villager.
 
 import { bars, esc, legend, lineChart, when } from './charts'
-import { FAILURES, llmLog, type LlmLog, type Tally } from './llmLog'
+import { CATEGORIES, FAILURES, categoryOf, llmLog, type LlmLog, type Tally } from './llmLog'
 
 export interface LlmSelection { agent: string | null; problems: boolean; call: number | null }
 
@@ -59,8 +59,21 @@ export function llmView(pick: LlmSelection, log: LlmLog = llmLog): string {
       return `<tr data-caller="${esc(name)}" class="${pick.agent === name ? 'on' : ''}"><td>${esc(name)}</td><td>${t.calls}</td><td>${failed(t)}</td><td>${t.timeout + t.abandoned}</td><td>${t.flawed}</td><td>${t.retries}</td><td>${t.gaveUp}</td><td>${t.fallbacks}</td><td>${t.discarded}</td><td>${secs(percentile(t.recent, 50))}</td><td>${secs(percentile(t.recent, 95))}</td><td>${secs(t.maxMs)}</td><td>${t.waits ? `${secs(t.waitMs / t.waits)} / ${secs(t.maxWaitMs)}` : '–'}</td></tr>`
     }).join('')}</table></div></section>`
 
-  const kinds = `<section class="wide"><h4>By kind of query</h4><div class="scroll"><table><tr><th>Query</th><th>Calls</th><th>Succeeded</th><th>Never answered</th><th>No connection / server</th><th>Unreadable / rejected</th><th>Flawed</th><th>Median</th><th>95th</th><th>Prompt tokens (avg)</th><th>Reply tokens (avg)</th></tr>${Object.entries(log.kinds).sort((a, b) => b[1].calls - a[1].calls).map(([kind, t]) =>
-    `<tr><td>${KIND_NAMES[kind] ?? esc(kind)}</td><td>${t.calls}</td><td>${t.ok}</td><td>${t.timeout + t.abandoned}</td><td>${t.network + t.http}</td><td>${t.unreadable + t.rejected}</td><td>${t.flawed}</td><td>${secs(percentile(t.recent, 50))}</td><td>${secs(percentile(t.recent, 95))}</td><td>${t.calls ? Math.round(t.promptTokens / t.calls) : 0}</td><td>${t.calls ? Math.round(t.replyTokens / t.calls) : 0}</td></tr>`).join('')}</table></div></section>`
+  const totalMs = Object.values(log.categories).reduce((n, t) => n + t.totalMs, 0)
+  const cats = CATEGORIES.filter((c) => log.categories[c])
+  // three series colours exist: the three that matter most get them, the rest share one grey
+  const lines: [string, string][] = [['Villager decisions', 'var(--s1)'], ['Narrative', 'var(--s2)'], ['Conversation', 'var(--s3)']]
+  const rest = (b: { cat?: Record<string, number> }): number => Object.entries(b.cat ?? {}).filter(([c]) => !lines.some(([n]) => n === c)).reduce((n, [, v]) => n + v, 0)
+  const purpose = `<section class="wide"><h4>By purpose: what the model is busy with</h4>
+    <p class="note">Villager decisions are what the villagers do next; planning is their day; narrative is the gazette, chronicle and event text; judgement is courts and votes. Share is of the model's total time spent answering.</p>
+    ${cats.length ? `<h4 style="margin-top:10px;">Share of model time</h4>${bars([...cats].sort((a, b) => log.categories[b].totalMs - log.categories[a].totalMs).map((c) => ({ label: c, value: totalMs ? (log.categories[c].totalMs / totalMs) * 100 : 0, tip: `${c}: ${Math.round(totalMs ? (log.categories[c].totalMs / totalMs) * 100 : 0)}% of model time, ${log.categories[c].calls} calls, ${secs(log.categories[c].totalMs)}` })), 100)}
+    <div class="scroll"><table><tr><th>Purpose</th><th>Calls</th><th>Model time</th><th>Share</th><th>Average</th><th>Median</th><th>95th</th><th>Slowest</th><th>Prompt tokens (avg)</th><th>Reply tokens (avg)</th><th>Failed</th></tr>${[...cats].sort((a, b) => log.categories[b].totalMs - log.categories[a].totalMs).map((c) => {
+      const t = log.categories[c]
+      return `<tr><td>${c}</td><td>${t.calls}</td><td>${secs(t.totalMs)}</td><td>${totalMs ? Math.round((t.totalMs / totalMs) * 100) : 0}%</td><td>${secs(t.calls ? t.totalMs / t.calls : 0)}</td><td>${secs(percentile(t.recent, 50))}</td><td>${secs(percentile(t.recent, 95))}</td><td>${secs(t.maxMs)}</td><td>${t.calls ? Math.round(t.promptTokens / t.calls) : 0}</td><td>${t.calls ? Math.round(t.replyTokens / t.calls) : 0}</td><td>${failed(t)}</td></tr>`
+    }).join('')}</table></div>` : '<p class="note">Nothing yet.</p>'}</section>
+    <section class="wide"><h4>Model time by purpose, seconds per period</h4>${legend([...lines, ['Everything else', 'var(--other)']])}${lineChart(times, [...lines.map(([name, color]) => ({ name, color, values: log.buckets.map((b) => Math.round((b.cat?.[name] ?? 0) / 1000)) })), { name: 'Everything else', color: 'var(--other)', values: log.buckets.map((b) => Math.round(rest(b) / 1000)) }])}</section>`
+  const kinds = `<section class="wide"><h4>By kind of query</h4><div class="scroll"><table><tr><th>Query</th><th>Purpose</th><th>Calls</th><th>Model time</th><th>Share</th><th>Succeeded</th><th>Never answered</th><th>No connection / server</th><th>Unreadable / rejected</th><th>Flawed</th><th>Median</th><th>95th</th><th>Prompt tokens (avg)</th><th>Reply tokens (avg)</th></tr>${Object.entries(log.kinds).sort((a, b) => b[1].calls - a[1].calls).map(([kind, t]) =>
+    `<tr><td>${KIND_NAMES[kind] ?? esc(kind)}</td><td>${categoryOf(kind)}</td><td>${t.calls}</td><td>${secs(t.totalMs)}</td><td>${totalMs ? Math.round((t.totalMs / totalMs) * 100) : 0}%</td><td>${t.ok}</td><td>${t.timeout + t.abandoned}</td><td>${t.network + t.http}</td><td>${t.unreadable + t.rejected}</td><td>${t.flawed}</td><td>${secs(percentile(t.recent, 50))}</td><td>${secs(percentile(t.recent, 95))}</td><td>${t.calls ? Math.round(t.promptTokens / t.calls) : 0}</td><td>${t.calls ? Math.round(t.replyTokens / t.calls) : 0}</td></tr>`).join('')}</table></div></section>`
 
   const counted = (title: string, counts: Record<string, number>, empty: string): string => {
     const rows = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value }))
@@ -77,7 +90,7 @@ export function llmView(pick: LlmSelection, log: LlmLog = llmLog): string {
     ${shown.length ? `<div class="scroll list"><table><tr><th>When</th><th>Villager</th><th>Query</th><th>Took</th><th>Result</th></tr>${shown.map((c) =>
       `<tr data-call="${c.id}" class="${pick.call === c.id ? 'on' : ''}"><td>${when(c.t)}</td><td>${esc(c.agent)}</td><td>${KIND_NAMES[c.kind] ?? esc(c.kind)}</td><td>${secs(c.ms)}</td><td>${c.outcome === 'ok' ? '' : '⚠ '}${OUTCOME_NAMES[c.outcome]}${c.issues.length ? ` · ${esc(c.issues.join(', '))}` : ''}</td></tr>`).join('')}</table></div>` : '<p class="note">Nothing to show.</p>'}</section>`
 
-  return tiles + charts + waitingNow + locks + agents + kinds
+  return tiles + charts + purpose + waitingNow + locks + agents + kinds
     + counted('Actions chosen', log.answers.action ?? {}, 'No decisions yet.') + counted('Moods answered', log.answers.emotion ?? {}, 'No decisions yet.')
     + counted('Votes cast', log.answers.choice ?? {}, 'No votes yet.') + counted('What was wrong with replies', log.issues, 'Nothing so far.')
     + counted('When the game did without the model', log.fallbackKinds, 'Never so far.') + recent
