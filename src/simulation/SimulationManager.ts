@@ -178,7 +178,8 @@ export class SimulationManager {
     if (getMode() === 'entity') this.entityHud = new EntityHud()
     // the Casebook is in both modes; an Entity's stays shut until an investigator's coming has been reported
     this.casebook = new CasebookView(() => this.agentManager?.getCasebook() ?? [], getMode() === 'entity')
-    if (getMode() !== 'entity') new MonitorPanel({ agents: () => this.getAgentsArray(), history: () => this.history, minute: () => this.gameMinute(), stories: () => this.agentManager?.getStoryMoments() ?? [] })
+    // in every mode: the Entity's player reaches it from Options > Troubleshooting, for debugging
+    new MonitorPanel({ agents: () => this.getAgentsArray(), history: () => this.history, minute: () => this.gameMinute(), stories: () => this.agentManager?.getStoryMoments() ?? [] })
     llmLog.minute = () => this.gameMinute()
     sanityLog.minute = () => this.gameMinute()
     this.eventBus.on('*', (event) => this.history.timeline.note(event, this.gameMinute(), {

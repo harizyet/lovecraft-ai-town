@@ -82,6 +82,7 @@ export class OptionsPanel {
       <h4 style="margin:18px 0 10px;font-size:15px;">Troubleshooting</h4>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button id="options-main-menu" title="Go back to the start menu. The village is kept; choose Continue to resume it." style="padding:5px 14px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#3c4a58;color:#fff;">Main menu</button>
+        <button id="options-monitor" title="Open the village monitor: charts, timeline, rumours, model calls and sanity, for debugging" style="padding:5px 14px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#3c4a58;color:#fff;">Monitor</button>
         <button id="options-unstick" title="Break a stuck queue: cancel waiting requests and have waiting villagers carry on by habit" style="padding:5px 14px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#6b4a1d;color:#fff;">Unstick</button>
         <button id="options-refresh-agents" title="Reset every villager's schedule, location and pending model requests" style="padding:5px 14px;cursor:pointer;border:1px solid #8a6f36;border-radius:3px;background:#3c4a58;color:#fff;">Refresh Agents</button>
         <button id="options-reset-village" title="Clear the saved world, agents, rumours and events and start again" style="padding:5px 14px;cursor:pointer;border:1px solid #8a2a2a;border-radius:3px;background:#8c1c1c;color:#fff;">Reset Village State</button>
@@ -117,6 +118,7 @@ export class OptionsPanel {
     for (const mode of ['save', 'load'] as const) {
       this.card.querySelector(`#options-${mode}`)?.addEventListener('click', () => { this.close(); window.dispatchEvent(new CustomEvent('open-saves', { detail: { mode } })) })
     }
+    this.card.querySelector('#options-monitor')?.addEventListener('click', () => { this.close(); window.dispatchEvent(new CustomEvent('open-monitor')) })
     this.card.querySelector('#options-unstick')?.addEventListener('click', () => {
       status.textContent = ''
       window.dispatchEvent(new CustomEvent('debug-unstick'))
