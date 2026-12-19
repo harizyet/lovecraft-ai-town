@@ -456,6 +456,7 @@ export interface VoiceObsession {
   firstHeardMinute: number
   lastHeardMinute: number
   words: string
+  heardAt?: number[] // game minutes of the last hearings (the latest dozen)
   timesHeard: number
   longing: number // 0..100, grows with each silence
   conviction: string // what they believe will bring the voice back, in the model's own words

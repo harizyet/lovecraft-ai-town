@@ -469,7 +469,7 @@ export class Agent {
     }
   }
 
-  public takeDamage(amount: number, attackerId: string): boolean {
+  public takeDamage(amount: number, attackerId: string, silent = false): boolean {
     if (!this.state.alive) return false
     if (this.state.demon) {
       // Lovecraftian lore: a bound demon cannot be slain by mortal combat, no matter who strikes it.
@@ -499,6 +499,8 @@ export class Agent {
         worldStateDelta: { agentHealth: 0, agentAlive: false },
         observers: [],
       }
+      // a killing by one villager of another is reported in full by AgentInteraction, with who saw it
+      if (silent) return true
       const eventId = this.simManager.logEvent(deathEvent)
       this.addRecentMemory({ ...deathEvent, id: eventId, timestamp: this.simManager.getSimTime() })
 

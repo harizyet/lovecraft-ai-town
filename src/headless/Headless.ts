@@ -17,7 +17,7 @@ export interface HeadlessOptions {
   mode: GameMode
   days: number
   maxMinutes: number // real time
-  whispers: string[] // "DAY|WHO|TEXT" or "DAY|WHO|TEXT|VOICE": WHO is priest, leader (whoever leads a cult now), random or a job; VOICE names who is speaking (a god's name makes it a divine whisper, without one it is gossip); a bare text goes out on the next free morning
+  whispers: string[] // "DAY|WHO|TEXT" or "DAY|WHO|TEXT|VOICE[|HOUR]" (HOUR defaults to 8): WHO is priest, leader (whoever leads a cult now), random or a job; VOICE names who is speaking (a god's name makes it a divine whisper, without one it is gossip); a bare text goes out on the next free morning
   investigatorDay: number // 0: only if the village's own troubles bring one
   entityPlayer: boolean // Entity mode: stand in for the player
   log: (line: string) => void
@@ -185,8 +185,8 @@ export async function runHeadless(options: HeadlessOptions): Promise<void> {
 
     if (dayNight.hour >= 8) {
       for (let i = 0; i < whispers.length; i++) {
-        const [day, who, text, voice] = whispers[i].split('|')
-        if (Number(day) !== dayNight.day) continue
+        const [day, who, text, voice, hour] = whispers[i].split('|')
+        if (Number(day) !== dayNight.day || dayNight.hour < Number(hour || 8)) continue
         whisper(text, who, voice || undefined)
         whispers.splice(i--, 1)
       }

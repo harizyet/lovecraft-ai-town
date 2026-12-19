@@ -34,6 +34,11 @@ const WITHDRAWAL_GRACE = 12 * 60
 const WITHDRAWAL_LOSS = 2
 const WITHDRAWAL_EVERY_HOURS = 5
 const WITHDRAWAL_FLOOR = 20
+// relief comes only after real silence (and not after a day of being spoken to over and over); a voice that returns within the day is not a relief but a weight:
+// from the third hearing in a day each one costs three sanity more than the last. A leader bears about a third of it.
+const RELIEF_AFTER = 12 * 60
+const OVERLOAD_LOSS = 3
+const LEADER_RESILIENCE = 0.35
 // a life is given only after this long without the voice. How it is done depends on the mind: a sound one plans it and
 // keeps it secret, a fraying one cannot wait and does it where it stands.
 const SACRIFICE_AFTER = 3 * 24 * 60
@@ -53,21 +58,29 @@ export class ObsessionSystem {
     if (!agent.state.alive || !said) return
     const now = this.deps.getAbsoluteMinute()
     const o = agent.state.voiceObsession
+    const recent = (o?.heardAt ?? []).filter((t) => now - t < 24 * 60)
     if (o && o.timesHeard > 0) {
-      // heard before: the voice is a relief, and the sanity the silence took comes back in part
-      sanityLog.set(agent.state, Math.round(Math.min(100, agent.state.sanity + 20 + Math.random() * 15)), 'voice', `${deityName} spoke again, and the ache eased`)
+      if (now - o.lastHeardMinute >= RELIEF_AFTER && recent.length < 3) {
+        // after a long silence the voice is a relief, and the sanity the silence took comes back in part
+        sanityLog.set(agent.state, Math.round(Math.min(100, agent.state.sanity + 20 + Math.random() * 15)), 'voice', `${deityName} spoke again, and the ache eased`)
+      } else if (recent.length >= 2) {
+        // a voice that does not stop is a mind coming apart. A leader takes it as being chosen, and bears much more of it.
+        const raw = OVERLOAD_LOSS * (recent.length - 1)
+        const loss = leadsCult(agent.state) ? Math.max(1, Math.round(raw * LEADER_RESILIENCE)) : raw
+        sanityLog.set(agent.state, Math.max(0, Math.round(agent.state.sanity - loss)), 'voice', leadsCult(agent.state) ? `${deityName} will not be quiet, and they take it for a sign` : `${deityName} will not be quiet`)
+      }
     } else {
       this.unsettle(agent, 8 + Math.random() * 8, `Heard ${deityName} speak`)
     }
     if (!o) {
-      agent.state.voiceObsession = { deityName, firstHeardMinute: now, lastHeardMinute: now, words: said, timesHeard: 1, longing: 0, conviction: '', deeds: [], history: [], reflectAfterMinute: now + 20 }
+      agent.state.voiceObsession = { deityName, firstHeardMinute: now, lastHeardMinute: now, words: said, timesHeard: 1, heardAt: [now], longing: 0, conviction: '', deeds: [], history: [], reflectAfterMinute: now + 20 }
       return
     }
     if (o.conviction) {
       this.remember(o, true)
       this.note(agent, 'answered', `The voice has returned to ${agent.state.name}, who is sure it came because of what was done: ${o.conviction}`)
     }
-    Object.assign(o, { deityName, lastHeardMinute: now, words: said, timesHeard: o.timesHeard + 1, longing: 0, deeds: [], reflectAfterMinute: now + 20, mood: 'seeking', moodSince: now })
+    Object.assign(o, { heardAt: [...(o.heardAt ?? []), now].slice(-12), deityName, lastHeardMinute: now, words: said, timesHeard: o.timesHeard + 1, longing: 0, deeds: [], reflectAfterMinute: now + 20, mood: 'seeking', moodSince: now })
     agent.state.cultDesperation = undefined
   }
 

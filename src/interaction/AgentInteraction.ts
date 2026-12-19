@@ -94,7 +94,7 @@ export class AgentInteraction {
     const damage = instantKill
       ? target.state.health
       : demonProtected ? 0 : 20 + Math.floor(Math.random() * 30)
-    const died = target.takeDamage(damage, attacker.state.id)
+    const died = target.takeDamage(damage, attacker.state.id, true)
     const reaction = died || demonProtected
       ? { developedFear: false, developedGrudge: false }
       : this.maybeDevelopAttackResentment(target, attacker, damage)
@@ -173,7 +173,7 @@ export class AgentInteraction {
     const fellow = victim.state.cult?.id === sacrificer.state.cult?.id ? 'fellow cult member ' : ''
     const selfSacrifice = sacrificer.state.id === victim.state.id
     const damage = victim.state.health
-    const died = victim.takeDamage(damage, sacrificer.state.id)
+    const died = victim.takeDamage(damage, sacrificer.state.id, true)
     const cultName = sacrificer.state.cult?.name ?? 'their cult'
     const event = this.eventBus.emit({
       type: 'attack',
@@ -209,7 +209,7 @@ export class AgentInteraction {
   // A killing meant to kill, done on a grudge: not a rite and not a brawl.
   public handleMurder(killer: Agent, victim: Agent, allAgents: Agent[]): { eventId: string; died: boolean } {
     if (!killer.state.alive || !victim.state.alive || victim.state.demon) return { eventId: '', died: false }
-    const died = victim.takeDamage(victim.state.health, killer.state.id)
+    const died = victim.takeDamage(victim.state.health, killer.state.id, true)
     const event = this.eventBus.emit({
       type: 'attack',
       agentId: killer.state.id,
