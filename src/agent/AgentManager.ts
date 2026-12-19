@@ -1417,7 +1417,7 @@ export class AgentManager {
     return this.scheduleSystem.getMinuteOfDay()
   }
 
-  private getAbsoluteMinute(): number {
+  public getAbsoluteMinute(): number {
     return this.scheduleSystem.getAbsoluteMinute()
   }
 

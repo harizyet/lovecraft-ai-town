@@ -25,6 +25,8 @@ export class DebugOverlay {
   private cultDetailsPanel: HTMLDivElement
   private factionDetailsPanel: HTMLDivElement
   private visible: boolean
+  private townWhisperOpen = getMode() !== 'entity'
+  private latestRumours: Rumour[] = []
   private eventBus: EventBus
   private selectedAgentId: string | undefined
   private speedMultiplier: number
@@ -402,6 +404,10 @@ export class DebugOverlay {
     const source = this.controlsPanel.querySelector<HTMLElement>('#god-invocation-source')
     if (!count || !source) return
     this.latestAgents = agents
+    // whispering to the whole town is an entity-mode upgrade (Chorus); until it is bought the list holds only villagers
+    const townWas = this.townWhisperOpen
+    this.townWhisperOpen = !state.tree?.active || state.tree.unlocked.includes('chorus')
+    if (townWas !== this.townWhisperOpen) this.updateRumours(this.latestRumours, agents)
     count.textContent = `${state.credits} invocation${state.credits === 1 ? '' : 's'}`
     source.textContent = state.lastInvocation ?? 'Waiting for worship directed toward a deity.'
     // In Cosmic Entity mode a power is hidden until it is bought in the upgrade tree.
@@ -1628,7 +1634,8 @@ export class DebugOverlay {
     const overlayScrollTop = this.container.scrollTop
 
     const selectedTarget = target.value
-    const options = ['<option value="all">Entire town</option>']
+    this.latestRumours = rumours
+    const options = (this.townWhisperOpen ? ['<option value="all">Entire town</option>'] : [])
       .concat(agents.filter((agent) => agent.alive).map((agent) =>
         `<option value="${this.escapeHtml(agent.id)}">${this.escapeHtml(agent.name)}</option>`
       ))
