@@ -41,9 +41,14 @@ import { advanceDayNight, advanceWeather, weatherEvent } from './clock'
 
 export interface VillageEnding { kind: string; title: string; day: number; outcome?: string }
 
+// game minutes between whispers: to one villager, and to the whole town
+const WHISPER_COOLDOWN = 6 * 60
+const WHISPER_COOLDOWN_TOWN = 24 * 60
+
 export class SimulationManager {
   static readonly STORAGE_KEY = 'ai-town:village-state:v1'
   private static readonly SAVE_INTERVAL_MS = 3000
+  private whisperedAt = new Map<string, number>() // villager id (or 'all') -> game minute of the last whisper
 
   // The village kept in this browser, if there is one: enough for the start menu to offer Continue.
   static peekBrowserVillage(): { day: number; mode: ReturnType<typeof getMode>; ended: boolean } | null {
@@ -542,6 +547,20 @@ export class SimulationManager {
         window.dispatchEvent(new CustomEvent('debug-whisper-result', { detail: { success: false, message: gate.message } }))
         return
       }
+      // In the game a villager cannot be whispered to without end: it clogs the model, and a mind that is spoken to
+      // all the time goes. (The simulator leaves it open, so the effect of constant whispering can be watched.)
+      const clock = this.agentManager?.getAbsoluteMinute() ?? 0
+      const key = town ? 'all' : detail?.targetAgentId ?? 'all'
+      if (getMode() === 'entity' && detail?.text && this.agentManager) {
+        const wait = (town ? WHISPER_COOLDOWN_TOWN : WHISPER_COOLDOWN) - (clock - (this.whisperedAt.get(key) ?? -1e9))
+        if (wait > 0) {
+          const hours = Math.ceil(wait / 60)
+          window.dispatchEvent(new CustomEvent('debug-whisper-result', {
+            detail: { success: false, message: `${town ? 'The village' : 'They'} cannot take another whisper yet. Wait about ${hours} more hour${hours === 1 ? '' : 's'}.` },
+          }))
+          return
+        }
+      }
       const rumourId = detail?.text && this.agentManager
         ? this.agentManager.whisperRumour(
             detail.text,
@@ -550,6 +569,7 @@ export class SimulationManager {
             detail.sourceHint ?? ''
           )
         : null
+      if (rumourId) this.whisperedAt.set(key, clock)
       window.dispatchEvent(new CustomEvent('debug-whisper-result', {
         detail: {
           success: rumourId !== null,

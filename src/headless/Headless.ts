@@ -17,7 +17,7 @@ export interface HeadlessOptions {
   mode: GameMode
   days: number
   maxMinutes: number // real time
-  whispers: string[] // "DAY|WHO|TEXT" or "DAY|WHO|TEXT|VOICE": WHO is priest, random or a job; VOICE names who is speaking (a god's name makes it a divine whisper, without one it is gossip); a bare text goes out on the next free morning
+  whispers: string[] // "DAY|WHO|TEXT" or "DAY|WHO|TEXT|VOICE": WHO is priest, leader (whoever leads a cult now), random or a job; VOICE names who is speaking (a god's name makes it a divine whisper, without one it is gossip); a bare text goes out on the next free morning
   investigatorDay: number // 0: only if the village's own troubles bring one
   entityPlayer: boolean // Entity mode: stand in for the player
   log: (line: string) => void
@@ -105,7 +105,11 @@ export async function runHeadless(options: HeadlessOptions): Promise<void> {
   }
   const whisper = (text: string, who: string, voice = 'a voice in the night') => {
     const living = host.getAgentsArray().filter((a) => a.alive && !a.demon && !a.outsider)
-    const fits = living.filter((a) => (a.currentJob ?? '').toLowerCase() === who.toLowerCase())
+    // "leader" is whoever leads a cult at that moment: the voice follows the one who has heard it
+    const leaders = living.filter((a) => a.cult && (a.cult.role === 'leader' || a.cult.role === 'founder') && !(a.cult.id.startsWith('cult_christian_') && a.cult.name === 'The Church of Christ'))
+    const fits = who.toLowerCase() === 'leader'
+      ? (leaders.length ? leaders : living.filter((a) => (a.currentJob ?? '').toLowerCase() === 'priest'))
+      : living.filter((a) => (a.currentJob ?? '').toLowerCase() === who.toLowerCase())
     const pool = fits.length ? fits : living
     const target = pool[Math.floor(Math.random() * pool.length)]
     if (!target) return
