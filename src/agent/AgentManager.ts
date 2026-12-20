@@ -1,5 +1,7 @@
 import { PastSystem, createPastState } from './systems/PastSystem'
 import { GrudgeMurder } from '@/agent/systems/GrudgeMurder'
+import { PrivateTalk } from '@/agent/systems/PrivateTalk'
+import { SermonSystem, SermonKind } from '@/agent/systems/SermonSystem'
 import { MurderInquiry, createMurderState } from '@/agent/systems/MurderInquiry'
 import { BeliefSystem } from './systems/BeliefSystem'
 import { PacingState, advancePacing, createPacingState } from './systems/Pacing'
@@ -72,6 +74,8 @@ export class AgentManager {
   private beliefSystem!: BeliefSystem
   private murderInquiry!: MurderInquiry
   private grudgeMurder!: GrudgeMurder
+  private privateTalk!: PrivateTalk
+  private sermonSystem!: SermonSystem
   private pacing: PacingState = createPacingState()
   private narrativeSystem!: NarrativeSystem
   private newsDesk!: NewsDesk
@@ -377,6 +381,8 @@ export class AgentManager {
     this.outsiderSystem = new OutsiderSystem(deps, createOutsiderState())
     this.murderInquiry = new MurderInquiry(deps)
     this.grudgeMurder = new GrudgeMurder(deps)
+    this.privateTalk = new PrivateTalk(deps, this.cultSystem)
+    this.sermonSystem = new SermonSystem(deps, this.cultSystem, this.privateTalk)
     this.newsDesk.isFound = (id) => this.murderInquiry.isFound(id)
     this.justiceSystem.underInquiry = (claim) => this.murderInquiry.covers(claim)
     this.beliefSystem = new BeliefSystem(
@@ -1077,6 +1083,8 @@ export class AgentManager {
     if (this.justiceSystem.advanceResolutionCourt()) return
     this.murderInquiry.update()
     this.grudgeMurder.update()
+    this.privateTalk.update()
+    this.sermonSystem.update()
     this.politicalSystem.maybeStartPolicyVote()
     if (this.politicalSystem.advancePolicyVote()) return
     this.rumourSystem.resolveRejectedRumours()
@@ -1415,6 +1423,10 @@ export class AgentManager {
 
   private getMinuteOfDay(): number {
     return this.scheduleSystem.getMinuteOfDay()
+  }
+
+  public directSermon(agentId: string, kind: SermonKind): { ok: boolean; message: string } {
+    return this.sermonSystem.direct(agentId, kind)
   }
 
   public getAbsoluteMinute(): number {

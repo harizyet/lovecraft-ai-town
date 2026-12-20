@@ -66,7 +66,7 @@ export class AgentInteraction {
   }
 
   // The closed building someone is in, if they are in one.
-  private roomOf(position: { x: number; y: number }): string | null {
+  public roomOf(position: { x: number; y: number }): string | null {
     const b = this.world?.getBuildingAt(Math.round(position.x), Math.round(position.y))
     return b && isClosedBuilding(b) ? b.id : null
   }

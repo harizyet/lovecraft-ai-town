@@ -26,7 +26,7 @@ export interface HeadlessOptions {
 
 const STEP_MS = 500 // simulated time per step: five game seconds, small enough that nobody skips a tile
 const INQUIRY = new Set(['investigation', 'interrogation', 'court', 'court_statement', 'court_resolution', 'court_cancelled', 'investigator_suspicion', 'investigator_party', 'investigator_left', 'clue_found', 'death', 'belief'])
-const NOTABLE = new Set(['belief', 'cult_formed', 'cult_recruitment', 'cult_dissolved', 'investigation', 'interrogation', 'court', 'investigator_party', 'investigator_left', 'death', 'attack', 'theft', 'destroy_building', 'cult_mob', 'clue_found', 'sign_seen', 'world_event', 'court_resolution', 'policy_resolution', 'wedding', 'sanity_shaken', 'llm_watchdog'])
+const NOTABLE = new Set(['belief', 'private_talk', 'sermon', 'sermon_urged', 'cult_formed', 'cult_recruitment', 'cult_dissolved', 'investigation', 'interrogation', 'court', 'investigator_party', 'investigator_left', 'death', 'attack', 'theft', 'destroy_building', 'cult_mob', 'clue_found', 'sign_seen', 'world_event', 'court_resolution', 'policy_resolution', 'wedding', 'sanity_shaken', 'llm_watchdog'])
 const STAGES = ['', 'unease', 'signs', 'discovery', 'revelation', 'catastrophe']
 
 // The village without a screen: the same people and systems as the game, with the clock running as fast as the
@@ -97,6 +97,7 @@ export async function runHeadless(options: HeadlessOptions): Promise<void> {
   let ending: { kind: string; title: string; outcome: string } | null = null
   // a bare text is given the next free morning
   const whispers = options.whispers.map((w, i) => (/^\d+\|/.test(w) ? w : `${i + 1}|random|${w}`))
+  let alderman = 0 // set when the village names an Alderman; the run then stops once it is told
   let playerDay = 0
   let sent = false
   const internals = village as unknown as {
@@ -113,6 +114,9 @@ export async function runHeadless(options: HeadlessOptions): Promise<void> {
     const pool = fits.length ? fits : living
     const target = pool[Math.floor(Math.random() * pool.length)]
     if (!target) return
+    // "sermon:recruit", "sermon:secret" or "sermon:scheme" leans on a cult leader to speak of that, instead of whispering a rumour
+    const sermon = /^sermon:(recruit|secret|scheme)$/.exec(text)
+    if (sermon) { options.log(`${when()}  [whisper] to ${target.name}: ${village.directSermon(target.id, sermon[1] as 'recruit' | 'secret' | 'scheme').message}`); return }
     village.whisperRumour(text, target.id, 0.75, voice)
     options.log(`${when()}  [whisper] to ${target.name}: ${text}`)
   }
@@ -162,7 +166,7 @@ export async function runHeadless(options: HeadlessOptions): Promise<void> {
   }
 
   let lastLook = 0
-  while (!ending && dayNight.day <= options.days && Date.now() - started < options.maxMinutes * 60_000) {
+  while (!ending && !(alderman && Date.now() - alderman > 60_000) && dayNight.day <= options.days && Date.now() - started < options.maxMinutes * 60_000) {
     // The clock runs freely when nothing is being asked of the model, and crawls while the model is busy, so
     // that what is decided still fits the moment it was asked about.
     const engine = (village as unknown as { decisionEngine: { state: { pendingDecisions: Map<string, unknown>; sharedLLMRequests: number; llmRequestInFlight: boolean; maxSharedLLMRequests: number } } }).decisionEngine.state
@@ -224,6 +228,7 @@ export async function runHeadless(options: HeadlessOptions): Promise<void> {
     for (const m of moments()) {
       if (m.status === 'pending' || reported.has(m.id)) continue
       reported.add(m.id)
+      if (m.kind === 'alderman_named') alderman = Date.now()
       options.log(`${when()}  [${m.status === 'sealed' ? 'sealed' : m.format ?? 'chronicle'}] ${m.status === 'sealed' ? m.kind : m.headline || m.title}`)
     }
     if (!village.hasPendingDeaths()) ending = village.getEnding()
