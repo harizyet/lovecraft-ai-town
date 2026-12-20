@@ -580,6 +580,22 @@ export class SimulationManager {
       }))
     })
 
+    // Leaning on a cult leader to speak to their followers about one thing. In the game it counts as a whisper for the
+    // cooldown (a mind that is pressed all the time goes), in the simulator it is left open.
+    window.addEventListener('debug-sermon', (event) => {
+      const detail = (event as CustomEvent<{ agentId?: string; kind?: string }>).detail
+      const reply = (success: boolean, message: string) => window.dispatchEvent(new CustomEvent('debug-whisper-result', { detail: { success, message } }))
+      if (!this.agentManager || !detail?.agentId || !['recruit', 'secret', 'scheme'].includes(detail.kind ?? '')) return reply(false, 'Pick a cult leader and a sermon.')
+      const clock = this.agentManager.getAbsoluteMinute()
+      if (getMode() === 'entity') {
+        const wait = WHISPER_COOLDOWN - (clock - (this.whisperedAt.get(detail.agentId) ?? -1e9))
+        if (wait > 0) return reply(false, `They cannot be pressed again yet. Wait about ${Math.ceil(wait / 60)} more hour${Math.ceil(wait / 60) === 1 ? '' : 's'}.`)
+      }
+      const result = this.agentManager.directSermon(detail.agentId, detail.kind as 'recruit' | 'secret' | 'scheme')
+      if (result.ok) this.whisperedAt.set(detail.agentId, clock)
+      reply(result.ok, result.message)
+    })
+
     window.addEventListener('debug-rumour-truth', (event) => {
       const detail = (event as CustomEvent<{ rumourId?: string; groundTruth?: boolean }>).detail
       if (!detail?.rumourId || !this.agentManager) return

@@ -1207,6 +1207,60 @@ export class CultSystem {
     }
   }
 
+  // What it takes to win someone over in private, one to one: the same footing as an appeal in the open, more
+  // for being alone with them and for every fellow believer who sits in, and less for a follower than a leader.
+  // Each earlier try with the same person makes the next a little easier.
+  public confideChance(host: Agent, guest: Agent, helpers: number, earlierTries: number, extra = 0): number {
+    const cult = host.state.cult
+    if (!cult) return 0
+    const relationship = guest.state.relationships.find((entry) => entry.agentId === host.state.id)?.strength ?? 50
+    const base = 0.2 + host.state.personality.friendliness * 0.2 + host.state.beliefSystem.faith / 250 +
+      guest.state.personality.curiosity * 0.2 + relationship / 500 - guest.state.personality.caution * 0.2 +
+      this.getSharedDeityConversionConfidence(host, guest) / 250 - (this.deps.hasOpposingPoliticalCamps(host, guest) ? 0.15 : 0) -
+      (guest.state.cult?.id.startsWith('cult_christian_') ? 0.2 : 0) + this.conversionLeanFor(guest, host)
+    const chance = (base + 0.12 + helpers * 0.1 + earlierTries * 0.05 + extra) * this.getConversionBlessingMultiplier(host, guest)
+    const rate = cult.role === 'leader' || cult.role === 'founder' ? 1 : 0.5
+    return Math.max(0.05, Math.min(0.85, chance * rate))
+  }
+
+  public canConfideIn(host: Agent, guest: Agent): boolean {
+    const cult = host.state.cult
+    if (!cult || !guest.state.alive || guest.state.demon || guest.state.outsider) return false
+    return guest.state.cult?.id !== cult.id && this.isConvertibleToCult(guest, cult.id) &&
+      !this.deps.isConversionImmune(guest) && !this.isChristianCultConversionBlocked(guest, cult.id)
+  }
+
+  // A private word that took, or did not. Only those who were in the room know of it.
+  public concludeConfiding(host: Agent, guest: Agent, helpers: Agent[], joined: boolean): void {
+    const cult = host.state.cult
+    if (!cult) return
+    const formerCult = guest.state.cult
+    if (joined) {
+      this.recordFormerCultOnConversion(guest)
+      guest.state.cult = { id: cult.id, name: cult.name, role: 'member', joinedAtMinute: this.deps.getAbsoluteMinute(), recruitedByAgentId: host.state.id, joinMethod: 'devotion' }
+      guest.state.antiCultGroup = undefined
+      guest.state.beliefSystem.religiousStance = 'believer'
+      guest.state.beliefSystem.faith = Math.max(30, guest.state.beliefSystem.faith)
+      this.seedMemberDeityBelief(guest, host)
+      if (guest.state.cultConversionProgress) delete guest.state.cultConversionProgress[cult.id]
+    }
+    const aided = helpers.length ? `, with ${helpers.map((h) => h.state.name).join(' and ')} sitting in` : ''
+    const event = this.deps.eventBus.emit({
+      type: 'cult_recruitment', agentId: host.state.id, targetId: guest.state.id, actionType: ActionType.TALK,
+      outcome: joined ? 'joined' : 'resisted',
+      description: joined
+        ? `${guest.state.name} joined "${cult.name}" after ${host.state.name} confided in them in private${aided}${formerCult ? `, leaving ${formerCult.name} behind` : ''}.`
+        : `${guest.state.name} heard ${host.state.name} out in private${aided}, and did not join "${cult.name}".`,
+      causationIds: [], worldStateDelta: { cultId: cult.id, cultName: cult.name, joined, private: true, helpers: helpers.length },
+      observers: [host.state.id, guest.state.id, ...helpers.map((h) => h.state.id)],
+    })
+    for (const a of [host, guest, ...helpers]) a.addRecentMemory(event)
+    if (joined) {
+      this.deps.story.queueFirstCultRecruitMoment(host, cult.id, cult.name, guest, event.id)
+      if (formerCult) this.deps.story.queueBelieverPoachedMoment(host, cult.id, cult.name, guest, formerCult.name, event.id)
+    }
+  }
+
   public reconcileCultFormationFromPropheticClaims(): void {
     if (!this.deps.getProphetAgentId()) return
     const prophet = this.deps.getAgents().find((agent) => agent.state.id === this.deps.getProphetAgentId() && agent.state.alive)
