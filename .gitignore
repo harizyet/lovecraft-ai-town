@@ -26,3 +26,5 @@ Thumbs.db
 
 uploads/
 headless-runs/
+
+.env.langfuse

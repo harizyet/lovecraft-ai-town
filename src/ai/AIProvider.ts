@@ -1,3 +1,4 @@
+import { tracer } from './Tracing'
 import { AgentAction, CourtVote, ExistentialReaction, ForbiddenKnowledgeCategory, PolicyVote, ScheduleBlock } from '@/types'
 import { RawSchemeProposal } from '@/agent/systems/SchemeValidator'
 import { englishOnly } from '@/utils/TextHygiene'
@@ -409,6 +410,7 @@ export class LMStudioProvider implements AIProvider {
         }
       }
       if (isCompletion) this.recordCompletion(performance.now() - startedAt, response)
+      if (isCompletion && tracer.enabled) void this.trace(init, response, startedAt)
       if (!response.ok) {
         this.handleFailure()
       } else {
@@ -451,6 +453,36 @@ export class LMStudioProvider implements AIProvider {
       this.handleFailure()
       throw error
     }
+  }
+
+  // Hands one finished model call to the optional Langfuse tracer (a no-op unless it is configured).
+  private async trace(init: RequestInit | undefined, response: Response, startedAt: number): Promise<void> {
+    try {
+      const endedAt = performance.now()
+      const body = JSON.parse(String(init?.body))
+      const messages: Array<{ role: string; content: string }> = body.messages ?? []
+      const data = response.ok ? await response.clone().json().catch(() => null) : null
+      const system = messages.find((m) => m.role === 'system')?.content ?? ''
+      const names: string[] = []
+      const pair = system.match(/^The two villagers are (.*?) and (.*?)\.$/m)
+      if (pair) names.push(pair[1].trim(), pair[2].trim())
+      else {
+        const single = system.match(/^Your name is ([^.\n]+)\./m) ?? system.match(/^You are ([^,\.]+)/)
+        if (single) names.push(single[1].trim())
+      }
+      const now = Date.now()
+      tracer.record({
+        startMs: now - (endedAt - startedAt), endMs: now,
+        model: String(body.model ?? ''),
+        input: messages,
+        output: String(data?.choices?.[0]?.message?.content ?? ''),
+        status: response.status,
+        promptTokens: Number(data?.usage?.prompt_tokens) || 0,
+        completionTokens: Number(data?.usage?.completion_tokens) || 0,
+        villagers: names,
+        kind: (system.split('\n')[0] || 'llm call').slice(0, 60),
+      })
+    } catch { /* tracing never disturbs a call */ }
   }
 
   // Every reply passes through here, so this is where stray foreign script is taken out.

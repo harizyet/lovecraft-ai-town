@@ -2,8 +2,8 @@
 // Run a village with no graphics and read what happened.
 //   whispers may be "DAY|WHO|TEXT"; --investigator DAY sends for one; --entity-player plays the Entity
 //   npm run headless -- --llm http://HOST --days 12 [--mode entity] [--out DIR] [--whisper "..."] [--full-routine]
-import { mkdirSync, writeFileSync, appendFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { mkdirSync, writeFileSync, appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { createServer } from 'vite'
@@ -26,6 +26,8 @@ const { values: args } = parseArgs({
     investigator: { type: 'string', default: '0' },
     'entity-player': { type: 'boolean', default: false },
     seed: { type: 'string' },
+    trace: { type: 'boolean', default: false }, // send every model call to Langfuse (keys from .env.langfuse or LANGFUSE_* variables)
+    'trace-sample': { type: 'string', default: '1' },
   },
 })
 
@@ -67,6 +69,17 @@ try {
   let model = args.model
   if (!model) model = (await (await fetch(`${endpoint}/v1/models`)).json()).data[0].id
   const { runHeadless } = await server.ssrLoadModule('/src/headless/Headless.ts')
+  const { tracer } = await server.ssrLoadModule('/src/ai/Tracing.ts')
+  if (args.trace) {
+    const env = { ...process.env }
+    const file = join(root, '.env.langfuse')
+    if (existsSync(file)) for (const line of readFileSync(file, 'utf8').split('\n')) { const m = line.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/); if (m && !(m[1] in env)) env[m[1]] = m[2].replace(/^["']|["']$/g, '') }
+    if (!env.LANGFUSE_HOST || !env.LANGFUSE_PUBLIC_KEY || !env.LANGFUSE_SECRET_KEY) say('Tracing requested but LANGFUSE_HOST / LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY are not set; running without it.')
+    else {
+      tracer.configure({ host: env.LANGFUSE_HOST, publicKey: env.LANGFUSE_PUBLIC_KEY, secretKey: env.LANGFUSE_SECRET_KEY, sessionId: `run-${basename(out)}-seed${seed}`, sample: Number(args['trace-sample']), tags: ['headless', `seed-${seed}`, String(args.mode ?? 'simulator')], environment: 'lab' })
+      say(`Tracing to ${env.LANGFUSE_HOST} (session run-${basename(out)}-seed${seed}, sample ${args['trace-sample']})`)
+    }
+  }
   say(`Running headless against ${endpoint} (${model}), seed ${seed}. Writing to ${out}`)
   await runHeadless({
     endpoint, model, seed, mode: args.mode, days: Number(args.days), maxMinutes: Number(args.minutes), whispers: args.whisper,
@@ -74,6 +87,7 @@ try {
     log: (line) => { say(line); appendFileSync(join(out, 'events.log'), `${line}\n`) },
     write: (file, text) => writeFileSync(join(out, file), text),
   })
+  if (tracer.enabled) say(`Tracing: ${await tracer.shutdown()} calls sent`)
   say(`Done. Read ${join(out, 'chronicle.md')}`)
 } catch (error) {
   say(`Failed: ${error.stack ?? error.message}`)
