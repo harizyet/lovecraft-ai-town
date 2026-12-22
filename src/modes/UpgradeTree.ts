@@ -8,7 +8,7 @@ export type Power =
   | 'dream' | 'speak' | 'bless' | 'heal' | 'resurrect' | 'weather' | 'smite' | 'manifest'
   | 'create_relic' | 'bless_relic' | 'whisper_all' | 'entity'
 
-export type Branch = 'Mercy' | 'Voice' | 'Wrath' | 'Binding' | 'Growth'
+export type Branch = 'Mercy' | 'Voice' | 'Wrath' | 'Binding' | 'Growth' | 'Hands'
 
 export interface TreeNode {
   id: string
@@ -36,7 +36,17 @@ export const BRANCHES: { id: Branch; blurb: string }[] = [
   { id: 'Wrath', blurb: 'Make them afraid.' },
   { id: 'Binding', blurb: 'Give the ritual something to answer it.' },
   { id: 'Growth', blurb: 'Reach further, hold more.' },
+  { id: 'Hands', blurb: 'Lend the cult leader small gifts of their own.' },
 ]
+
+// Gifts for the cult leader to use themselves, at a low level. Nothing here kills; the leader stays fallible.
+export const GIFTS = ['gift_mercies', 'gift_reading', 'gift_push'] as const
+export type Gift = typeof GIFTS[number]
+export const GIFT_BLURB: Record<Gift, string> = {
+  gift_mercies: "Small Mercies: the leader answers members' requests themselves (a hand on a hurt, a steadying word, a turn in the weather).",
+  gift_reading: 'Mind Reading: the leader senses the wants and worries of anyone near, members or not, and sees what they believe.',
+  gift_push: "Mind Push: the leader nudges a doubter's thoughts, softening a closed mind one step at a time. It costs them sanity and can backfire.",
+}
 
 export const TREE: TreeNode[] = [
   { id: 'bless', name: 'Blessing', branch: 'Mercy', cost: 3, requires: [], power: 'bless', blurb: 'Bless a villager with a visible sign of favour.' },
@@ -58,6 +68,10 @@ export const TREE: TreeNode[] = [
   { id: 'reach2', name: 'Deeper Well', branch: 'Growth', cost: 6, requires: ['reach1'], cap: 6, blurb: 'Hold 6 more invocations (20).' },
   { id: 'fervour', name: 'Fervour', branch: 'Growth', cost: 5, requires: ['reach1'], yield: 1, blurb: 'Each prayer to you gives one extra invocation.' },
   { id: 'tide', name: 'Slow Tide', branch: 'Growth', cost: 5, requires: ['fervour'], tide: 1, blurb: 'One invocation arrives at dawn while a cult lives.' },
+
+  { id: 'gift_mercies', name: 'Small Mercies', branch: 'Hands', cost: 3, requires: [], blurb: GIFT_BLURB.gift_mercies },
+  { id: 'gift_reading', name: 'Mind Reading', branch: 'Hands', cost: 4, requires: ['gift_mercies'], blurb: GIFT_BLURB.gift_reading },
+  { id: 'gift_push', name: 'Mind Push', branch: 'Hands', cost: 6, requires: ['gift_reading'], blurb: GIFT_BLURB.gift_push },
 ]
 
 const BY_ID = new Map(TREE.map((n) => [n.id, n]))

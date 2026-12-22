@@ -29,6 +29,10 @@ const RECONSIDER_REGARDLESS = 12 * 60
 const FORSAKEN_AFTER = 8 * 60 // of silence, once something has been tried
 const DESPAIR_BEFORE_END = 6 * 60 // nobody goes from hope to the end in one step
 const WRATH_LASTS = 4 * 60
+// a follower is not forsaken, enraged or driven to the end in their first days in a cult: that is for those who have
+// waited on it a while. (A leader's own despair is not held back by this.)
+const FOLLOWER_FORSAKEN_AFTER = 4 * 24 * 60
+const FOLLOWER_END_AFTER = 5 * 24 * 60
 // withdrawal: after half a day of silence, two points of sanity every five hours, down to a floor
 const WITHDRAWAL_GRACE = 12 * 60
 const WITHDRAWAL_LOSS = 2
@@ -42,6 +46,7 @@ const LEADER_RESILIENCE = 0.35
 // a life is given only after this long without the voice. How it is done depends on the mind: a sound one plans it and
 // keeps it secret, a fraying one cannot wait and does it where it stands.
 const SACRIFICE_AFTER = 3 * 24 * 60
+const SACRIFICE_SILENCE = 24 * 60 // and a voice that has spoken within the day needs no blood to be heard
 const PLANNED_SANITY = 60
 const IMPULSIVE_SANITY = 35
 
@@ -129,7 +134,7 @@ export class ObsessionSystem {
         agent.state.godTouched = true
         this.unsettle(agent, 10 + Math.random() * 10, 'A cult leader, already marked by the touch of a god', 65)
       }
-      if (agent.state.alive && agent.state.cult && agent.state.cultDesperation && !agent.state.voiceObsession) this.forsake(agent)
+      if (agent.state.alive && agent.state.cult && agent.state.cultDesperation && !agent.state.voiceObsession && this.seasoned(agent, FOLLOWER_FORSAKEN_AFTER)) this.forsake(agent)
       if (!isGripped(agent.state) || agent.state.madness?.kind === 'catatonia') continue
       const o = agent.state.voiceObsession!
       if (hourly) this.withdraw(agent, o, now)
@@ -157,7 +162,8 @@ export class ObsessionSystem {
 
   // Whether enough days of silence have passed for a mind to bring itself to give a life.
   public mayGiveALife(agent: Agent, o: VoiceObsession): boolean {
-    return this.deps.getAbsoluteMinute() - o.firstHeardMinute >= SACRIFICE_AFTER
+    const now = this.deps.getAbsoluteMinute()
+    return now - o.firstHeardMinute >= SACRIFICE_AFTER && now - o.lastHeardMinute >= SACRIFICE_SILENCE
   }
 
   // How they would go about it. A high sanity makes it premeditated: a private place, the two of them alone, all the
@@ -192,13 +198,20 @@ export class ObsessionSystem {
     agent.state.emotionalState = EmotionalState.GRIEVING
   }
 
+  // Days in the cult, for a follower; a leader is counted as having been there long enough.
+  private seasoned(agent: Agent, days: number): boolean {
+    if (leadsCult(agent.state)) return true
+    return this.deps.getAbsoluteMinute() - (agent.state.cult?.joinedAtMinute ?? -Infinity) >= days
+  }
+
   private forsaken(agent: Agent, o: VoiceObsession): boolean {
+    if (!this.seasoned(agent, FOLLOWER_FORSAKEN_AFTER)) return false
     return o.longing >= 40 || Boolean(agent.state.cultDesperation) || (o.conviction !== '' && this.deps.getAbsoluteMinute() - o.lastHeardMinute >= FORSAKEN_AFTER)
   }
 
   private feelings(agent: Agent, o: VoiceObsession): string[] {
     if (isDevoted(agent.state) || !this.forsaken(agent, o)) return ['seeking']
-    const long = o.mood === 'despairing' && this.deps.getAbsoluteMinute() - (o.moodSince ?? 0) >= DESPAIR_BEFORE_END
+    const long = o.mood === 'despairing' && this.deps.getAbsoluteMinute() - (o.moodSince ?? 0) >= DESPAIR_BEFORE_END && this.seasoned(agent, FOLLOWER_END_AFTER)
     // the rite is a leader's to begin
     return ['seeking', 'despairing', 'wrathful', ...(leadsCult(agent.state) ? ['summoning'] : []), 'renouncing', ...(long ? ['ending'] : [])]
   }
@@ -274,7 +287,7 @@ export class ObsessionSystem {
     // a leader whose promises keep failing loses some of the flock's faith
     if (leads && !first) {
       for (const member of flock) {
-        if (!member.state.cultDesperation && member.state.beliefSystem.faith < 60 && Math.random() < 0.3) {
+        if (!member.state.cultDesperation && member.state.beliefSystem.faith < 60 && this.seasoned(member, FOLLOWER_FORSAKEN_AFTER) && Math.random() < 0.3) {
           member.state.cultDesperation = { reason: `${leader.state.name}'s promises have not brought ${o.deityName} back`, feltForsakenAtMinute: now, lastConsideredMinute: now }
         }
       }

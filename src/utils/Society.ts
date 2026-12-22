@@ -124,7 +124,7 @@ type Person = Pick<AgentState, 'ancestry' | 'attitudes' | 'beliefSystem' | 'repu
 export function courtLean(
   juror: Person,
   accused: Person,
-  ctx: { regard: number; scandals: RomanceFlags[]; exposure: number }
+  ctx: { regard: number; scandals: RomanceFlags[]; exposure: number; witnesses?: number }
 ): { lean: number; notes: string[] } {
   let lean = 0
   const notes: string[] = []
@@ -144,9 +144,14 @@ export function courtLean(
     lean += disapproval * 0.15
     notes.push('you think poorly of them over the talk about their private life')
   }
-  if (ctx.regard >= 60) {
-    lean -= 0.08
-    notes.push('you count them a friend')
+  if (ctx.regard > 50) {
+    lean -= Math.min(0.14, ((ctx.regard - 50) / 50) * 0.14)
+    if (ctx.regard >= 60) notes.push('you count them a friend')
+  }
+  // what was actually seen: one witness is thin, several are hard to wave away
+  if (ctx.witnesses !== undefined) {
+    if (ctx.witnesses <= 1) { lean -= 0.1; notes.push('only one person says they saw it, and one word is not much to go on') }
+    else if (ctx.witnesses >= 3) { lean += 0.08; notes.push('several people saw it for themselves') }
   }
   lean += ((50 - (accused.reputation ?? 50)) / 50) * 0.06
   return { lean: Math.max(-0.3, Math.min(0.3, lean)), notes }

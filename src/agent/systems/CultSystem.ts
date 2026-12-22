@@ -1,3 +1,5 @@
+import { getMode } from '@/modes/GameMode'
+import { GIFTS, type Gift } from '@/modes/UpgradeTree'
 import { sanityLog } from '@/monitor/sanityLog'
 import { Agent, JOB_AFFORDANCES } from '@/agent/Agent'
 import {
@@ -1859,7 +1861,170 @@ export class CultSystem {
     }
   }
 
+  // A cult whose leader has been spoken to within the day has not been left unanswered, whatever its members asked of it.
+  public voiceAnswered(cultId: string): boolean {
+    const now = this.deps.getAbsoluteMinute()
+    return this.deps.getAgents().some((agent) =>
+      agent.state.alive && agent.state.cult?.id === cultId &&
+      (agent.state.cult.role === 'leader' || agent.state.cult.role === 'founder') &&
+      agent.state.voiceObsession !== undefined && now - agent.state.voiceObsession.lastHeardMinute < 24 * 60
+    )
+  }
+
+
+  // A cult leader's own small powers: with the voice behind them, they can answer some of what their people ask for.
+  // Low gifts only: a wound eased, courage and faith lent, a hard season named an answer once it breaks. Never blood.
+  // What the leader can do themselves. In entity mode the Hands branch of the tree grants it; in the
+  // simulator it is bestowed by the user after the leader prays for it.
+  public treeNodes: () => readonly string[] = () => []
+
+  public hasGift(leader: Agent, gift: Gift): boolean {
+    if (getMode() === 'entity') return this.treeNodes().includes(gift)
+    return (leader.state.leaderGifts ?? []).includes(gift)
+  }
+
+  public bestowGift(leader: Agent, gift: Gift): boolean {
+    if (!GIFTS.includes(gift) || (leader.state.leaderGifts ?? []).includes(gift)) return false
+    leader.state.leaderGifts = [...(leader.state.leaderGifts ?? []), gift]
+    if (leader.state.giftPetition?.gift === gift) leader.state.giftPetition = undefined
+    const event = this.deps.eventBus.emit({
+      type: 'cult_ability', agentId: leader.state.id, actionType: ActionType.PRAY, outcome: 'bestowed',
+      description: `${leader.state.name} felt a new ability settle on them, answered at last.`, causationIds: [],
+      worldStateDelta: { gift, bestowed: true }, observers: [leader.state.id],
+    })
+    leader.addRecentMemory(event)
+    return true
+  }
+
+  private lastGiftPass = -Infinity
+
+  public leaderAnswersRequests(): void {
+    const now = this.deps.getAbsoluteMinute()
+    if (now - this.lastGiftPass < 60) return
+    this.lastGiftPass = now
+    const agents = this.deps.getAgents()
+    const weatherBad = this.deps.simManager.getWeather().hazardousOutdoors
+    for (const leader of agents) {
+      const role = leader.state.cult?.role
+      if (!leader.state.alive || !leader.state.cult || (role !== 'leader' && role !== 'founder')) continue
+      if (leader.state.cult.id.startsWith('cult_christian_') && leader.state.cult.name === 'The Church of Christ') continue
+      const cult = leader.state.cult
+      this.leaderPrays(leader, now)
+      if (this.hasGift(leader, 'gift_reading')) this.leaderReadsMinds(leader, agents, now)
+      if (this.hasGift(leader, 'gift_push')) this.leaderPushesMinds(leader, agents, now)
+      if (!this.hasGift(leader, 'gift_mercies')) continue
+      for (const asker of agents.filter((a) => a.state.alive && a.state.cult?.id === cult.id)) {
+        for (const request of asker.state.cultRequests ?? []) {
+          if (request.status !== 'pending' || now - request.createdAtMinute < 90) continue
+          const target = agents.find((a) => a.state.id === request.targetAgentId)
+          const near = target && target.state.alive && leader.distanceTo(target.state) <= 10
+          let done = ''
+          if (request.kind === 'better_weather' && !weatherBad) done = `${leader.state.name} told ${asker.state.name} the weather had turned because it was asked for.`
+          else if (request.kind === 'heal_member' && near && Math.random() < 0.5) {
+            target.state.health = Math.min(target.state.maxHealth, target.state.health + target.state.maxHealth * 0.2)
+            done = `${leader.state.name} laid a hand on ${target.state.name}, and the hurt eased.`
+          } else if ((request.kind === 'bless_member' || request.kind === 'leader_power') && (near || request.kind === 'leader_power') && Math.random() < 0.4) {
+            const blessed = target ?? leader
+            blessed.state.beliefSystem.faith = Math.min(100, blessed.state.beliefSystem.faith + 3)
+            sanityLog.set(blessed.state, Math.min(100, blessed.state.sanity + 3), 'rite', `A blessing from ${leader.state.name}`)
+            done = `${leader.state.name} spoke a blessing over ${blessed.state.name}, who felt steadier for it.`
+          }
+          if (!done) continue
+          const event = this.deps.eventBus.emit({
+            type: 'cult_ability', agentId: leader.state.id, targetId: target?.state.id, actionType: ActionType.PRAY,
+            outcome: 'answered', description: done, causationIds: [],
+            worldStateDelta: { cultId: cult.id, requestId: request.id, kind: request.kind, gift: true },
+            observers: [leader.state.id, asker.state.id, ...(target ? [target.state.id] : [])],
+          })
+          leader.addRecentMemory(event)
+          asker.addRecentMemory(event)
+          if (target) target.addRecentMemory(event)
+          this.deps.fulfillCultRequests(cult.id, (r) => r.id === request.id, event.id)
+        }
+      }
+    }
+  }
+
+  // In the simulator a leader without the next gift prays for it, once, and waits for the user to bestow it.
+  private leaderPrays(leader: Agent, now: number): void {
+    if (getMode() === 'entity') return
+    const next = GIFTS.find((g) => !(leader.state.leaderGifts ?? []).includes(g))
+    if (!next || leader.state.giftPetition?.gift === next) return
+    leader.state.giftPetition = { gift: next, atMinute: now }
+    const names: Record<Gift, string> = { gift_mercies: 'the power to answer their people\'s prayers themselves', gift_reading: 'the sight to know what others want and fear', gift_push: 'a way to turn a closed mind, gently' }
+    const event = this.deps.eventBus.emit({
+      type: 'cult_ability', agentId: leader.state.id, actionType: ActionType.PRAY, outcome: 'petition',
+      description: `${leader.state.name} prayed for ${names[next]}.`, causationIds: [],
+      worldStateDelta: { gift: next, petition: true }, observers: [leader.state.id],
+    })
+    leader.addRecentMemory(event)
+  }
+
+  private touched(leader: Agent, target: Agent, now: number, gapMinutes: number): boolean {
+    const book = (leader.state.giftTouched ??= {})
+    if (now - (book[target.state.id] ?? -Infinity) < gapMinutes) return false
+    book[target.state.id] = now
+    return true
+  }
+
+  // Mind reading: the wants and worries of anyone near, members or not; shows the leader what they believe.
+  private leaderReadsMinds(leader: Agent, agents: Agent[], now: number): void {
+    const cultId = leader.state.cult?.id
+    for (const target of agents) {
+      if (!target.state.alive || target.state.demon || target === leader || target.state.cult?.id === cultId) continue
+      if (leader.distanceTo(target.state) > 12 || !this.touched(leader, target, now, 12 * 60)) continue
+      target.state.religiousStanceRevealed = true
+      const s = target.state
+      const want = s.health < s.maxHealth * 0.6 ? 'to be free of a hurt' : s.sanity < 45 ? 'to feel safe again' : s.beliefSystem.faith < 30 ? 'something to believe in' : 'to be listened to'
+      const event = this.deps.eventBus.emit({
+        type: 'cult_ability', agentId: leader.state.id, targetId: s.id, actionType: ActionType.PRAY, outcome: 'read',
+        description: `${leader.state.name} sensed that ${s.name}, a ${s.beliefSystem.religiousStance}, wants ${want}.`, causationIds: [],
+        worldStateDelta: { gift: 'gift_reading' }, observers: [leader.state.id],
+      })
+      leader.addRecentMemory(event)
+    }
+  }
+
+  // Mind push: softens a closed mind one step (atheist, then nonbeliever, then undecided), or nudges
+  // an undecided one toward the cult. Costs the leader sanity; sometimes the target feels it and recoils.
+  private leaderPushesMinds(leader: Agent, agents: Agent[], now: number): void {
+    const cult = leader.state.cult!
+    if (leader.state.sanity < 30) return
+    const target = agents
+      .filter((a) => a.state.alive && !a.state.demon && !a.state.outsider && a.state.cult?.id !== cult.id && a.state.currentJob !== 'Priest' &&
+        !this.isChristianCultConversionBlocked(a, cult.id) && leader.distanceTo(a.state) <= 10)
+      .sort((a, b) => leader.distanceTo(a.state) - leader.distanceTo(b.state))[0]
+    if (!target || !this.touched(leader, target, now, 8 * 60)) return
+    sanityLog.set(leader.state, Math.max(0, leader.state.sanity - 2), 'rite', `Pressing on ${target.state.name}'s thoughts`)
+    const stance = target.state.beliefSystem.religiousStance
+    let description: string
+    let outcome = 'pushed'
+    if (Math.random() < 0.15) {
+      outcome = 'recoiled'
+      sanityLog.set(target.state, Math.max(0, target.state.sanity - 2), 'rite', 'A cold pressure behind the eyes')
+      description = `${target.state.name} felt a cold pressure behind the eyes near ${leader.state.name}, and drew away.`
+    } else if (stance === 'atheist') {
+      target.state.beliefSystem.religiousStance = 'nonbeliever'
+      description = `${target.state.name}'s certainty that there is nothing loosened a little in ${leader.state.name}'s company.`
+    } else if (stance === 'nonbeliever') {
+      target.state.beliefSystem.religiousStance = 'undecided'
+      description = `${target.state.name} found themself wondering, against habit, whether ${leader.state.name} might be right.`
+    } else {
+      target.state.cultConversionProgress ??= {}
+      target.state.cultConversionProgress[cult.id] = Math.min(95, (target.state.cultConversionProgress[cult.id] ?? 0) + 10)
+      description = `${target.state.name} found ${leader.state.name}'s words easier to hear than before.`
+    }
+    const event = this.deps.eventBus.emit({
+      type: 'cult_ability', agentId: leader.state.id, targetId: target.state.id, actionType: ActionType.PRAY, outcome,
+      description, causationIds: [], worldStateDelta: { gift: 'gift_push', stanceNow: target.state.beliefSystem.religiousStance },
+      observers: [leader.state.id, target.state.id],
+    })
+    leader.addRecentMemory(event)
+    target.addRecentMemory(event)
+  }
+
   public maintainCultRequestsAndAgendas(): void {
+    this.leaderAnswersRequests()
     const now = this.deps.getAbsoluteMinute()
     for (const agent of this.deps.getAgents()) {
       for (const request of agent.state.cultRequests ?? []) {
@@ -1869,7 +2034,7 @@ export class CultSystem {
           0.2 + (100 - agent.state.beliefSystem.faith) / 160 +
           agent.state.personality.aggression * 0.15 - agent.state.personality.caution * 0.1
         ))
-        if (agent.state.cult && !agent.state.cultDesperation && Math.random() < forsakenChance) {
+        if (agent.state.cult && !agent.state.cultDesperation && now - (agent.state.cult.joinedAtMinute ?? 0) >= 4 * 24 * 60 && !this.voiceAnswered(agent.state.cult.id) && Math.random() < forsakenChance) {
           agent.state.cultDesperation = {
             reason: `God did not answer: ${request.description}`,
             feltForsakenAtMinute: now,
@@ -1973,9 +2138,11 @@ export class CultSystem {
       }
       if (now - lastCheck < 60) continue
       cultist.state.cultDefectionLastCheckMinute = now
-      const expiredRequests = (cultist.state.cultRequests ?? []).filter((request) => request.status === 'expired').length
+      // New members get four days' grace before unanswered requests or despair sour them.
+      const seasonedMember = now - (cultist.state.cult?.joinedAtMinute ?? 0) >= 4 * 24 * 60
+      const expiredRequests = seasonedMember && !(cultist.state.cult && this.voiceAnswered(cultist.state.cult.id)) ? (cultist.state.cultRequests ?? []).filter((request) => request.status === 'expired').length : 0
       if (cultist.state.devoted) continue
-      const disillusioned = cultist.state.beliefSystem.faith <= 25 || expiredRequests > 0 || Boolean(cultist.state.cultDesperation)
+      const disillusioned = cultist.state.beliefSystem.faith <= 25 || expiredRequests > 0 || (seasonedMember && Boolean(cultist.state.cultDesperation))
       if (!disillusioned) {
         this.maybeDrift(cultist, now)
         continue
@@ -2081,7 +2248,8 @@ export class CultSystem {
       member.state.currentJob === 'Priest' &&
       (member.state.cult?.role === 'leader' || member.state.cult?.role === 'founder')
     )
-    if (shepherd) this.triggerPriestFlockSuspicion(shepherd, defector, formerCult)
+    // A quiet defector is let go; the flock only turns on one who goes public.
+    if (shepherd && defector.state.antiCultGroup) this.triggerPriestFlockSuspicion(shepherd, defector, formerCult)
   }
 
   public triggerPriestFlockSuspicion(

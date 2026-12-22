@@ -596,6 +596,14 @@ export class SimulationManager {
       reply(result.ok, result.message)
     })
 
+    window.addEventListener('debug-bestow', (event) => {
+      const detail = (event as CustomEvent<{ agentId?: string; gift?: string }>).detail
+      const reply = (success: boolean, message: string) => window.dispatchEvent(new CustomEvent('debug-whisper-result', { detail: { success, message } }))
+      if (!this.agentManager || !detail?.agentId || !detail.gift) return reply(false, 'Pick a cult leader and a gift.')
+      const result = this.agentManager.bestowLeaderGift(detail.agentId, detail.gift)
+      reply(result.ok, result.message)
+    })
+
     window.addEventListener('debug-rumour-truth', (event) => {
       const detail = (event as CustomEvent<{ rumourId?: string; groundTruth?: boolean }>).detail
       if (!detail?.rumourId || !this.agentManager) return

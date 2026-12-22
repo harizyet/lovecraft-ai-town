@@ -491,6 +491,16 @@ export interface PostVerdictStatement {
   statement: string
 }
 
+export interface PendingCourtCase {
+  sessionId: string // the id the court will take, so the whole case reads as one story
+  dueAt: number
+  witnessIds: string[] // those who saw it; empty when it is hearsay only
+  discredited: Record<string, { reason: string; byAgentId: string; atMinute: number }>
+  attempts: number
+  failures: number
+  lastAttemptAt: number
+}
+
 export interface ResolutionCourtSession {
   id: string
   rumourId: string
@@ -679,6 +689,8 @@ export interface Rumour {
   beliefs: RumourBelief[]
   finding?: string
   resolutionCourt?: ResolutionCourtSession
+  // a court is not held at once: it waits so the village (and the accused's friends) can act on the case
+  pendingCourt?: PendingCourtCase
   archived?: boolean
   archivedAt?: number
   timelineSummary?: string
@@ -1014,6 +1026,9 @@ export interface AgentState {
   obsession?: ObsessionState
   cultRequests?: CultRequest[]
   cultAgendas?: CultAgenda[]
+  leaderGifts?: string[] // gifts bestowed on a cult leader (simulation mode); in entity mode the upgrade tree grants them
+  giftPetition?: { gift: string; atMinute: number }
+  giftTouched?: Record<string, number> // by villager id: last minute this leader read or pushed them
   cultDesperation?: {
     reason: string
     feltForsakenAtMinute: number

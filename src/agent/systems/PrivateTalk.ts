@@ -193,7 +193,7 @@ export class PrivateTalk {
           s.seen.set(who.state.id, 'slipped')
           const heard = this.note(who, 'overheard', `${who.state.name} came in on ${host.state.name} pressing ${guest.state.name} to join "${host.state.cult.name}", and heard enough of it.`, [s.hostId, s.guestId, who.state.id])
           who.addRecentMemory(heard)
-          const rumour = this.deps.createRumour(`${host.state.name} was overheard trying to draw ${guest.state.name} into a cult`, 'natural', who.state.id, heard.id, 0.6, undefined, { kind: 'event', description: `${who.state.name} walked in on it` })
+          const rumour = this.deps.createRumour(`${host.state.name} has been taking people aside behind closed doors to talk of a secret faith`, 'natural', who.state.id, heard.id, 0.6, undefined, { kind: 'event', description: `${who.state.name} walked in on it` })
           this.deps.registerAgentCreatedRumour(rumour, who, 'invented')
         }
       }

@@ -17,7 +17,7 @@ export interface HeadlessOptions {
   mode: GameMode
   days: number
   maxMinutes: number // real time
-  whispers: string[] // "DAY|WHO|TEXT" or "DAY|WHO|TEXT|VOICE[|HOUR]" (HOUR defaults to 8): WHO is priest, leader (whoever leads a cult now), random or a job; VOICE names who is speaking (a god's name makes it a divine whisper, without one it is gossip); a bare text goes out on the next free morning
+  whispers: string[] // "DAY|WHO|TEXT" or "DAY|WHO|TEXT|VOICE[|HOUR]" (HOUR defaults to 8): WHO is priest, leader (whoever leads a cult now), holdout (someone not yet in a cosmic cult), random or a job; VOICE names who is speaking (a god's name makes it a divine whisper, without one it is gossip); a bare text goes out on the next free morning
   investigatorDay: number // 0: only if the village's own troubles bring one
   entityPlayer: boolean // Entity mode: stand in for the player
   log: (line: string) => void
@@ -26,7 +26,7 @@ export interface HeadlessOptions {
 
 const STEP_MS = 500 // simulated time per step: five game seconds, small enough that nobody skips a tile
 const INQUIRY = new Set(['investigation', 'interrogation', 'court', 'court_statement', 'court_resolution', 'court_cancelled', 'investigator_suspicion', 'investigator_party', 'investigator_left', 'clue_found', 'death', 'belief'])
-const NOTABLE = new Set(['belief', 'private_talk', 'sermon', 'sermon_urged', 'cult_formed', 'cult_recruitment', 'cult_dissolved', 'investigation', 'interrogation', 'court', 'investigator_party', 'investigator_left', 'death', 'attack', 'theft', 'destroy_building', 'cult_mob', 'clue_found', 'sign_seen', 'world_event', 'court_resolution', 'policy_resolution', 'wedding', 'sanity_shaken', 'llm_watchdog'])
+const NOTABLE = new Set(['belief', 'cult_ability', 'private_talk', 'sermon', 'sermon_urged', 'cult_formed', 'cult_recruitment', 'cult_dissolved', 'investigation', 'interrogation', 'court', 'investigator_party', 'investigator_left', 'death', 'attack', 'theft', 'destroy_building', 'cult_mob', 'clue_found', 'sign_seen', 'world_event', 'court_resolution', 'court_cancelled', 'court_witness_discredited', 'court_discredit_failed', 'court_witness_killed', 'policy_resolution', 'wedding', 'sanity_shaken', 'llm_watchdog'])
 const STAGES = ['', 'unease', 'signs', 'discovery', 'revelation', 'catastrophe']
 
 // The village without a screen: the same people and systems as the game, with the clock running as fast as the
@@ -76,8 +76,11 @@ export async function runHeadless(options: HeadlessOptions): Promise<void> {
 
   const when = () => `day ${dayNight.day} ${String(dayNight.hour).padStart(2, '0')}:${String(Math.floor(dayNight.minute)).padStart(2, '0')}`
   const inquiry: string[] = []
+  let deaths = 0, exiles = 0, censusDay = 0
   eventBus.on('*', (event) => {
     const line = `${when()}  [${event.type}] ${event.description}`
+    if (event.type === 'death') deaths++
+    if (event.type === 'court_resolution' && /was exiled/.test(event.description)) exiles++
     if (NOTABLE.has(event.type)) options.log(line)
     if (INQUIRY.has(event.type)) inquiry.push(line)
   })
@@ -108,9 +111,18 @@ export async function runHeadless(options: HeadlessOptions): Promise<void> {
     const living = host.getAgentsArray().filter((a) => a.alive && !a.demon && !a.outsider)
     // "leader" is whoever leads a cult at that moment: the voice follows the one who has heard it
     const leaders = living.filter((a) => a.cult && (a.cult.role === 'leader' || a.cult.role === 'founder') && !(a.cult.id.startsWith('cult_christian_') && a.cult.name === 'The Church of Christ'))
-    const fits = who.toLowerCase() === 'leader'
+    // "holdout" is someone not yet in a cosmic cult
+    const holdouts = living.filter((a) => !a.cult || (a.cult.id.startsWith('cult_christian_') && a.cult.name === 'The Church of Christ'))
+    const fits = who.toLowerCase() === 'holdout'
+      ? holdouts
+      : who.toLowerCase() === 'leader'
       ? (leaders.length ? leaders : living.filter((a) => (a.currentJob ?? '').toLowerCase() === 'priest'))
       : living.filter((a) => (a.currentJob ?? '').toLowerCase() === who.toLowerCase())
+    const bestow = /^bestow:(\w+)$/.exec(text)
+    if (bestow) {
+      for (const l of leaders) options.log(`${when()}  [bestow] ${l.name}: ${village.bestowLeaderGift(l.id, bestow[1]).message} (${bestow[1]})`)
+      return
+    }
     const pool = fits.length ? fits : living
     const target = pool[Math.floor(Math.random() * pool.length)]
     if (!target) return
@@ -186,6 +198,18 @@ export async function runHeadless(options: HeadlessOptions): Promise<void> {
     village.update(step, simTime)
     feed()
     await new Promise((r) => (asking > 0 ? setTimeout(r, 40) : setImmediateLike(r)))
+
+    // once a day: how far the cults have spread, and what it has cost
+    if (dayNight.hour >= 6 && censusDay !== dayNight.day) {
+      censusDay = dayNight.day
+      const living = host.getAgentsArray().filter((a) => a.alive && !a.demon && !a.outsider)
+      const sizes = new Map<string, number>() // by cult id: villagers can found cults that share a name
+      const names = new Map<string, string>()
+      for (const a of living) if (a.cult && !(a.cult.id.startsWith('cult_christian_') && a.cult.name === 'The Church of Christ')) { sizes.set(a.cult.id, (sizes.get(a.cult.id) ?? 0) + 1); names.set(a.cult.id, a.cult.name) }
+      const top = [...sizes.entries()].sort((x, y) => y[1] - x[1])
+      const inCult = [...sizes.values()].reduce((x, y) => x + y, 0)
+      options.log(`${when()}  [census] ${living.length} living, ${inCult} in a cult (${Math.round((100 * inCult) / Math.max(1, living.length))}%); largest: ${top[0] ? `${names.get(top[0][0])} ${top[0][1]}` : 'none'}; ${sizes.size} cult${sizes.size === 1 ? '' : 's'}; ${deaths} dead, ${exiles} exiled so far`)
+    }
 
     if (dayNight.hour >= 8) {
       for (let i = 0; i < whispers.length; i++) {

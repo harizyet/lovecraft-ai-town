@@ -34,7 +34,7 @@ const NOTABLE = new Set([
   'cult_leadership', 'cult_mob', 'cult_shrine_built', 'cult_request', 'cult_forsaken', 'cult_scheme_proposed', 'cult_scheme_witnessed', 'cult_devotion', 'estrangement', 'cult_blood_call',
   'obsession', 'relic_created', 'relic_discovered', 'relic_blessed', 'relic_blessing', 'relic_resolve', 'sanity_check', 'rumour',
   'rumour_corroboration', 'investigation', 'forbidden_knowledge', 'rumour_resolution', 'court', 'court_statement', 'court_resolution',
-  'court_cancelled', 'policy_vote_convened', 'policy_resolution', 'world_event', 'faction_plot', 'god_intervention', 'dream_planted',
+  'court_cancelled', 'court_witness_discredited', 'court_discredit_failed', 'court_witness_killed', 'policy_vote_convened', 'policy_resolution', 'world_event', 'faction_plot', 'god_intervention', 'dream_planted',
   'outsider_arrival', 'village_ended', 'entity_upgrade', 'earthquake', 'entity_weakened', 'entity_withdrawn', 'investigator_suspicion', 'cult_hunt', 'demon_created', 'demon_witnessed', 'resurrection_witnessed', 'prophet_appointed', 'daily_prophecy',
   'religious_conversion', 'belief', 'romance', 'romance_ended', 'wedding',
 ])

@@ -82,6 +82,11 @@ export class NewsDesk {
       case 'earthquake': this.note(event.description); break
       case 'wedding': this.note(event.description.replace(/agent_\d+/g, (id) => this.agent(id)?.state.name ?? 'someone')); break
       case 'court_resolution': this.verdict(event); break
+      case 'court_cancelled':
+      case 'court_witness_discredited':
+        if (event.outcome === 'no_witness' || event.outcome === 'witness_discredited' || event.outcome === 'discredited') this.caseNews(event)
+        break
+      case 'court_discredit_failed': this.note(event.description.replace(/agent_\d+/g, (id) => this.agent(id)?.state.name ?? 'someone')); break
       case 'policy_resolution': this.council(event); break
       case 'world_event': if (event.outcome?.endsWith('_ended')) this.eventEnded(event); break
       default: break
@@ -290,6 +295,13 @@ export class NewsDesk {
       event.agentId,
       event.id
     )
+  }
+
+  private caseNews(event: SimulationEvent): void {
+    const text = event.description.replace(/agent_\d+/g, (id) => this.agent(id)?.state.name ?? 'someone')
+    this.note(text)
+    this.deps.story.queueArticle('news', 'news_verdict', event.type === 'court_cancelled' ? 'A case falls through' : 'A witness is spoken against',
+      `What the village is saying: ${text}\nReport only what is said and believed in the village, not what truly happened.`, event.agentId, event.id)
   }
 
   private council(event: SimulationEvent): void {

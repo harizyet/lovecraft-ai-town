@@ -167,6 +167,12 @@ export class DebugOverlay {
             <select id="debug-sermon-kind" style="min-width:0;flex:1;padding:5px;background:#221b2b;color:#fff;border:1px solid #5e4b7d;border-radius:3px;"><option value="recruit">Win over the unbelievers</option><option value="secret">Spread the word in secret</option><option value="scheme">Plan the fall of their enemies</option></select>
             <button id="debug-sermon-send" style="padding:5px 10px;background:#7e57c2;color:#fff;border:0;cursor:pointer;border-radius:3px;">Urge</button>
           </div>
+          <div style="color:#ce93d8;font-weight:bold;margin:8px 0 4px;">Bestow a gift</div>
+          <div style="color:#888;margin-bottom:4px;">Pick a cult leader above. Leaders pray for these in turn; the event feed shows when one does.</div>
+          <div style="display:flex;gap:6px;">
+            <select id="debug-gift-kind" style="min-width:0;flex:1;padding:5px;background:#221b2b;color:#fff;border:1px solid #5e4b7d;border-radius:3px;"><option value="gift_mercies">Small Mercies (answer prayers themselves)</option><option value="gift_reading">Mind Reading (sense others' wants)</option><option value="gift_push">Mind Push (soften a closed mind)</option></select>
+            <button id="debug-gift-send" style="padding:5px 10px;background:#7e57c2;color:#fff;border:0;cursor:pointer;border-radius:3px;">Bestow</button>
+          </div>
           <div id="debug-rumour-list" style="display:none;"></div>
         </div>
         <div id="rumour-tracker-rumours"></div>
@@ -1246,6 +1252,11 @@ export class DebugOverlay {
       if (who === 'all') { if (status) { status.style.color = '#ef5350'; status.textContent = 'Pick the cult leader to urge.' } return }
       if (status) status.textContent = 'Urging...'
       window.dispatchEvent(new CustomEvent('debug-sermon', { detail: { agentId: who, kind: panel.querySelector<HTMLSelectElement>('#debug-sermon-kind')?.value ?? 'recruit' } }))
+    })
+    panel.querySelector<HTMLButtonElement>('#debug-gift-send')?.addEventListener('click', () => {
+      const who = target?.value ?? 'all'
+      if (who === 'all') { if (status) { status.style.color = '#ef5350'; status.textContent = 'Pick the cult leader to bestow on.' } return }
+      window.dispatchEvent(new CustomEvent('debug-bestow', { detail: { agentId: who, gift: panel.querySelector<HTMLSelectElement>('#debug-gift-kind')?.value } }))
     })
     window.addEventListener('debug-whisper-result', (event) => {
       const result = (event as CustomEvent<{ success: boolean; message: string }>).detail

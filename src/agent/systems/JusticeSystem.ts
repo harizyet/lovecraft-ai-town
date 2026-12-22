@@ -32,6 +32,7 @@ export class JusticeSystem {
     if (this.state.activeCourtRumourId || this.deps.isPolicyVoteActive()) return
     const living = this.deps.getAgents().filter((agent) => agent.state.alive && !agent.state.demon)
     if (living.length < 2) return
+    this.cultsWorkOnCases()
     const livingIds = new Set(living.map((agent) => agent.state.id))
 
     for (const rumour of Array.from(this.deps.rumours.values()).reverse()) {
@@ -63,9 +64,15 @@ export class JusticeSystem {
       if (relatedRumours.some((candidate) => candidate.resolutionCourt)) continue
       const eligibleVoters = living.filter((agent) => agent.state.id !== accused.state.id)
 
+      const pending = this.pendingCaseFor(rumour, relatedRumours, accused)
+      if (this.deps.getAbsoluteMinute() < pending.dueAt) continue
+      if (pending.witnessIds.length > 0) {
+        const standing = this.standingWitnesses(pending)
+        if (standing.length === 0) { this.dropCase(pending, relatedRumours, accused); continue }
+      }
       const courtCenter = this.getCourtCenter()
       if (!courtCenter) continue
-      const sessionId = `court_${++this.state.courtCounter}`
+      const sessionId = pending.sessionId
       rumour.resolutionCourt = {
         id: sessionId,
         rumourId: rumour.id,
@@ -154,6 +161,143 @@ export class JusticeSystem {
       observers: affected.map((agent) => agent.state.id),
     })
     for (const agent of affected) agent.addRecentMemory(event)
+  }
+
+
+  // ---- cases wait before they are heard; those who stand to lose by them can act in the meantime ----
+
+  private static readonly DISCREDIT_REASONS = [
+    'a name for drinking more than he lets on, and for seeing what the bottle shows him',
+    'an old quarrel with the accused, which the witness never let rest',
+    'a lie caught against them over a matter of money, years back',
+    'eyes that have failed, and a refusal to admit it',
+    'a habit of telling tales about neighbours for the sake of being listened to',
+    'a nervous spell the doctor has spoken of, which fills the dark with shapes',
+    'a debt, and the hope that the accused\'s ruin would settle it',
+    'a story that has changed three times in the telling',
+  ]
+
+  private pendingCaseFor(rumour: Rumour, related: Rumour[], accused: Agent): NonNullable<Rumour['pendingCourt']> {
+    const existing = rumour.pendingCourt ?? related.find((candidate) => candidate.pendingCourt)?.pendingCourt
+    if (existing) {
+      for (const candidate of [rumour, ...related]) candidate.pendingCourt = existing
+      return existing
+    }
+    const event = rumour.origin === 'natural' && rumour.sourceEventId
+      ? this.deps.eventBus.getHistory().find((candidate) => candidate.id === rumour.sourceEventId)
+      : undefined
+    const agents = this.deps.getAgents()
+    const witnessIds = event
+      ? Array.from(new Set([...(event.observers ?? []), ...(event.targetId ? [event.targetId] : [])]))
+          .filter((id) => id !== accused.state.id && agents.some((a) => a.state.id === id && !a.state.demon && a.state.alive))
+      : []
+    const now = this.deps.getAbsoluteMinute()
+    const created = {
+      sessionId: `court_${++this.state.courtCounter}`,
+      dueAt: now + (witnessIds.length >= 3 ? 4 * 60 : 12 * 60),
+      witnessIds,
+      discredited: {},
+      attempts: 0,
+      failures: 0,
+      lastAttemptAt: now,
+    }
+    for (const candidate of [rumour, ...related]) candidate.pendingCourt = created
+    return created
+  }
+
+  private standingWitnesses(pending: NonNullable<Rumour['pendingCourt']>): Agent[] {
+    return this.deps.getAgents().filter((a) =>
+      a.state.alive && pending.witnessIds.includes(a.state.id) && !pending.discredited[a.state.id]
+    )
+  }
+
+  // The case is dropped: nobody is left to say they saw it, and the accused goes free.
+  private dropCase(pending: NonNullable<Rumour['pendingCourt']>, related: Rumour[], accused: Agent): void {
+    const discreditedAny = Object.keys(pending.discredited).length > 0
+    const now = this.deps.getAbsoluteMinute()
+    for (const rumour of related) {
+      rumour.status = 'resolved'
+      rumour.resolvedAt = now
+      rumour.finding = 'The case fell through for want of a witness.'
+      rumour.resolutionCourt = undefined
+    }
+    const names = Object.entries(pending.discredited).map(([id, d]) => `${this.deps.getAgents().find((a) => a.state.id === id)?.state.name ?? 'the witness'} (${d.reason})`)
+    const event = this.deps.eventBus.emit({
+      type: 'court_cancelled',
+      agentId: accused.state.id,
+      actionType: ActionType.IDLE,
+      outcome: discreditedAny ? 'witness_discredited' : 'no_witness',
+      description: discreditedAny
+        ? `The case against ${accused.state.name} was dropped: ${names.join('; ')} could no longer be relied on, and no one else had seen it. ${accused.state.name} goes free.`
+        : `The case against ${accused.state.name} was dropped: the witness was nowhere to be found when the court was due, and no one else had seen it. ${accused.state.name} goes free.`,
+      causationIds: [],
+      worldStateDelta: { courtSessionId: pending.sessionId, rumourIds: related.map((r) => r.id) },
+      observers: this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon).map((a) => a.state.id),
+    })
+    for (const agent of this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon)) agent.addRecentMemory(event)
+  }
+
+  private lastCasePass = -Infinity
+
+  // Those the accused is bound to try to protect the accused: first by blackening the witness, and, at a
+  // desperate last resort, by silencing them.
+  private cultsWorkOnCases(): void {
+    const now = this.deps.getAbsoluteMinute()
+    if (now - this.lastCasePass < 60) return
+    this.lastCasePass = now
+    const seen = new Set<NonNullable<Rumour['pendingCourt']>>()
+    const agents = this.deps.getAgents()
+    for (const rumour of this.deps.rumours.values()) {
+      const pending = rumour.pendingCourt
+      if (!pending || seen.has(pending) || rumour.status === 'resolved' || rumour.resolutionCourt || now >= pending.dueAt) continue
+      seen.add(pending)
+      if (pending.witnessIds.length === 0 || pending.attempts >= 4 || now - pending.lastAttemptAt < 90) continue
+      const accused = this.deps.findAccusedAgent(rumour)
+      const cultId = accused?.state.cult?.id
+      if (!accused || !cultId) continue
+      const actor = agents.find((a) => a.state.alive && a.state.cult?.id === cultId && ['leader', 'founder'].includes(a.state.cult.role))
+      if (!actor) continue
+      const witness = this.standingWitnesses(pending).find((w) => w.state.cult?.id !== cultId)
+      if (!witness) continue
+      pending.attempts++
+      pending.lastAttemptAt = now
+      const reads = (actor.state.leaderGifts ?? []).includes('gift_reading')
+      const chance = Math.max(0.1, Math.min(0.7, 0.3 + (reads ? 0.2 : 0) - (witness.state.reputation ?? 50) / 250 + actor.state.personality.friendliness * 0.1))
+      const observers = [actor.state.id, witness.state.id]
+      if (Math.random() < chance) {
+        const reason = JusticeSystem.DISCREDIT_REASONS[(pending.attempts + witness.state.name.length + now) % JusticeSystem.DISCREDIT_REASONS.length]
+        pending.discredited[witness.state.id] = { reason, byAgentId: actor.state.id, atMinute: now }
+        // the blackening sticks to them beyond this case
+        witness.state.reputation = Math.max(5, (witness.state.reputation ?? 50) - 15)
+        const event = this.deps.eventBus.emit({
+          type: 'court_witness_discredited', agentId: actor.state.id, targetId: witness.state.id, actionType: ActionType.TALK, outcome: 'discredited',
+          description: `Word went round that ${witness.state.name} could not be trusted over the matter of ${accused.state.name}: ${reason}.`,
+          causationIds: [], worldStateDelta: { courtSessionId: pending.sessionId, rumourId: rumour.id, reason },
+          observers: [...observers, ...agents.filter((a) => a.state.alive && !a.state.demon && a.state.id !== witness.state.id).map((a) => a.state.id)],
+        })
+        for (const a of agents.filter((x) => x.state.alive && !x.state.demon)) a.addRecentMemory(event)
+      } else {
+        pending.failures++
+        actor.state.reputation = Math.max(5, (actor.state.reputation ?? 50) - 6)
+        const event = this.deps.eventBus.emit({
+          type: 'court_discredit_failed', agentId: actor.state.id, targetId: witness.state.id, actionType: ActionType.TALK, outcome: 'seen_through',
+          description: `${actor.state.name} tried to put it about that ${witness.state.name} could not be trusted, and the village saw through it.`,
+          causationIds: [], worldStateDelta: { courtSessionId: pending.sessionId, rumourId: rumour.id }, observers,
+        })
+        actor.addRecentMemory(event)
+        witness.addRecentMemory(event)
+        // a last resort for someone at the end of their nerve: with no witness, there is no case
+        if (pending.failures >= 2 && actor.state.sanity < 40 && Math.random() < 0.25) {
+          const killed = this.deps.eventBus.emit({
+            type: 'court_witness_killed', agentId: actor.state.id, targetId: witness.state.id, actionType: ActionType.ATTACK, outcome: 'silenced',
+            description: `${witness.state.name} was found dead before the court could sit on ${accused.state.name}.`,
+            causationIds: [], worldStateDelta: { courtSessionId: pending.sessionId, rumourId: rumour.id }, observers: [actor.state.id],
+          })
+          actor.addRecentMemory(killed)
+          witness.takeDamage(witness.state.maxHealth, 'a hand in the dark')
+        }
+      }
+    }
   }
 
   private findCertainCourtAuthority(rumour: Rumour, living: Agent[], accused: Agent): Agent | undefined {
@@ -535,7 +679,16 @@ export class JusticeSystem {
       regard: voter.state.relationships.find((r) => r.agentId === accused.state.id)?.strength ?? 0,
       scandals: scandalsAbout(this.deps.rumours.values(), accused.state.id, voter.state.id),
       exposure: exposureOf(accused.state.ancestry, living),
+      witnesses: this.witnessCount(),
     })
+  }
+
+  // how many of those who saw it still stand behind it, for the case now before the court
+  private witnessCount(): number | undefined {
+    const root = this.state.activeCourtRumourId ? this.deps.rumours.get(this.state.activeCourtRumourId) : undefined
+    const pending = root?.pendingCourt
+    if (!pending || pending.witnessIds.length === 0) return undefined
+    return this.standingWitnesses(pending).length
   }
 
   // Cult members follow their bloc's directed vote regardless of personal

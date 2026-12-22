@@ -42,6 +42,7 @@ import { isClosedBuilding } from '@/utils/AStarPathfinder'
 import { InvestigationMetrics, measureInvestigations } from '@/agent/systems/InvestigationMetrics'
 import { classify, isCosmicCult, trackHolds, WorldReading } from '@/agent/systems/Endings'
 import { getMode } from '@/modes/GameMode'
+import type { Gift } from '@/modes/UpgradeTree'
 import { ReligionSystem, createReligionState, emptyTelemetry, Telemetry } from '@/agent/systems/ReligionSystem'
 import { ObsessionSystem } from './systems/ObsessionSystem'
 import { CultSystem, createCultState } from '@/agent/systems/CultSystem'
@@ -376,6 +377,7 @@ export class AgentManager {
     )
     this.obsessionSystem = new ObsessionSystem(deps)
     this.cultSystem = new CultSystem(deps, createCultState())
+    this.cultSystem.treeNodes = () => this.religionSystem.state.unlockedNodes
     this.environmentSystem = new EnvironmentSystem(deps, createEnvironmentState())
     this.relicSystem = new RelicSystem(deps, createRelicState())
     this.outsiderSystem = new OutsiderSystem(deps, createOutsiderState())
@@ -1423,6 +1425,14 @@ export class AgentManager {
 
   private getMinuteOfDay(): number {
     return this.scheduleSystem.getMinuteOfDay()
+  }
+
+  public bestowLeaderGift(agentId: string, gift: string): { ok: boolean; message: string } {
+    const leader = this.agents.find((a) => a.state.id === agentId && a.state.alive)
+    if (!leader || !leader.state.cult || !['leader', 'founder'].includes(leader.state.cult.role)) return { ok: false, message: 'That villager does not lead a cult.' }
+    if (getMode() === 'entity') return { ok: false, message: 'In this mode gifts come from the Hands branch of the tree.' }
+    if (!this.cultSystem.bestowGift(leader, gift as Gift)) return { ok: false, message: `${leader.state.name} already has that gift.` }
+    return { ok: true, message: `${leader.state.name} has been given it.` }
   }
 
   public directSermon(agentId: string, kind: SermonKind): { ok: boolean; message: string } {
