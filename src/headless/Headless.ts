@@ -1,3 +1,4 @@
+import { tracer } from '@/ai/Tracing'
 import { routineByRules } from '@/utils/Routine'
 import { Agent } from '@/agent/Agent'
 import { AgentManager } from '@/agent/AgentManager'
@@ -47,6 +48,7 @@ export async function runHeadless(options: HeadlessOptions): Promise<void> {
   let weather: WeatherState = { condition: 'clear', temperatureC: 24, hazardousOutdoors: false, changedAtMinute: 360 }
   let nextWeather = 480
   let simTime = 0
+  tracer.setContext(() => ({ day: dayNight.day, hour: dayNight.hour }))
 
   const logEvent = (event: Omit<SimulationEvent, 'id' | 'timestamp'>): string => {
     const id = `event_${events.length}`
