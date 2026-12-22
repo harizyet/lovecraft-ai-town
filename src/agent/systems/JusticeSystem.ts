@@ -265,7 +265,7 @@ export class JusticeSystem {
       const chance = Math.max(0.1, Math.min(0.7, 0.3 + (reads ? 0.2 : 0) - (witness.state.reputation ?? 50) / 250 + actor.state.personality.friendliness * 0.1))
       const observers = [actor.state.id, witness.state.id]
       if (Math.random() < chance) {
-        const reason = JusticeSystem.DISCREDIT_REASONS[(pending.attempts + witness.state.name.length + now) % JusticeSystem.DISCREDIT_REASONS.length]
+        const reason = JusticeSystem.DISCREDIT_REASONS[Math.floor(pending.attempts + witness.state.name.length + now) % JusticeSystem.DISCREDIT_REASONS.length]
         pending.discredited[witness.state.id] = { reason, byAgentId: actor.state.id, atMinute: now }
         // the blackening sticks to them beyond this case
         witness.state.reputation = Math.max(5, (witness.state.reputation ?? 50) - 15)
