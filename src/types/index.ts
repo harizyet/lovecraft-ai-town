@@ -662,6 +662,8 @@ export interface Rumour {
   origin: 'natural' | 'whisper' | 'invented' | 'mutated'
   groundTruth?: boolean
   courtEligible?: boolean
+  // a leader's own talk of their cult's plans: told as a story, never an accusation to try anyone on
+  notAccusation?: boolean
   // set when an inquiry has named someone: who stands accused, and who will not have it of them
   accusedAgentId?: string
   protectors?: string[]

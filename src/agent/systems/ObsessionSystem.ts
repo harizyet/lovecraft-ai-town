@@ -399,6 +399,8 @@ spread = put a story of your own making about into the village (words = the stor
       const text = deed.words.trim() || deed.why
       const event = this.note(actor, 'story', `${actor.state.name} set a story going: ${text}`)
       const rumour = this.deps.createRumour(text, 'natural', id, event.id, 0.55, undefined, { kind: 'event', description: `${actor.state.name} began telling it` })
+      // what a cult member says of their own cult's plans is a story, not a charge: no one is tried on it
+      if (actor.state.cult) rumour.notAccusation = true
       this.deps.registerAgentCreatedRumour(rumour, actor, 'invented')
       return this.finish(deed, 'done', 'the story is out')
     }

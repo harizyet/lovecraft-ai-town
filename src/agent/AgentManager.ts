@@ -366,6 +366,7 @@ export class AgentManager {
     this.storySystem = new StorySystem(deps, createStoryState())
     this.justiceSystem = new JusticeSystem(deps, createCourtState())
     this.politicalSystem = new PoliticalSystem(deps, createPoliticalState())
+    this.storySystem.aldermanVotePending = () => this.politicalSystem.aldermanVotePending()
     this.rumourSystem = new RumourSystem(deps, createRumourState())
     this.romanceSystem = new RomanceSystem(deps)
     this.religionSystem = new ReligionSystem(deps, createReligionState())

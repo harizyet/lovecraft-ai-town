@@ -275,6 +275,10 @@ export class StorySystem {
   private allCultSince: number | null = null
   private static readonly ALL_CULT_HOLD = 2 * 24 * 60
 
+  // Set by the manager: true while the assembly has yet to vote on naming the cult's leader Alderman.
+  public aldermanVotePending: () => boolean = () => false
+  private static readonly ALDERMAN_WAIT = 3 * 24 * 60
+
   public checkSurvivorComposition(agents: Agent[], now = 0): void {
     if (this.state.onlyCultistsSurviveNarrated && this.state.cultLeaderSoleSurvivorNarrated) return
     // residents only (visitors and the Entity are not the village), and only cosmic cults count: the Church of Christ is not one
@@ -292,6 +296,8 @@ export class StorySystem {
     }
     this.allCultSince ??= now
     if (now - this.allCultSince < StorySystem.ALL_CULT_HOLD) return
+    // the village is not yet "the village that remains" while its assembly has yet to be asked to name the leader
+    if (this.aldermanVotePending() && now - this.allCultSince < StorySystem.ALL_CULT_HOLD + StorySystem.ALDERMAN_WAIT) return
     this.queueOnlyCultistsSurviveMoment(living)
   }
 
@@ -304,7 +310,7 @@ export class StorySystem {
     this.queueStoryMoment(
       'only_cultists_survive',
       'The Village That Remains',
-      `Every villager still alive is now a member of a cult -- the survivors are: ${names}. No unconverted soul remains in the village.`,
+      `Every villager still alive is now a member of a cult -- the survivors are: ${names}. No unconverted soul remains in the village. The village was left to the cult by loss: so many had died or been driven out that only the converted remained.`,
       survivors[0].state.id,
       ''
     )

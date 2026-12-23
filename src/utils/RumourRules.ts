@@ -5,8 +5,9 @@ const COURT_WORTHY_ALLEGATION = /\b(?:attack(?:ed|ing)?|assault(?:ed|ing)?|beat(
 const CULT_ALLEGATION = /\b(?:cult|cultist|secret\s+sect|forbidden\s+rite|hidden\s+shrine|heretic(?:al)?|hooded\s+figures?)\b/i
 
 export function isCourtEligibleRumour(
-  rumour: Pick<Rumour, 'text' | 'courtEligible'>
+  rumour: Pick<Rumour, 'text' | 'courtEligible' | 'notAccusation'>
 ): boolean {
+  if (rumour.notAccusation) return false
   return rumour.courtEligible === true ||
     COURT_WORTHY_ALLEGATION.test(rumour.text) ||
     CULT_ALLEGATION.test(rumour.text)

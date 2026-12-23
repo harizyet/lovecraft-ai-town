@@ -1960,10 +1960,15 @@ export class CultSystem {
     leader.addRecentMemory(event)
   }
 
-  private touched(leader: Agent, target: Agent, now: number, gapMinutes: number): boolean {
+  // reading and pushing keep separate books, so one does not use up the other's turn
+  private ready(leader: Agent, target: Agent, kind: 'read' | 'push', now: number, gapMinutes: number): boolean {
     const book = (leader.state.giftTouched ??= {})
-    if (now - (book[target.state.id] ?? -Infinity) < gapMinutes) return false
-    book[target.state.id] = now
+    return now - (book[`${kind}:${target.state.id}`] ?? -Infinity) >= gapMinutes
+  }
+
+  private touched(leader: Agent, target: Agent, kind: 'read' | 'push', now: number, gapMinutes: number): boolean {
+    if (!this.ready(leader, target, kind, now, gapMinutes)) return false
+    leader.state.giftTouched![`${kind}:${target.state.id}`] = now
     return true
   }
 
@@ -1972,7 +1977,7 @@ export class CultSystem {
     const cultId = leader.state.cult?.id
     for (const target of agents) {
       if (!target.state.alive || target.state.demon || target === leader || target.state.cult?.id === cultId) continue
-      if (leader.distanceTo(target.state) > 12 || !this.touched(leader, target, now, 12 * 60)) continue
+      if (leader.distanceTo(target.state) > 12 || !this.touched(leader, target, 'read', now, 12 * 60)) continue
       target.state.religiousStanceRevealed = true
       const s = target.state
       const want = s.health < s.maxHealth * 0.6 ? 'to be free of a hurt' : s.sanity < 45 ? 'to feel safe again' : s.beliefSystem.faith < 30 ? 'something to believe in' : 'to be listened to'
@@ -1992,9 +1997,10 @@ export class CultSystem {
     if (leader.state.sanity < 30) return
     const target = agents
       .filter((a) => a.state.alive && !a.state.demon && !a.state.outsider && a.state.cult?.id !== cult.id && a.state.currentJob !== 'Priest' &&
-        !this.isChristianCultConversionBlocked(a, cult.id) && leader.distanceTo(a.state) <= 10)
+        !this.isChristianCultConversionBlocked(a, cult.id) && leader.distanceTo(a.state) <= 10 &&
+        this.ready(leader, a, 'push', now, 8 * 60))
       .sort((a, b) => leader.distanceTo(a.state) - leader.distanceTo(b.state))[0]
-    if (!target || !this.touched(leader, target, now, 8 * 60)) return
+    if (!target || !this.touched(leader, target, 'push', now, 8 * 60)) return
     sanityLog.set(leader.state, Math.max(0, leader.state.sanity - 2), 'rite', `Pressing on ${target.state.name}'s thoughts`)
     const stance = target.state.beliefSystem.religiousStance
     let description: string

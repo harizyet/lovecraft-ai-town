@@ -18,6 +18,8 @@ export interface PoliticalState {
   policyCounter: number
   lastPolicyVoteDay: number
   recentPolicyProposalIds: string[]
+  aldermanVotes?: number // how many times the assembly has voted on naming an Alderman
+  lastAldermanVoteDay?: number
 }
 
 export function createPoliticalState(): PoliticalState {
@@ -91,13 +93,29 @@ export class PoliticalSystem {
     )
   }
 
+  // True until the assembly has voted once on naming the cult's leader, while the village stands ready to.
+  public aldermanVotePending(): boolean {
+    return (this.state.aldermanVotes ?? 0) === 0 && this.villageIsAllCultists() && Boolean(this.findAldermanCandidate())
+  }
+
+  // Every living villager belongs to a cosmic cult and at least five remain: enough of a village to put to the
+  // assembly. With fewer than five left it is simply the village that remains, and the ending stands as it was.
+  private villageIsAllCultists(): boolean {
+    const living = this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon && !a.state.outsider)
+    if (living.length < 5) return false
+    return living.every((a) => a.state.cult && !(a.state.cult.id.startsWith('cult_christian_') && a.state.cult.name === 'The Church of Christ'))
+  }
+
   public maybeStartPolicyVote(): void {
     if (this.deps.isCourtActive() || this.state.activePolicySessionId) return
     const living = this.deps.getAgents().filter((agent) => agent.state.alive && !agent.state.demon)
     if (living.length < 2) return
     const day = this.deps.getCurrentDay()
     const pending = this.pendingProposals[0]
-    if (!pending && (day < 2 || day <= this.state.lastPolicyVoteDay)) return
+    // Once the cult has the village (90% or more), naming its leader Alderman is the next business of the
+    // assembly, put at once and automatically, then once a day while it is not carried.
+    const aldermanDue = !pending && this.villageIsAllCultists() && Boolean(this.findAldermanCandidate()) && (this.state.lastAldermanVoteDay ?? 0) < day
+    if (!pending && !aldermanDue && (day < 2 || day <= this.state.lastPolicyVoteDay)) return
     const courtCenter = this.deps.getCourtCenter()
     if (!courtCenter) return
 
@@ -127,9 +145,11 @@ export class PoliticalSystem {
     }
     // Occasionally the assembly convenes over the town or the cults rather
     // than routine economic policy, whenever such a question is eligible.
-    const usePolitical = !pending && politicalProposals.length > 0 && Math.random() < 0.6
+    const usePolitical = aldermanDue || (!pending && politicalProposals.length > 0 && Math.random() < 0.6)
     const proposal = pending
       ? this.pendingProposals.shift()!
+      : aldermanDue
+        ? politicalProposals.find((p) => p.effect === 'propose_alderman') ?? politicalProposals[0]
       : usePolitical
         ? politicalProposals[Math.floor(Math.random() * politicalProposals.length)]
         : pickNextPolicyProposal(this.state.recentPolicyProposalIds)
@@ -140,6 +160,10 @@ export class PoliticalSystem {
       )
     }
     this.state.lastPolicyVoteDay = day
+    if (proposal.effect === 'propose_alderman') {
+      this.state.aldermanVotes = (this.state.aldermanVotes ?? 0) + 1
+      this.state.lastAldermanVoteDay = day
+    }
 
     // The Alderman proposal is the one case where the beneficiary convenes
     // the vote themselves, proposing their own elevation to the assembly.
@@ -223,7 +247,7 @@ export class PoliticalSystem {
     const factContext = session.effect === 'outlaw_cult'
       ? `Investigators have confirmed that ${session.targetCultName} truly exists in the village. Required outcome: the assembly is being asked to vote on formally outlawing this cult and stripping its members of membership.`
       : session.effect === 'propose_alderman'
-        ? `${session.targetLeaderName}, secretly the leader of ${session.targetCultName}, is asking the assembly to grant them the office of Alderman with binding authority over the resolution court and future assembly votes. Required outcome: the assembly is being asked to vote on this grant of office, which only takes effect if every living villager votes to support it.`
+        ? `${session.targetLeaderName}, secretly the leader of ${session.targetCultName}, is asking the assembly to grant them the office of Alderman with binding authority over the resolution court and future assembly votes. Required outcome: the assembly is being asked to vote on this grant of office, which takes effect on a majority of the living in a village of more than five, and on every living villager in a smaller one.`
       : `Members of the village's political factions are themselves secretly affiliated with a cult, and fear what the ${session.effect === 'outlaw_investigator' ? 'Investigator' : 'Examiner'} outsider ${session.targetOutsiderName} might uncover about them. Required outcome: the assembly is being asked to vote on banishing ${session.targetOutsiderName} from the village.`
     const prompt = `${factContext}\nWrite the assembly's question and one or two sentences of context for this vote.`
     this.deps.setLLMRequestInFlight(true)
@@ -350,7 +374,7 @@ export class PoliticalSystem {
       }${bloc ? ` Your camp's leaders have privately agreed that everyone in it will vote to ${bloc} at this assembly, and breaking ranks would cost you their goodwill.` : ''}`
     } else if (effect === 'propose_alderman') {
       const isSameCult = voter.state.cult?.id === session.targetCultId
-      effectContext = `If passed unanimously, ${session.targetLeaderName} becomes Village Alderman with binding authority over resolution court verdicts and future assembly votes. This grant of office requires every single living villager to vote support; a single opposing vote defeats it.${
+      effectContext = `If passed, ${session.targetLeaderName} becomes Village Alderman with binding authority over resolution court verdicts and future assembly votes. In a village of more than five this grant of office needs a majority of the living to vote support; in a smaller one it needs every single living villager, and a single opposing vote defeats it.${
         isSameCult
           ? ` ${session.targetLeaderName} is your own cult leader in ${session.targetCultName}; your loyalty binds you to support this.`
           : ` You are not part of ${session.targetCultName}. Handing one person unchecked control over the court and the village's votes is a direct threat to your own safety and standing; you have every reason to refuse.`
@@ -683,7 +707,10 @@ export class PoliticalSystem {
       // voter, not merely by majority: one dissenting vote defeats it.
       ? session.votes.length > 0 &&
         session.votes.length === session.participantIds.length &&
-        supportVotes === session.votes.length
+        (session.participantIds.length > 5
+          // a village of more than five that has taken the cult into its life needs only a majority
+          ? supportVotes * 2 > session.votes.length
+          : supportVotes === session.votes.length)
       : aldermanVote
         ? aldermanVote.choice === 'support'
         : casting !== undefined
@@ -748,12 +775,17 @@ export class PoliticalSystem {
           sinceMinute: this.deps.getAbsoluteMinute(),
           policySessionId: session.id,
         }
-        session.resolution = `Every living villager voted to support it, and ${leader.state.name} is named Village Alderman, ` +
-          `with binding authority over the resolution court and future assembly votes.`
+        const unanimous = supportVotes === session.votes.length
+        const lost = this.deps.getAgents().filter((a) => !a.state.alive && !a.state.demon && !a.state.outsider).length
+        session.resolution = `${unanimous ? 'Every living villager' : 'A majority of the village'} voted to support it, and ${leader.state.name} is named Village Alderman, ` +
+          `with binding authority over the resolution court and future assembly votes.` +
+          (session.participantIds.length > 5
+            ? ` The cult had worked its way into the life of a village that still stood ${session.participantIds.length} strong${lost ? `, with only ${lost} lost along the way` : ', and not one lost'}.`
+            : '')
         newlyNamedAlderman = leader
       } else if (leader) {
-        session.resolution = `The vote to name ${leader.state.name} as Alderman required every living villager to agree, ` +
-          `and it was not unanimous. ${leader.state.name} remains without office.`
+        session.resolution = `The vote to name ${leader.state.name} as Alderman ${session.participantIds.length > 5 ? 'needed a majority of the village' : 'required every living villager to agree'}, ` +
+          `and it was not carried. ${leader.state.name} remains without office.`
       } else {
         session.resolution = `The vote to name ${session.targetLeaderName ?? 'the proposer'} as Alderman lapsed; they were no longer present.`
       }

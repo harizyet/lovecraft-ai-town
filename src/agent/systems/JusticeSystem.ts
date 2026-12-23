@@ -8,12 +8,14 @@ import { llmLog } from '@/monitor/llmLog'
 export interface CourtState {
   activeCourtRumourId: string | null
   courtCounter: number
+  lastCourtAt?: Record<string, number> // when each accused was last brought before a court
 }
 
 export function createCourtState(): CourtState {
   return {
     activeCourtRumourId: null,
     courtCounter: 0,
+    lastCourtAt: {},
   }
 }
 
@@ -45,6 +47,9 @@ export class JusticeSystem {
         if (!parent) break
         root = parent
       }
+      if (root.notAccusation || rumour.notAccusation) continue
+      // an accused is brought before the court no more than once a day
+      if (this.deps.getAbsoluteMinute() - (this.state.lastCourtAt?.[accused.state.id] ?? -Infinity) < 24 * 60) continue
       // nobody is tried on a story of their own telling. What was seen happen is not their telling.
       if (root.origin !== 'natural' && root.sourceAgentId === accused.state.id) continue
       const reachedEntireVillage = living.every((agent) => rumour.heardBy.includes(agent.state.id))
@@ -73,6 +78,7 @@ export class JusticeSystem {
       const courtCenter = this.getCourtCenter()
       if (!courtCenter) continue
       const sessionId = pending.sessionId
+      ;(this.state.lastCourtAt ??= {})[accused.state.id] = this.deps.getAbsoluteMinute()
       rumour.resolutionCourt = {
         id: sessionId,
         rumourId: rumour.id,
@@ -229,12 +235,25 @@ export class JusticeSystem {
       outcome: discreditedAny ? 'witness_discredited' : 'no_witness',
       description: discreditedAny
         ? `The case against ${accused.state.name} was dropped: ${names.join('; ')} could no longer be relied on, and no one else had seen it. ${accused.state.name} goes free.`
-        : `The case against ${accused.state.name} was dropped: the witness was nowhere to be found when the court was due, and no one else had seen it. ${accused.state.name} goes free.`,
+        : `The case against ${accused.state.name} was dropped: ${this.witnessFates(pending)} when the court was due, and no one else had seen it. ${accused.state.name} goes free.`,
       causationIds: [],
       worldStateDelta: { courtSessionId: pending.sessionId, rumourIds: related.map((r) => r.id) },
       observers: this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon).map((a) => a.state.id),
     })
     for (const agent of this.deps.getAgents().filter((a) => a.state.alive && !a.state.demon)) agent.addRecentMemory(event)
+  }
+
+  // what became of those who saw it, in the village's own words
+  private witnessFates(pending: NonNullable<Rumour['pendingCourt']>): string {
+    const agents = this.deps.getAgents()
+    const fates = pending.witnessIds.map((id) => {
+      const w = agents.find((a) => a.state.id === id)
+      if (!w) return 'a witness could not be found'
+      if (w.state.exiled) return `${w.state.name} had been exiled from the village`
+      if (!w.state.alive) return `${w.state.name} had died`
+      return `${w.state.name} could not be found`
+    })
+    return fates.length === 1 ? fates[0] : fates.join(', and ')
   }
 
   private lastCasePass = -Infinity
@@ -286,8 +305,15 @@ export class JusticeSystem {
         })
         actor.addRecentMemory(event)
         witness.addRecentMemory(event)
-        // a last resort for someone at the end of their nerve: with no witness, there is no case
-        if (pending.failures >= 2 && actor.state.sanity < 40 && Math.random() < 0.25) {
+        // With no witness there is no case. A cunning, ambitious leader can reason their way to it when a
+        // case could expose the cult; a frayed nerve makes it likelier still, and a cautious one holds back.
+        const t = actor.state.personality
+        const cunning = (t.ambition + t.curiosity + t.creativity) / 3
+        const secretAtStake = isCultRelatedRumour(rumour.text) || accused.state.id === actor.state.id || accused.state.cult?.id === actor.state.cult?.id
+        const silenceChance = Math.max(0, Math.min(0.5,
+          0.02 + cunning * 0.3 + (secretAtStake ? 0.1 : 0) + (actor.state.sanity < 40 ? 0.1 : 0) - t.caution * 0.15
+        ))
+        if (Math.random() < silenceChance) {
           const killed = this.deps.eventBus.emit({
             type: 'court_witness_killed', agentId: actor.state.id, targetId: witness.state.id, actionType: ActionType.ATTACK, outcome: 'silenced',
             description: `${witness.state.name} was found dead before the court could sit on ${accused.state.name}.`,
@@ -304,6 +330,10 @@ export class JusticeSystem {
     return living.find((agent) => {
       if (agent.state.id === accused.state.id || !rumour.heardBy.includes(agent.state.id)) return false
       if (!this.deps.getInvestigationAuthority(agent, rumour)) return false
+      // the head of a cult does not call a court over talk of cults, or on their own flock
+      const leads = agent.state.cult && ['leader', 'founder'].includes(agent.state.cult.role) &&
+        !(agent.state.cult.id.startsWith('cult_christian_') && agent.state.cult.name === 'The Church of Christ')
+      if (leads && (isCultRelatedRumour(rumour.text) || accused.state.cult?.id === agent.state.cult?.id)) return false
       const belief = rumour.beliefs.find((candidate) => candidate.agentId === agent.state.id)
       if (!belief || belief.stance !== 'believer') return false
       const confidence = belief.confidence ?? (belief.extreme || belief.seeded ? 1 : rumour.credibility)
@@ -687,8 +717,9 @@ export class JusticeSystem {
   private witnessCount(): number | undefined {
     const root = this.state.activeCourtRumourId ? this.deps.rumours.get(this.state.activeCourtRumourId) : undefined
     const pending = root?.pendingCourt
-    if (!pending || pending.witnessIds.length === 0) return undefined
-    return this.standingWitnesses(pending).length
+    if (!pending) return undefined
+    // a case nobody saw is hearsay: it counts as no witness at all
+    return pending.witnessIds.length === 0 ? 0 : this.standingWitnesses(pending).length
   }
 
   // Cult members follow their bloc's directed vote regardless of personal
