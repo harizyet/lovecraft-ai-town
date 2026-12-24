@@ -27,7 +27,7 @@ export interface HeadlessOptions {
 
 const STEP_MS = 500 // simulated time per step: five game seconds, small enough that nobody skips a tile
 const INQUIRY = new Set(['investigation', 'interrogation', 'court', 'court_statement', 'court_resolution', 'court_cancelled', 'investigator_suspicion', 'investigator_party', 'investigator_left', 'clue_found', 'death', 'belief'])
-const NOTABLE = new Set(['belief', 'cult_ability', 'private_talk', 'sermon', 'sermon_urged', 'cult_formed', 'cult_recruitment', 'cult_dissolved', 'investigation', 'interrogation', 'court', 'investigator_party', 'investigator_left', 'death', 'attack', 'theft', 'destroy_building', 'cult_mob', 'clue_found', 'sign_seen', 'world_event', 'court_resolution', 'court_cancelled', 'court_witness_discredited', 'court_discredit_failed', 'court_witness_killed', 'policy_resolution', 'wedding', 'sanity_shaken', 'llm_watchdog'])
+const NOTABLE = new Set(['belief', 'cult_ability', 'private_talk', 'sermon', 'sermon_urged', 'cult_formed', 'cult_recruitment', 'cult_dissolved', 'investigation', 'interrogation', 'court', 'investigator_party', 'investigator_left', 'death', 'attack', 'theft', 'destroy_building', 'cult_mob', 'cult_alliance', 'cult_war', 'clue_found', 'sign_seen', 'world_event', 'court_resolution', 'court_cancelled', 'court_witness_discredited', 'court_discredit_failed', 'court_witness_killed', 'policy_resolution', 'wedding', 'sanity_shaken', 'llm_watchdog'])
 const STAGES = ['', 'unease', 'signs', 'discovery', 'revelation', 'catastrophe']
 
 // The village without a screen: the same people and systems as the game, with the clock running as fast as the

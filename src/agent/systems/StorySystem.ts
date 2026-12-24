@@ -277,6 +277,8 @@ export class StorySystem {
 
   // Set by the manager: true while the assembly has yet to vote on naming the cult's leader Alderman.
   public aldermanVotePending: () => boolean = () => false
+  // True while two or more cults share a village with nobody outside them and have yet to ally or fall out.
+  public rivalryPending: () => boolean = () => false
   private static readonly ALDERMAN_WAIT = 3 * 24 * 60
 
   public checkSurvivorComposition(agents: Agent[], now = 0): void {
@@ -296,6 +298,7 @@ export class StorySystem {
     }
     this.allCultSince ??= now
     if (now - this.allCultSince < StorySystem.ALL_CULT_HOLD) return
+    if (this.rivalryPending()) return
     // the village is not yet "the village that remains" while its assembly has yet to be asked to name the leader
     if (this.aldermanVotePending() && now - this.allCultSince < StorySystem.ALL_CULT_HOLD + StorySystem.ALDERMAN_WAIT) return
     this.queueOnlyCultistsSurviveMoment(living)

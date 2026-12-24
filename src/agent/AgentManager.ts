@@ -46,6 +46,7 @@ import type { Gift } from '@/modes/UpgradeTree'
 import { ReligionSystem, createReligionState, emptyTelemetry, Telemetry } from '@/agent/systems/ReligionSystem'
 import { ObsessionSystem } from './systems/ObsessionSystem'
 import { CultSystem, createCultState } from '@/agent/systems/CultSystem'
+import { CultRivalry } from '@/agent/systems/CultRivalry'
 import { MadnessSystem } from './systems/MadnessSystem'
 import { NarrativeSystem, createNarrativeState } from './systems/NarrativeSystem'
 import { NewsDesk } from './systems/NewsDesk'
@@ -97,6 +98,7 @@ export class AgentManager {
   private rumourSystem!: RumourSystem
   private religionSystem!: ReligionSystem
   private cultSystem!: CultSystem
+  private cultRivalry!: CultRivalry
   private obsessionSystem!: ObsessionSystem
   private environmentSystem!: EnvironmentSystem
   private relicSystem!: RelicSystem
@@ -366,6 +368,7 @@ export class AgentManager {
     this.storySystem = new StorySystem(deps, createStoryState())
     this.justiceSystem = new JusticeSystem(deps, createCourtState())
     this.politicalSystem = new PoliticalSystem(deps, createPoliticalState())
+    this.storySystem.rivalryPending = () => this.cultRivalry.pending(this.getAbsoluteMinute())
     this.storySystem.aldermanVotePending = () => this.politicalSystem.aldermanVotePending()
     this.rumourSystem = new RumourSystem(deps, createRumourState())
     this.romanceSystem = new RomanceSystem(deps)
@@ -378,6 +381,7 @@ export class AgentManager {
     )
     this.obsessionSystem = new ObsessionSystem(deps)
     this.cultSystem = new CultSystem(deps, createCultState())
+    this.cultRivalry = new CultRivalry(deps, this.cultSystem)
     this.cultSystem.treeNodes = () => this.religionSystem.state.unlockedNodes
     this.environmentSystem = new EnvironmentSystem(deps, createEnvironmentState())
     this.relicSystem = new RelicSystem(deps, createRelicState())
@@ -1067,6 +1071,7 @@ export class AgentManager {
     this.cultSystem.maintainCultRequestsAndAgendas()
     this.cultSystem.updateForsakenCultists()
     this.cultSystem.updateCultDefections()
+    this.cultRivalry.advance()
     this.cultSystem.maybeCommandCultShrineConstruction()
     this.rumourSystem.refreshRumourBeliefStances()
     this.religionSystem.repairMalformedPropheticRumours()

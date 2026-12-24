@@ -74,6 +74,8 @@ export class NewsDesk {
     switch (event.type) {
       case 'death': this.pendingDeaths.push({ event, minute: this.deps.getAbsoluteMinute() }); break
       case 'cult_mob': this.mobFormed(event); break
+      case 'cult_alliance':
+      case 'cult_war': this.note(event.description); break
       case 'attack': if (event.outcome === 'death' && event.targetId) this.killings.set(event.targetId, { killerId: event.agentId, sacrifice: Boolean((event.worldStateDelta as { cultSacrifice?: boolean } | undefined)?.cultSacrifice), eventId: event.id, instant: Boolean((event.worldStateDelta as { instantKill?: boolean } | undefined)?.instantKill) }); break
       case 'destroy_building': {
         if (this.agent(event.agentId)?.state.demon) this.ruins.push({ name: event.description.replace(/^.* destroyed /, ''), minute: this.deps.getAbsoluteMinute() })
