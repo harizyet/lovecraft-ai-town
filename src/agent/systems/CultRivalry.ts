@@ -40,9 +40,26 @@ export class CultRivalry {
     return cults.size >= 2 ? cults : null
   }
 
-  // True while the roll is still to be made (the ending is held for it).
+  // Wars between cults that are both still standing.
+  private activeWars(cults: Cults): string[] {
+    return [...this.wars].filter((key) => key.split('|').every((id) => cults.has(id)))
+  }
+
+  public save(): { lastDay: number; since: number | null; wars: string[] } {
+    return { lastDay: this.lastDay, since: this.since, wars: [...this.wars] }
+  }
+
+  public load(saved: any): void {
+    this.lastDay = saved?.lastDay ?? 0
+    this.since = saved?.since ?? null
+    this.wars = new Set(saved?.wars ?? [])
+  }
+
+  // True while the roll is still to be made, or a war is still being fought (the ending is held for either).
   public pending(now: number): boolean {
-    if (!this.cultsInPlay()) return false
+    const cults = this.cultsInPlay()
+    if (!cults) return false
+    if (this.activeWars(cults).length > 0) return true
     return this.since === null || now - this.since < RIVALRY_WAIT
   }
 
@@ -56,7 +73,7 @@ export class CultRivalry {
   }
 
   public advance(): void {
-    const cults = this.cultsInPlay()
+    let cults = this.cultsInPlay()
     const now = this.deps.getAbsoluteMinute()
     if (!cults) { this.since = null; return }
     this.since ??= now
@@ -64,20 +81,33 @@ export class CultRivalry {
     if (day <= this.lastDay) return
     this.lastDay = day
 
-    const [first, second] = [...cults.entries()].sort((a, b) => b[1].length - a[1].length || Math.random() - 0.5)
-    const [idA, membersA] = first
-    const [idB, membersB] = second
-    const key = [idA, idB].sort().join('|')
-    const atWar = this.wars.has(key)
-    if (!atWar && Math.random() >= DAILY_CHANCE) return
+    // wars already declared go on (or end in a truce) whichever cults are largest
+    for (const key of this.activeWars(cults)) {
+      const [idA, idB] = key.split('|')
+      const membersA = cults.get(idA), membersB = cults.get(idB)
+      if (!membersA || !membersB) continue
+      const leaderA = this.leaderOf(membersA)
+      const leaderB = this.leaderOf(membersB)
+      if (Math.random() < TRUCE_CHANCE) this.merge(membersA, membersB, leaderA, leaderB, true)
+      else this.war(membersA, membersB, leaderA, leaderB)
+      cults = this.cultsInPlay()
+      if (!cults) return
+    }
+
+    // the two largest cults not already at war may make common cause or turn on each other
+    if (Math.random() >= DAILY_CHANCE) return
+    const ranked = [...cults.entries()].sort((a, b) => b[1].length - a[1].length || Math.random() - 0.5)
+    let pair: [[string, Agent[]], [string, Agent[]]] | null = null
+    search: for (let i = 0; i < ranked.length; i++) {
+      for (let j = i + 1; j < ranked.length; j++) {
+        if (!this.wars.has([ranked[i][0], ranked[j][0]].sort().join('|'))) { pair = [ranked[i], ranked[j]]; break search }
+      }
+    }
+    if (!pair) return
+    const [[, membersA], [, membersB]] = pair
 
     const leaderA = this.leaderOf(membersA)
     const leaderB = this.leaderOf(membersB)
-    if (atWar) {
-      if (Math.random() < TRUCE_CHANCE) this.merge(membersA, membersB, leaderA, leaderB, true)
-      else this.war(membersA, membersB, leaderA, leaderB)
-      return
-    }
 
     const bond = leaderA.state.relationships.find((r) => r.agentId === leaderB.state.id)?.strength ?? 0
     const feud = membersA.some((m) => membersB.some((o) => m.state.grudges.includes(o.state.id) || o.state.grudges.includes(m.state.id)))
@@ -108,10 +138,7 @@ export class CultRivalry {
       m.state.cultRequests = []
       m.state.cultAgendas = []
       m.state.cultDesperation = undefined
-      for (const h of host) {
-        m.state.grudges = m.state.grudges.filter((id) => id !== h.state.id)
-        h.state.grudges = h.state.grudges.filter((id) => id !== m.state.id)
-      }
+      // grudges are kept: old blood does not wash out in a merger, and a cult may yet turn on itself
     }
     for (const key of [...this.wars]) if (key.split('|').includes(oldId)) this.wars.delete(key)
     const how = truce

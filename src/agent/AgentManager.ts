@@ -524,6 +524,7 @@ export class AgentManager {
       activePolicySessionId: this.politicalSystem.state.activePolicySessionId,
       policyCounter: this.politicalSystem.state.policyCounter,
       lastPolicyVoteDay: this.politicalSystem.state.lastPolicyVoteDay,
+      cultRivalry: this.cultRivalry.save(),
       recentPolicyProposalIds: this.politicalSystem.state.recentPolicyProposalIds,
       religiousFervourCompletedKeys: Array.from(this.religionSystem.state.religiousFervourCompletedKeys),
       religiousFervourIdeas: Array.from(this.religionSystem.state.religiousFervourIdeas.entries()),
@@ -749,6 +750,7 @@ export class AgentManager {
     this.politicalSystem.state.activePolicySessionId = snapshot.activePolicySessionId ?? null
     this.politicalSystem.state.policyCounter = snapshot.policyCounter ?? 0
     this.politicalSystem.state.lastPolicyVoteDay = snapshot.lastPolicyVoteDay ?? 0
+    this.cultRivalry.load(snapshot.cultRivalry)
     this.politicalSystem.state.recentPolicyProposalIds = snapshot.recentPolicyProposalIds ?? []
     Agent.assignPoliticalCamps(this.agents, this.getAbsoluteMinute())
     this.religionSystem.state.religiousFervourCompletedKeys = new Set(snapshot.religiousFervourCompletedKeys ?? [])
